@@ -1,7 +1,11 @@
 ---
 title: Roadmap (AI & MCP)
-description: Shipped TimeTrack MCP Server, isolated LLM eval harness, and the four-layer right-sized intelligence roadmap.
+description: Shipped TimeTrack MCP Server, PAT setup, client configurations, isolated LLM eval harness, and the four-layer AI roadmap.
 ---
+
+<script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
+</script>
 
 Diem's AI architecture follows one core principle: **right-sizing the intelligence layer**. Instead of sending every simple calculation or classification to a slow generative reasoning LLM, Diem combines deterministic statistics, calibrated single-pass Decision Models, selective System 2 LLMs, and an open **Model Context Protocol (MCP)** interface.
 
@@ -16,7 +20,63 @@ Phase 1 of the roadmap is **already live in the repository** under `mcp/`, built
 
 ### Scoped Personal Access Tokens (PATs)
 
-Every MCP connection authenticates with a user-scoped Personal Access Token carrying granular capability scopes (`read`, `timer`, `plan`). Tools are registered dynamically based on the token's granted scopes so read-only agents never even see write tools.
+Every MCP connection authenticates with a user-scoped Personal Access Token (`api_tokens`) carrying granular capability scopes (`read`, `timer`, `plan`). Raw tokens are shown once at creation and stored hashed in PostgreSQL. Tools are registered dynamically based on the token's granted scopes so read-only agents never even see write tools.
+
+- **Create in UI**: Open **Settings → API Tokens** (`/settings`), enter a token label, select scopes (`read`, `timer`, `plan`) and optional expiry, then copy either the raw token or the pre-filled MCP JSON snippet.
+- **Create via CLI (for `@demo` testing)**:
+
+```bash
+bun mcp/scripts/create-demo-token.ts "Antigravity Read Token"
+```
+
+### Connecting MCP Clients (Claude Desktop, Cursor, Antigravity)
+
+#### Option 1 — Local `stdio` Transport (Recommended for Desktop & IDE Agents)
+
+Add the following entry to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, or Antigravity MCP settings). `TIMETRACK_TOKEN` resolves the authenticated user on startup so `userId` is never passed as a tool parameter:
+
+```json
+{
+  "mcpServers": {
+    "timetrack": {
+      "command": "bun",
+      "args": ["/absolute/path/to/timetrack/mcp/server.ts"],
+      "env": {
+        "DATABASE_URL": "postgres://timetrack:YOUR_PASSWORD@localhost:5432/timetrack",
+        "TIMETRACK_TOKEN": "tt_pat_YOUR_SCOPED_TOKEN"
+      }
+    }
+  }
+}
+```
+
+#### Option 2 — Streamable HTTP Transport (Remote / Shared Agents)
+
+Start the HTTP MCP server locally or on your homelab:
+
+```bash
+bun run mcp:http
+# Listening on http://127.0.0.1:3001/mcp (health probe at /health)
+```
+
+Then configure your HTTP-capable MCP client with a Bearer header:
+
+```json
+{
+  "mcpServers": {
+    "timetrack": {
+      "url": "http://127.0.0.1:3001/mcp",
+      "headers": {
+        "Authorization": "Bearer tt_pat_YOUR_SCOPED_TOKEN"
+      }
+    }
+  }
+}
+```
+
+<Callout variant="note" title="Streamable HTTP Security Environment Variables">
+	By default, <code>mcp/http.ts</code> binds to <code>127.0.0.1:3001</code> and accepts only localhost <code>Host</code> and <code>Origin</code> headers. When exposing behind a reverse proxy, configure <code>MCP_HOST</code>, <code>MCP_PORT</code>, <code>MCP_ALLOWED_HOSTS</code>, and <code>MCP_ALLOWED_ORIGINS</code> explicitly.
+</Callout>
 
 ### Available MCP Tools (8)
 

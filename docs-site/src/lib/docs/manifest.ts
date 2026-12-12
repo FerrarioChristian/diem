@@ -44,20 +44,20 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		title: 'Core Concepts',
 		shortTitle: 'Core Concepts',
 		description:
-			'Activities, Activity Blocks, Activity Todos, Routines, Events, Focus Levels, and the Overnight Day Cycle.',
+			'Activities, Activity Blocks, Activity Todos, Routines & Session Runner, Goals, Manual Sessions, Focus Levels, and the Overnight Day Cycle.',
 		section: 'Guide',
 		order: 2,
-		readTime: '7 min'
+		readTime: '9 min'
 	},
 	{
 		slug: 'daily-workflow',
 		title: 'Daily Workflow',
 		shortTitle: 'Daily Workflow',
 		description:
-			'Execute in Today, balance capacity in Tomorrow, overview in Calendar, and review in Statistics.',
+			'Execute in Today, balance capacity and reflow in Tomorrow, calibrate sleep, overview in Calendar, and review in Statistics.',
 		section: 'Guide',
 		order: 3,
-		readTime: '6 min'
+		readTime: '8 min'
 	},
 	{
 		slug: 'keyboard-shortcuts',
@@ -74,20 +74,20 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		title: 'Architecture & Self-Hosting',
 		shortTitle: 'Architecture & Self-Hosting',
 		description:
-			'Layered SvelteKit architecture, multi-tenant security, Drizzle migrations, Paraglide i18n, and Docker deployment.',
+			'Layered SvelteKit architecture, multi-tenant security, Drizzle migrations, Nginx/Caddy HTTPS proxy, and PostgreSQL backups.',
 		section: 'Platform',
 		order: 5,
-		readTime: '6 min'
+		readTime: '8 min'
 	},
 	{
 		slug: 'roadmap',
 		title: 'Roadmap (AI & MCP)',
 		shortTitle: 'Roadmap (AI & MCP)',
 		description:
-			'Shipped TimeTrack MCP Server, isolated eval harness, and the 4-layer intelligence roadmap.',
+			'TimeTrack MCP Server setup, scoped PATs, Claude/Cursor/Antigravity configs, eval harness, and the 4-layer AI roadmap.',
 		section: 'Platform',
 		order: 6,
-		readTime: '7 min'
+		readTime: '9 min'
 	}
 ] as const;
 

@@ -4,6 +4,7 @@ description: Layered SvelteKit architecture, multi-tenant security invariants, D
 ---
 
 <script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
 	import ArchitectureDiagram from '#lib/components/docs/ArchitectureDiagram.svelte';
 </script>
 
@@ -18,6 +19,7 @@ Dependencies flow strictly downward:
 ### Key Codebase Invariants
 
 - **SvelteKit 3 + Svelte 5 Runes**: Runes mode (`$state`, `$derived`, `$props`, `$effect`, `{#snippet}`) is strictly enforced in `vite.config.ts`. Legacy Svelte 4 syntax is disallowed.
+- **shadcn-svelte Inset Shell (`rhea` / `neutral`)**: The authenticated `(app)` layout uses `Sidebar.Root` + `Sidebar.Inset` with thin page orchestrators delegating feature panels and dialogs to `src/lib/components/<feature>/*`.
 - **Node Subpath Imports (`#lib/*`)**: Internal imports use `#lib/*` mapped to `./src/lib/*` in `package.json` with explicit `.js` extensions.
 - **Hard Server/Client Boundary**: Runtime imports from `#lib/server/*` inside `.svelte` or browser modules fail Vite's `server_only_import` guard. Pure cross-environment algorithms (date helpers, focus compatibility, heatmap math) live in `src/lib/utils/` and `src/lib/domain/`.
 - **Zero-IO Domain Tests**: Recurrence evaluation, overnight day-cycle resolution, real-time budget pacing, tomorrow capacity/overlap detection, and midnight session splitting execute in milliseconds under `bun test`.
@@ -115,3 +117,55 @@ volumes:
 2. **Keep PostgreSQL internal**: Omit host port mapping on `db` in production so Postgres stays isolated inside the Compose bridge network.
 3. **Set `ORIGIN` accurately**: Match the exact HTTPS domain (e.g. `https://diem.example.com`) for SvelteKit CSRF verification.
 4. **Disable demo auto-seeding when restoring backups**: Set `SEED_DEMO_ON_START=false` on existing production databases.
+
+### Reverse Proxy Examples (Nginx & Caddy)
+
+Forward `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto` cleanly so SvelteKit CSRF checks and `SameSite=Lax` cookies behave reliably over HTTPS:
+
+```nginx
+# /etc/nginx/sites-available/diem.conf
+server {
+    listen 443 ssl http2;
+    server_name diem.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/diem.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/diem.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Or with **Caddy** (automatic TLS certificates out of the box):
+
+```caddy
+diem.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+### PostgreSQL Backup & Restore
+
+Back up your self-hosted database cleanly with `pg_dump` in custom compressed format without stopping the application:
+
+```bash
+# Create a timestamped compressed backup from the Compose db service
+docker compose exec -T db pg_dump \
+  -U timetrack -d timetrack -Fc \
+  > "backup-diem-$(date +%Y-%m-%d).dump"
+
+# Restore into a fresh database (ensure SEED_DEMO_ON_START=false in .env)
+docker compose exec -T db pg_restore \
+  -U timetrack -d timetrack --clean --if-exists --no-owner \
+  < backup-diem-2026-12-12.dump
+```
+
+<Callout variant="warning" title="Restoring onto an existing host">
+	Always set <code>SEED_DEMO_ON_START=false</code> in <code>.env</code> before booting the app container against a restored production database so the startup script skips demo seeding.
+</Callout>

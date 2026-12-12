@@ -38,9 +38,10 @@ A **Routine** models recurring habits that auto-project onto future days without
   - `WEEKLY_DAYS` — fixed ISO weekday anchors (`1..7`, e.g. *Mon, Wed, Fri*).
 - **Composable checklists & auto-logging**: Routines can hold ordered checklist steps and optionally link to an `activityId` so completing a routine automatically logs an `activity_session` with atomic 1-click Undo (`undoLastRoutineCompletion`).
 - **Routine Groups**: Playlist-like groupings (for example *Morning Ramp* or *Evening Shutdown*) with optional default time slots and batch execution. A routine can belong to zero, one, or multiple groups.
-- **Dual-Mode Session Runner**:
-  - **Calibration Mode (Manual)** — counts up with a stopwatch, computes human-readable deltas (`+3m 05s`), supports skipping steps, and provides a 1-click **Set estimate** button to calibrate future plans.
-  - **Flow Mode (Auto-Advance)** — runs step-by-step countdowns with `+1 min` extend support for distraction-free execution.
+- **Dual-Mode Session Runner**: Launching a Routine Group opens `SessionRunnerDialog` with two distinct execution modes:
+  - **Calibration Mode (Manual)**: Runs an open count-up stopwatch per step, displays a live human-readable variance delta (`+3m 05s` or `-1m 20s` against your estimate), allows skipping individual routines, and surfaces a 1-click **Set estimate** button in the summary table so future plans reflect real durations instead of guesses.
+  - **Flow Mode (Auto-Advance)**: Runs step-by-step countdowns that transition smoothly from one routine to the next with a `+1 min` extend shortcut for zero-friction focus.
+- **Activity Auto-Logging & Atomic Undo**: Link any routine to an `activityId` so completing it (either via quick-complete, single routine timer, or the Session Runner) automatically inserts a matched `activity_session` referenced by `routine_completions.linked_activity_session_id`. Triggering global Undo (`U`) or clicking Undo in the toast removes both the completion and its linked session atomically (`undoLastRoutineCompletion`).
 - **Consistency Heatmap**: A 26-week+ GitHub-style activity grid filterable globally or per routine, backed by timezone-safe `'YYYY-MM-DD'` completion dates and live streak calculation with today-grace logic.
 
 <DocFigure
@@ -74,14 +75,36 @@ Diem models cognitive load explicitly with three focus tiers. Color dots in imme
 
 PostgreSQL enforces a partial unique index on `activity_sessions` (`WHERE end_at IS NULL`) preventing two simultaneous sessions on the *same* Activity while allowing concurrent sessions on *different* Activities. Whenever a new timer triggers a soft focus conflict, `FocusConflictDialog` asks whether to pause/stop the conflicting session or run in parallel.
 
+## Categories, Visual Hierarchy & Context Tags
+
+To eliminate color noise across execution views, Diem enforces a strict visual hierarchy between **Focus Levels** and **Categories**:
+
+- **Focus Dots in Immediate Views (`/` and `/tomorrow`)**: Rose, amber, and emerald dots are reserved exclusively for Focus Levels and schedule warnings. Categories render as monochrome `<CategoryIcon>` glyphs plus muted labels so they never compete visually with focus priority.
+- **8-Color Non-Warning Palette in Analytics (`/stats` and `/categories`)**: Categories use an intentional 8-color palette (`blue`, `indigo`, `violet`, `cyan`, `teal`, `emerald`, `sky`, `slate`) — omitting red, orange, and yellow so chart bars never look like error or warning states.
+- **Context Tags (`#studio`, `#train`, `#outside`)**: Lightweight cross-cutting labels attachable to both Activities and Routines for filtering agendas by location, tooling, or energy context.
+
 ## Goals
 
-**Goals** define weekly or monthly time commitments in two polarities:
+**Goals** define weekly or monthly time commitments (configured in hours + minutes) in two polarities:
 
-- **Minimum Target (`TARGET`)** — ensure at least `Xh Ym` is invested (e.g. *10h/week on Deep Engineering*).
-- **Maximum Limit (`LIMIT`)** — cap time spent (e.g. *max 4h/week on Admin*).
+| Polarity | Code | Purpose | Example |
+| :--- | :--- | :--- | :--- |
+| **Minimum Target** | `TARGET` | Guarantee at least `Xh Ym` of tracked effort in the period | At least `10h / week` on *Diem Core* |
+| **Maximum Limit** | `LIMIT` | Cap time spent so maintenance never crowds out deep work | Max `4h / week` on *House & Admin* |
 
-Goals can be scoped globally across all tracked work, to a specific Category, or to a single Activity.
+Each goal can be scoped at three granularities:
+
+1. **Global** — across all tracked time.
+2. **Category** — aggregated across every Activity in that Category.
+3. **Activity** — scoped strictly to a single Activity.
+
+## Manual Sessions & Midnight Splitting
+
+Not every focused session starts with a live stopwatch click. Diem supports full **Manual Session CRUD** (`/api/sessions/manual` and the activity detail view) so you can backfill offline work, adjust forgotten stop times, or attach retrospective notes without corrupting analytics:
+
+- **Midnight Splitting (`splitSessionByDay`)**: Any session spanning `00:00` (whether live or manually logged) is sliced cleanly at the local timezone midnight boundary when computing daily totals in `/stats` and `/calendar`.
+- **Wall-Clock vs. Attributed Time**: Concurrent sessions across different Activities are merged via interval union (`computeWallClockSecondsInRange`) for true wall-clock hours, while raw per-activity time is shown separately as **Attributed Activity Time** alongside the exact `+Xm` multitasked overlap bonus.
+- **Non-Destructive Archiving**: Archiving or deleting a Category or Activity never deletes historical sessions (`ON DELETE SET NULL`), preserving long-term trend integrity.
 
 ## The Overnight Day Cycle
 

@@ -4,6 +4,7 @@ description: How Today, Tomorrow Planner, Calendar, and Statistics form a closed
 ---
 
 <script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
 	import DocFigure from '#lib/components/docs/DocFigure.svelte';
 	import WorkflowLoopDiagram from '#lib/components/docs/WorkflowLoopDiagram.svelte';
 </script>
@@ -27,11 +28,21 @@ At the top of the page, Diem evaluates total planned minutes against your `wakeT
 
 A segmented timeline bar visualizes **Work & Projects**, **Routines**, **Events**, and **Free buffer** side by side, paired with an inline **Focus Mix** breakdown (`Deep Focus` / `Medium Focus` / `No Brain`) and automatic **time-block overlap detection**.
 
-### Scheduled vs. Anytime Tomorrow
+### Schedule Reorder, Reflow & Parallel Tasks
 
-- **Scheduled**: Day-cycle ordered time blocks showing start time and muted estimated end time. Click any time or duration inline to adjust, use **Snap after previous** (`A`) to chain a block cleanly without shifting fixed commitments, reorder adjacent items (`Shift+J` / `Shift+K`), swap two time slots inline (`W`), or trigger **Cascade Reschedule** and **Day Reflow** when a block slips.
-- **Parallel / Intentional Overlap**: Blocks marked as `allowOverlap` render a parallel indicator and are excluded from false overlap warnings (for example running a background routine alongside a low-focus task).
-- **Anytime Tomorrow**: Flexible items without a fixed timestamp, prioritized with `↑`/`↓` ordering and 1-click time anchoring.
+Plans shift constantly. Diem provides five targeted rescheduling tools on both `/tomorrow` and `/` so you never have to hand-edit ten timestamps one by one:
+
+| Action | Trigger | Scope & Behavior |
+| :--- | :--- | :--- |
+| **Snap after previous** | <kbd>A</kbd> (Tomorrow) or context menu | Anchors only the selected block right after the preceding block's estimated end time — fixed appointments later in the day stay untouched. |
+| **Adjacent Move** | <kbd>Shift</kbd> + <kbd>J</kbd> / <kbd>K</kbd> | Reorders adjacent scheduled items (exchanging order cleanly) or prioritizes flexible items in *Anytime*. |
+| **Inline Swap** | <kbd>W</kbd> then click target row | Exchanges start times between any two scheduled items in one atomic transaction (`/api/planner/batch-reschedule`). |
+| **Cascade Reschedule & Day Reflow** | **Reflow** toolbar action (`ReflowDayDialog`) | Shifts a chain of subsequent non-fixed blocks forward or packs remaining blocks cleanly from a chosen anchor time (for example after an unexpected delay). |
+| **Parallel / Overlapping Tasks** | Context menu → *Allow parallel overlap* (`/api/planner/allow-overlap`) | Marks a block as intentionally concurrent (`allowOverlap`), rendering a parallel badge and suppressing false overlap warnings (for example pairing a `LOW` focus routine with an audio learning block). |
+
+<Callout variant="tip" title="When to use Snap vs. Reflow">
+	Use <strong>Snap after previous (A)</strong> for local 1-block adjustments so fixed Events stay locked in place. Use <strong>Day Reflow</strong> when your morning slips by 45 minutes and you want the rest of your flexible work blocks packed sequentially from now.
+</Callout>
 
 ### Planning Inbox (Right Sidebar)
 
@@ -65,12 +76,20 @@ Four `tabular-nums` KPI columns update live against your waking schedule:
 
 A live pace badge (`Idle`, `Ahead`, `On track`, `Behind`, `Overbooked`, or `All done`) sits alongside a 3-segment waking timeline bar (**Elapsed** | **Upcoming tasks** | **Free remaining**) and an optional sleep chip showing last night's logged sleep duration.
 
+### Sleep Tracking & Waking Budget Calibration
+
+Your planned schedule starts with default `wakeTime` and `bedTime` settings, but real wake-up times fluctuate. Logging last night's sleep on Today (`/api/sleep` — via the sleep prompt banner or the top-right sleep chip) immediately calibrates two parts of Diem:
+
+1. **Dynamic `effectiveWakeTime` on Today**: Replaces your default `wakeTime` for the active day so `Awake time left`, `Elapsed %`, and `Pace status` reflect when you *actually* started the day rather than an idealized schedule.
+2. **Sleep Trend in Statistics (`/stats`)**: Aggregates your 7-day rolling sleep average against your personal sleep target (for example `Target 8h`) alongside daily output so you can spot fatigue before burnout hits.
+
 ### Unified Agenda, Timers & Pomodoro
 
 - **Deduplicated Agenda**: Combines scheduled Activity Blocks, Activity Todos, Events, and due Routines into a chronological **Scheduled** stream followed by **Anytime Today**.
 - **Global Persistent Active-Timer Pill**: Active timers stay visible in the top header across every route, displaying live elapsed time (`HH:MM:SS`) or Pomodoro countdown progress.
 - **Unified Timer Flow**: Regular timers (`S`) and Pomodoro blocks (`C`, defaulting to `25m`) share `StartSessionDialog`, `FocusConflictDialog`, and `SessionWrapUpDialog` — letting you attach notes and check off the underlying Todo, Activity Block, or Event on stop.
-- **Right Sidebar**: Pin high-frequency Activities in **Quick Start** for 1-click timer starts, and launch or filter by **Routine Groups**.
+- **Manual Session Backfill**: Forgot to start a timer? Log or edit completed sessions manually from any Activity detail page (`/api/sessions/manual`) with exact start/end timestamps and notes.
+- **Right Sidebar**: Pin high-frequency Activities in **Quick Start** for 1-click timer starts, and launch or filter by **Routine Groups** using the Dual-Mode Session Runner.
 
 <DocFigure
 	src="/screenshots/diem-today.png"
