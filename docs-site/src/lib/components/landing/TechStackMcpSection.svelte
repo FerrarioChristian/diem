@@ -11,6 +11,7 @@
 	import GithubIcon from '#lib/components/shared/GithubIcon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { reveal, parallax } from '#lib/actions/reveal.js';
 	import { SITE } from '#lib/config/site.js';
 
 	let copied = $state(false);
@@ -98,11 +99,11 @@
 	] as const;
 </script>
 
-<section id="stack" class="scroll-mt-16 py-20 sm:py-24">
+<section id="stack" class="scroll-mt-16 py-20 sm:py-28">
 	<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
 		<div class="grid grid-cols-1 gap-12 lg:grid-cols-12">
 			<!-- Left Column: Modern Self-Hosted Stack -->
-			<div class="lg:col-span-5">
+			<div use:reveal={{ delay: 40 }} class="lg:col-span-5">
 				<p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
 					Architecture &amp; Stack
 				</p>
@@ -119,7 +120,7 @@
 						{@const Icon = item.icon}
 						<div class="flex items-start gap-3.5">
 							<span
-								class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground"
+								class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground"
 							>
 								<Icon class="size-4" />
 							</span>
@@ -142,73 +143,102 @@
 				</div>
 			</div>
 
-			<!-- Right Column: MCP Ready & 4-Layer AI Roadmap -->
-			<div class="lg:col-span-7">
-				<div class="rounded-xl border border-border bg-card/35 p-6 sm:p-7">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div>
-							<p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
-								AI &amp; MCP Ready
-							</p>
-							<h3 class="mt-1 text-xl font-semibold tracking-tight text-foreground">
-								Right-sized intelligence, starting with real MCP tools.
-							</h3>
-						</div>
-						<Badge variant="outline" class="font-mono text-[11px]">
-							@modelcontextprotocol/server
-						</Badge>
+			<!-- Right Column: MCP Ready & 4-Layer AI Roadmap with Bespoke Optical Aperture Artwork -->
+			<div use:reveal={{ delay: 120 }} class="lg:col-span-7">
+				<div class="overflow-hidden rounded-2xl border border-border bg-[#0d0d0d]">
+					<!-- Bespoke Optical Aperture & Radial Routing Artwork -->
+					<div class="relative aspect-[16/8] w-full overflow-hidden">
+						<img
+							use:parallax={18}
+							src="/art/abstract-protocol.jpg"
+							alt="Precision-machined brushed dark titanium circular optical aperture and radial routing monolith representing Diem's AI and MCP architecture"
+							loading="lazy"
+							decoding="async"
+							class="h-full w-full object-cover object-center"
+						/>
+						<div
+							aria-hidden="true"
+							class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0d0d0d] via-[#0d0d0d]/70 to-transparent"
+						></div>
 					</div>
 
-					<p class="mt-3 text-sm leading-6 text-muted-foreground">
-						Instead of routing every action to a slow generative LLM, Diem layers deterministic
-						statistics, single-pass Decision Models, selective System 2 reasoning, and an open MCP
-						interface usable today from Antigravity, Claude Desktop, or Cursor.
-					</p>
-
-					<div class="mt-6 space-y-3">
-						{#each AI_LAYERS as item (item.title)}
-							<div class="rounded-lg border border-border/80 bg-background/70 p-4">
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<div class="flex items-center gap-2">
-										<span class="font-mono text-[11px] font-medium text-muted-foreground">
-											{item.layer}
-										</span>
-										<span class="text-sm font-semibold text-foreground">{item.title}</span>
-									</div>
-									<span
-										class="rounded border px-1.5 py-0.5 font-mono text-[10px] {item.status ===
-										'Live'
-											? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-											: 'border-border bg-muted/60 text-muted-foreground'}"
-									>
-										{item.status}
-									</span>
-								</div>
-								<p class="mt-1.5 text-xs leading-5 text-muted-foreground">{item.detail}</p>
+					<div class="p-6 pt-2 sm:p-7 sm:pt-3">
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div>
+								<p class="font-mono text-xs tracking-wider text-neutral-400 uppercase">
+									AI &amp; MCP Ready
+								</p>
+								<h3 class="mt-1 text-xl font-semibold tracking-tight text-neutral-100">
+									Right-sized intelligence, starting with real MCP tools.
+								</h3>
 							</div>
-						{/each}
-					</div>
+							<Badge
+								variant="outline"
+								class="border-white/15 bg-white/5 font-mono text-[11px] text-neutral-300"
+							>
+								@modelcontextprotocol/server
+							</Badge>
+						</div>
 
-					<div
-						class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-5"
-					>
-						<span class="font-mono text-xs text-muted-foreground">
-							bun run mcp · bun run mcp:http
-						</span>
-						<a
-							href="/docs/roadmap"
-							class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
+						<p class="mt-3 text-sm leading-6 text-neutral-400">
+							Instead of routing every action to a slow generative LLM, Diem layers deterministic
+							statistics, single-pass Decision Models, selective System 2 reasoning, and an open MCP
+							interface usable today from Antigravity, Claude Desktop, or Cursor.
+						</p>
+
+						<div class="mt-6 space-y-3">
+							{#each AI_LAYERS as item (item.title)}
+								<div class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<div class="flex items-center gap-2">
+											<span class="font-mono text-[11px] font-medium text-neutral-400">
+												{item.layer}
+											</span>
+											<span class="text-sm font-semibold text-neutral-100">{item.title}</span>
+										</div>
+										<span
+											class="rounded border px-1.5 py-0.5 font-mono text-[10px] {item.status ===
+											'Live'
+												? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+												: 'border-white/15 bg-white/5 text-neutral-400'}"
+										>
+											{item.status}
+										</span>
+									</div>
+									<p class="mt-1.5 text-xs leading-5 text-neutral-400">{item.detail}</p>
+								</div>
+							{/each}
+						</div>
+
+						<div
+							class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5"
 						>
-							Read Full AI &amp; MCP Roadmap
-							<ArrowRight class="size-3.5" />
-						</a>
+							<span class="font-mono text-xs text-neutral-400">
+								bun run mcp · bun run mcp:http
+							</span>
+							<a
+								href="/docs/roadmap"
+								class="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-100 underline decoration-white/25 underline-offset-4 transition-colors hover:decoration-neutral-100"
+							>
+								Read Full AI &amp; MCP Roadmap
+								<ArrowRight class="size-3.5" />
+							</a>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
 
 		<!-- Bottom Quick-Start Developer Band -->
-		<div class="mt-16 rounded-xl border border-border bg-card/45 p-6 sm:p-10">
+		<div
+			use:reveal={{ delay: 60 }}
+			class="relative mt-16 overflow-hidden rounded-2xl border border-border bg-card/45 p-6 sm:p-10"
+		>
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-foreground/25 to-transparent"
+			></div>
+
 			<div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
 				<div class="lg:col-span-6">
 					<h2 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
@@ -241,7 +271,7 @@
 				</div>
 
 				<div class="lg:col-span-6">
-					<div class="overflow-hidden rounded-lg border border-border bg-background">
+					<div class="overflow-hidden rounded-xl border border-border bg-background">
 						<div
 							class="flex items-center justify-between border-b border-border/80 bg-card/50 px-3.5 py-2"
 						>

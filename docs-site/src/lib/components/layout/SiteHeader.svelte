@@ -7,6 +7,7 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import Menu from '@lucide/svelte/icons/menu';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import GithubIcon from '#lib/components/shared/GithubIcon.svelte';
 	import DiemLogo from '#lib/components/shared/DiemLogo.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -24,75 +25,121 @@
 
 	let mobileMenuOpen = $state(false);
 	let isMac = $state(true);
-
-	onMount(() => {
-		isMac = /Mac|iPhone|iPod|iPad/i.test(navigator.platform || navigator.userAgent);
-	});
+	let scrollY = $state(0);
+	let activeSection = $state<string>('');
 
 	let pathname = $derived(page.url.pathname);
 	let isDocsRoute = $derived(pathname.startsWith('/docs'));
+	let scrolled = $derived(scrollY > 18);
+
+	const SECTION_IDS = ['workflow', 'concepts', 'keyboard', 'stack'] as const;
+
+	onMount(() => {
+		isMac = /Mac|iPhone|iPod|iPad/i.test(navigator.platform || navigator.userAgent);
+
+		const updateSection = () => {
+			if (window.location.pathname !== '/') {
+				activeSection = '';
+				return;
+			}
+			const probe = window.scrollY + 180;
+			let current = '';
+			for (const id of SECTION_IDS) {
+				const el = document.getElementById(id);
+				if (el && el.offsetTop <= probe) {
+					current = `/#${id}`;
+				}
+			}
+			activeSection = current;
+		};
+
+		updateSection();
+		window.addEventListener('scroll', updateSection, { passive: true });
+		return () => window.removeEventListener('scroll', updateSection);
+	});
 
 	function isNavActive(href: string): boolean {
 		if (href.startsWith('/docs')) return isDocsRoute;
+		if (pathname === '/' && activeSection === href) return true;
 		return false;
 	}
 </script>
 
+<svelte:window bind:scrollY />
+
 <header
-	class="sticky top-0 z-40 h-14 w-full border-b border-border/80 bg-background/85 backdrop-blur-md"
+	class="sticky top-0 z-40 h-16 w-full border-b backdrop-blur-xl transition-all duration-300 {scrolled ||
+	isDocsRoute
+		? 'border-border/80 bg-background/80 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55)]'
+		: 'border-border/35 bg-background/45'}"
 >
+	<!-- Subtle Top Specular Edge when scrolled -->
+	<div
+		aria-hidden="true"
+		class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-foreground/15 to-transparent transition-opacity duration-300 {scrolled
+			? 'opacity-100'
+			: 'opacity-0'}"
+	></div>
+
 	<div
 		class="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
 	>
-		<div class="flex items-center gap-6">
+		<!-- Brand Lockup -->
+		<div class="flex items-center gap-3">
 			<a
 				href="/"
 				class="group flex items-center gap-2.5 text-foreground focus-visible:outline-none"
 			>
 				<span
-					class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-transform group-hover:scale-[1.03]"
+					class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs transition-transform duration-200 group-hover:scale-[1.04]"
 				>
 					<DiemLogo class="size-4.5" />
 				</span>
-				<span class="flex items-baseline gap-2">
-					<span class="text-sm font-semibold tracking-tight">{SITE.name}</span>
+				<span class="flex items-center gap-2">
+					<span class="text-[15px] font-semibold tracking-tight">{SITE.name}</span>
 					{#if isDocsRoute}
 						<span
-							class="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wide text-muted-foreground uppercase"
+							class="rounded-full border border-border bg-muted/80 px-2 py-0.5 font-mono text-[10px] font-medium tracking-wider text-muted-foreground uppercase"
 						>
 							Docs
 						</span>
 					{/if}
 				</span>
 			</a>
-
-			<nav aria-label="Primary" class="hidden items-center gap-1 md:flex">
-				{#each TOP_NAV_LINKS as link (link.href)}
-					<a
-						href={link.href}
-						class="rounded-md px-2.5 py-1.5 text-sm transition-colors {isNavActive(link.href)
-							? 'bg-muted/70 font-medium text-foreground'
-							: 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'}"
-					>
-						{link.label}
-					</a>
-				{/each}
-			</nav>
 		</div>
 
-		<div class="flex items-center gap-2">
+		<!-- Centered Floating Pill Navigation (Desktop) -->
+		<nav
+			aria-label="Primary"
+			class="hidden items-center gap-0.5 rounded-full border border-border/75 bg-card/60 p-1 backdrop-blur-md md:flex"
+		>
+			{#each TOP_NAV_LINKS as link (link.href)}
+				{@const active = isNavActive(link.href)}
+				<a
+					href={link.href}
+					class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 {active
+						? 'bg-foreground text-background shadow-xs'
+						: 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'}"
+				>
+					{link.label}
+				</a>
+			{/each}
+		</nav>
+
+		<!-- Right Utility Cluster -->
+		<div class="flex items-center gap-1.5 sm:gap-2">
 			<Button
 				variant="outline"
 				size="sm"
 				onclick={onOpenSearch}
-				class="h-8 gap-2 border-border/80 bg-card/60 px-2.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground sm:w-52 sm:justify-between lg:w-60"
+				class="h-8 gap-2 rounded-full border-border/80 bg-card/65 px-3 text-muted-foreground hover:bg-muted/70 hover:text-foreground sm:w-44 sm:justify-between lg:w-52"
 				aria-label="Search documentation"
 			>
 				<span class="flex items-center gap-2">
 					<Search class="size-3.5 shrink-0" />
 					<span class="hidden text-xs sm:inline">Search docs...</span>
 				</span>
-				<Kbd.Root class="hidden text-[10px] sm:inline-flex">
+				<Kbd.Root class="hidden rounded-full px-1.5 text-[10px] sm:inline-flex">
 					{isMac ? '⌘K' : 'Ctrl+K'}
 				</Kbd.Root>
 			</Button>
@@ -104,7 +151,7 @@
 				target="_blank"
 				rel="noreferrer"
 				aria-label="View timetrack repository on GitHub"
-				class="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
+				class="hidden rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
 			>
 				<GithubIcon class="size-4" />
 			</Button>
@@ -114,7 +161,7 @@
 				size="icon-sm"
 				onclick={toggleMode}
 				aria-label="Toggle color theme"
-				class="text-muted-foreground hover:text-foreground"
+				class="rounded-full text-muted-foreground hover:text-foreground"
 			>
 				<Sun class="size-4 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
 				<Moon
@@ -126,9 +173,10 @@
 				<Button
 					size="sm"
 					href="/docs/getting-started"
-					class="hidden h-8 px-3 text-xs sm:inline-flex"
+					class="hidden h-8 gap-1.5 rounded-full px-3.5 text-xs sm:inline-flex"
 				>
 					Get Started
+					<ArrowRight class="size-3" />
 				</Button>
 			{/if}
 
@@ -140,7 +188,7 @@
 							variant="ghost"
 							size="icon-sm"
 							aria-label="Open navigation menu"
-							class="text-muted-foreground hover:text-foreground md:hidden"
+							class="rounded-full text-muted-foreground hover:text-foreground md:hidden"
 						>
 							<Menu class="size-4" />
 						</Button>

@@ -17,7 +17,7 @@
 </script>
 
 <div
-	class="sticky top-14 z-30 -mx-4 mb-6 flex items-center justify-between gap-2 border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden"
+	class="sticky top-16 z-30 -mx-4 mb-6 flex items-center justify-between gap-2 border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden"
 >
 	<Sheet.Root bind:open={navOpen}>
 		<Sheet.Trigger>

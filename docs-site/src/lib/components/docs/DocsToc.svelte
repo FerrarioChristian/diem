@@ -38,7 +38,7 @@
 </script>
 
 <aside aria-label="On this page" class="hidden w-56 shrink-0 xl:block">
-	<div class="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto py-8 pl-6">
+	<div class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-8 pl-6">
 		{#if items.length > 0}
 			<p class="mb-3 text-xs font-semibold tracking-wider text-foreground uppercase">
 				On this page

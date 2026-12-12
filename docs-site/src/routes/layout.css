@@ -240,3 +240,49 @@
 .docs-prose kbd {
 	@apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 font-mono text-[11px] font-medium text-foreground;
 }
+
+/* Scroll-triggered choreographed entrance */
+.scroll-reveal {
+	opacity: 0;
+	transform: translate3d(0, 34px, 0) scale(0.985);
+	filter: blur(4px);
+	transition:
+		opacity 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+		transform 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+		filter 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms);
+	will-change: opacity, transform, filter;
+}
+
+.scroll-reveal.is-visible {
+	opacity: 1;
+	transform: translate3d(0, 0, 0) scale(1);
+	filter: blur(0);
+	will-change: auto;
+}
+
+@keyframes hero-fade-up {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 22px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+.hero-enter {
+	animation: hero-fade-up 750ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.scroll-reveal {
+		opacity: 1;
+		transform: none;
+		filter: none;
+		transition: none;
+	}
+	.hero-enter {
+		animation: none;
+	}
+}

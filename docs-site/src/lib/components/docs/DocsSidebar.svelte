@@ -6,7 +6,7 @@
 </script>
 
 <aside aria-label="Documentation navigation" class="hidden w-60 shrink-0 lg:block xl:w-64">
-	<div class="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto py-8 pr-6">
+	<div class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-8 pr-6">
 		<nav class="space-y-6">
 			{#each DOC_SECTIONS as section (section.label)}
 				<div>
