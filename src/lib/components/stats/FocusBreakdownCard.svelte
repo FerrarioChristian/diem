@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { FOCUS_LEVEL_META } from '#lib/utils/focus.js';
 	import type { FocusBreakdownItem } from '#lib/server/services/analytics.service.js';
@@ -7,52 +6,55 @@
 
 	interface Props {
 		breakdown: FocusBreakdownItem[];
+		class?: string;
 	}
 
-	let { breakdown }: Props = $props();
+	let { breakdown, class: className = '' }: Props = $props();
 	let hasData = $derived(breakdown.some((b) => b.seconds > 0));
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title>{m.stats_focus_title()}</Card.Title>
-		<Card.Description>{m.stats_focus_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
+<div class="flex flex-col justify-between rounded-2xl border bg-card/30 p-5 {className}">
+	<div class="space-y-1">
+		<h2 class="text-sm font-semibold tracking-tight">{m.stats_focus_title()}</h2>
+		<p class="text-xs text-muted-foreground">{m.stats_focus_desc()}</p>
+	</div>
+
+	<div class="mt-5 flex-1">
 		{#if !hasData}
 			<div class="flex h-44 items-center justify-center text-sm text-muted-foreground">
 				{m.stats_focus_empty()}
 			</div>
 		{:else}
-			<div class="space-y-4">
-				<div class="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+			<div class="space-y-5">
+				<div class="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted/60">
 					{#each breakdown as item (item.level)}
 						{#if item.percent > 0}
 							<div
-								class="h-full {FOCUS_LEVEL_META[item.level].barClass}"
+								class="h-full first:rounded-l-full last:rounded-r-full {FOCUS_LEVEL_META[item.level]
+									.barClass}"
 								style="width: {item.percent}%"
 							></div>
 						{/if}
 					{/each}
 				</div>
 
-				<div class="space-y-3">
+				<div class="space-y-3.5">
 					{#each breakdown as item (item.level)}
 						{@const meta = FOCUS_LEVEL_META[item.level]}
-						<div class="space-y-1">
+						<div class="space-y-1.5">
 							<div class="flex items-center justify-between text-sm">
 								<span class="flex items-center gap-2 font-medium">
-									<span class="size-2.5 rounded-full {meta.dotClass}"></span>
+									<span class="size-2 rounded-full {meta.dotClass}"></span>
 									{meta.label}
 								</span>
 								<span class="font-mono text-sm tabular-nums">
 									{formatDuration(item.seconds)}
-									<span class="text-xs text-muted-foreground">({item.percent}%)</span>
+									<span class="ml-1 text-xs text-muted-foreground">{item.percent}%</span>
 								</span>
 							</div>
-							<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+							<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
 								<div
-									class="h-full rounded-full {meta.barClass}"
+									class="h-full rounded-full transition-all {meta.barClass}"
 									style="width: {item.percent}%"
 								></div>
 							</div>
@@ -61,5 +63,5 @@
 				</div>
 			</div>
 		{/if}
-	</Card.Content>
-</Card.Root>
+	</div>
+</div>

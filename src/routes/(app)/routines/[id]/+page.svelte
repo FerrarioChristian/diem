@@ -365,18 +365,24 @@
 		onClose={() => (postponeDialogOpen = false)}
 	/>
 
-	<!-- Clean flat stat bar (no excessive card boxing) -->
-	<div class="grid grid-cols-2 gap-6 sm:grid-cols-5">
-		<div>
-			<p class="text-xs text-muted-foreground">{m.routines_detail_last_completed()}</p>
-			<p class="mt-1 font-mono text-xl font-semibold tabular-nums">{lastDoneLabel}</p>
-			<p class="text-xs text-muted-foreground">{routine.lastCompletedDate ?? '—'}</p>
+	<!-- Unified KPI Strip -->
+	<div
+		class="grid grid-cols-2 divide-y divide-border/60 rounded-2xl border bg-card/40 sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-y-0"
+	>
+		<div class="p-4 sm:p-5">
+			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_last_completed()}</p>
+			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
+				{lastDoneLabel}
+			</p>
+			<p class="mt-0.5 text-xs text-muted-foreground">{routine.lastCompletedDate ?? '—'}</p>
 		</div>
 
-		<div>
-			<p class="text-xs text-muted-foreground">{m.routines_detail_next_due()}</p>
-			<p class="mt-1 font-mono text-xl font-semibold tabular-nums">{routine.nextDueDate}</p>
-			<p class="text-xs text-muted-foreground">
+		<div class="p-4 sm:p-5">
+			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_next_due()}</p>
+			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
+				{routine.nextDueDate}
+			</p>
+			<p class="mt-0.5 text-xs text-muted-foreground">
 				{#if routine.status === 'OVERDUE'}
 					{m.routines_status_overdue({ days: String(routine.daysOverdue) })}
 				{:else if routine.status === 'DUE_TODAY'}
@@ -391,16 +397,16 @@
 			</p>
 		</div>
 
-		<div>
-			<p class="text-xs text-muted-foreground">{m.routines_detail_avg_actual()}</p>
-			<p class="mt-1 font-mono text-xl font-semibold tabular-nums">
+		<div class="p-4 sm:p-5">
+			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_avg_actual()}</p>
+			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
 				{stats.averageDurationMinutes !== null ? `${stats.averageDurationMinutes}m` : '—'}
 			</p>
 			{#if suggestedCalibrationMin !== null && suggestedCalibrationMin !== routine.estimatedMinutes}
 				<form
 					method="POST"
 					action="?/calibrate"
-					class="mt-1"
+					class="mt-1.5"
 					use:enhance={() => {
 						return async ({ result, update }) => {
 							if (result.type === 'success') {
@@ -417,145 +423,153 @@
 					</Button>
 				</form>
 			{:else}
-				<p class="text-xs text-muted-foreground">
+				<p class="mt-0.5 text-xs text-muted-foreground">
 					{m.routines_detail_vs_est({ minutes: String(routine.estimatedMinutes) })}
 				</p>
 			{/if}
 		</div>
 
-		<div>
-			<p class="text-xs text-muted-foreground">{m.routines_detail_on_time_rate()}</p>
+		<div class="p-4 sm:p-5">
+			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_on_time_rate()}</p>
 			<p
-				class="mt-1 font-mono text-xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400"
+				class="mt-1.5 font-mono text-xl font-semibold tracking-tight text-emerald-600 tabular-nums dark:text-emerald-400"
 			>
 				{stats.onTimeRatePercent}%
 			</p>
-			<p class="text-xs text-muted-foreground">
+			<p class="mt-0.5 text-xs text-muted-foreground">
 				{m.routines_detail_logged_count({ count: String(stats.totalCompletions) })}
 			</p>
 		</div>
 
-		<div>
-			<p class="text-xs text-muted-foreground">{m.routines_detail_streak()}</p>
-			<p class="mt-1 font-mono text-xl font-semibold tabular-nums">
+		<div class="col-span-2 p-4 sm:col-span-1 sm:p-5">
+			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_streak()}</p>
+			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
 				{stats.currentStreak}d
 			</p>
-			<p class="text-xs text-muted-foreground">
+			<p class="mt-0.5 text-xs text-muted-foreground">
 				{m.routines_detail_best_streak({ days: String(stats.longestStreak) })}
 			</p>
 		</div>
 	</div>
 
-	{#if routine.checklistItems.length > 0}
-		<section class="space-y-3">
-			<h2 class="text-base font-semibold tracking-tight">{m.routines_checklist()}</h2>
-			<ol class="space-y-1.5 text-sm">
-				{#each routine.checklistItems as item, idx (item.id)}
-					<li class="flex items-center gap-2.5">
-						<span class="w-5 font-mono text-xs text-muted-foreground">{idx + 1}.</span>
-						<span>{item.label}</span>
-					</li>
-				{/each}
-			</ol>
-		</section>
-	{/if}
-
-	<section class="space-y-3">
-		<div class="flex items-center justify-between gap-2">
-			<div>
-				<h2 class="text-base font-semibold tracking-tight">{m.routines_detail_recent_title()}</h2>
-				<p class="text-sm text-muted-foreground">
-					{m.routines_detail_recent_desc()}
-				</p>
-			</div>
-
-			{#if data.detail.completions.length > 0}
-				<form
-					method="POST"
-					action="?/undo"
-					use:enhance={() => {
-						return async ({ result, update }) => {
-							if (result.type === 'success') toast(m.routines_removed_latest_toast());
-							await update();
-						};
-					}}
-				>
-					<Button type="submit" variant="outline" size="sm">
-						<Undo2 class="size-3.5" />
-						{m.routines_undo_last()}
-					</Button>
-				</form>
-			{/if}
-		</div>
-
-		{#if data.detail.completions.length === 0}
-			<p class="py-10 text-center text-sm text-muted-foreground">
-				{m.routines_detail_no_completions()}
-			</p>
-		{:else}
-			<div>
-				<Table.Root>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.routines_detail_col_completed_at()}</Table.Head>
-							<Table.Head>{m.activity_details_duration()}</Table.Head>
-							<Table.Head>{m.routines_detail_col_delta()}</Table.Head>
-							<Table.Head>{m.common_status()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.common_notes()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each data.detail.completions as comp (comp.id)}
-							{@const delta =
-								comp.actualDurationSeconds !== null
-									? comp.actualDurationSeconds - routine.estimatedMinutes * 60
-									: null}
-							<Table.Row>
-								<Table.Cell class="font-mono tabular-nums">
-									{formatDateTime(comp.completedAt)}
-								</Table.Cell>
-								<Table.Cell class="font-mono tabular-nums">
-									{comp.actualDurationSeconds !== null
-										? formatDuration(comp.actualDurationSeconds, { showSeconds: true })
-										: `~${routine.estimatedMinutes}m`}
-								</Table.Cell>
-								<Table.Cell class="font-mono tabular-nums">
-									{#if delta !== null}
-										<span
-											class={delta <= 0
-												? 'text-emerald-600 dark:text-emerald-400'
-												: 'text-amber-600 dark:text-amber-400'}
-										>
-											{formatDeltaSeconds(delta)}
-										</span>
-									{:else}
-										<span class="text-muted-foreground">—</span>
-									{/if}
-								</Table.Cell>
-								<Table.Cell>
-									{#if comp.onTime}
-										<Badge variant="secondary" class="text-emerald-600 dark:text-emerald-400">
-											{m.routines_detail_status_on_time()}
-										</Badge>
-									{:else}
-										<Badge
-											variant="outline"
-											class="border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-										>
-											{m.routines_detail_status_late()}
-										</Badge>
-									{/if}
-								</Table.Cell>
-								<Table.Cell class="hidden max-w-72 truncate text-muted-foreground md:table-cell">
-									{comp.notes ?? '—'}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
-			</div>
+	<div class="grid items-start gap-8 {routine.checklistItems.length > 0 ? 'lg:grid-cols-12' : ''}">
+		{#if routine.checklistItems.length > 0}
+			<section class="space-y-3 rounded-2xl border bg-card/30 p-5 lg:col-span-4">
+				<h2 class="text-sm font-semibold tracking-tight">{m.routines_checklist()}</h2>
+				<ol class="divide-y divide-border/50 text-sm">
+					{#each routine.checklistItems as item, idx (item.id)}
+						<li class="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0">
+							<span
+								class="mt-0.5 w-5 shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+							>
+								{idx + 1}.
+							</span>
+							<span class="min-w-0 flex-1">{item.label}</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
 		{/if}
-	</section>
+
+		<section class="min-w-0 space-y-3 {routine.checklistItems.length > 0 ? 'lg:col-span-8' : ''}">
+			<div class="flex items-center justify-between gap-2">
+				<div>
+					<h2 class="text-base font-semibold tracking-tight">{m.routines_detail_recent_title()}</h2>
+					<p class="text-sm text-muted-foreground">
+						{m.routines_detail_recent_desc()}
+					</p>
+				</div>
+
+				{#if data.detail.completions.length > 0}
+					<form
+						method="POST"
+						action="?/undo"
+						use:enhance={() => {
+							return async ({ result, update }) => {
+								if (result.type === 'success') toast(m.routines_removed_latest_toast());
+								await update();
+							};
+						}}
+					>
+						<Button type="submit" variant="outline" size="sm">
+							<Undo2 class="size-3.5" />
+							{m.routines_undo_last()}
+						</Button>
+					</form>
+				{/if}
+			</div>
+
+			{#if data.detail.completions.length === 0}
+				<div
+					class="rounded-2xl border border-dashed py-10 text-center text-sm text-muted-foreground"
+				>
+					{m.routines_detail_no_completions()}
+				</div>
+			{:else}
+				<div>
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>{m.routines_detail_col_completed_at()}</Table.Head>
+								<Table.Head>{m.activity_details_duration()}</Table.Head>
+								<Table.Head>{m.routines_detail_col_delta()}</Table.Head>
+								<Table.Head>{m.common_status()}</Table.Head>
+								<Table.Head class="hidden md:table-cell">{m.common_notes()}</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each data.detail.completions as comp (comp.id)}
+								{@const delta =
+									comp.actualDurationSeconds !== null
+										? comp.actualDurationSeconds - routine.estimatedMinutes * 60
+										: null}
+								<Table.Row>
+									<Table.Cell class="font-mono tabular-nums">
+										{formatDateTime(comp.completedAt)}
+									</Table.Cell>
+									<Table.Cell class="font-mono tabular-nums">
+										{comp.actualDurationSeconds !== null
+											? formatDuration(comp.actualDurationSeconds, { showSeconds: true })
+											: `~${routine.estimatedMinutes}m`}
+									</Table.Cell>
+									<Table.Cell class="font-mono tabular-nums">
+										{#if delta !== null}
+											<span
+												class={delta <= 0
+													? 'text-emerald-600 dark:text-emerald-400'
+													: 'text-amber-600 dark:text-amber-400'}
+											>
+												{formatDeltaSeconds(delta)}
+											</span>
+										{:else}
+											<span class="text-muted-foreground">—</span>
+										{/if}
+									</Table.Cell>
+									<Table.Cell>
+										{#if comp.onTime}
+											<Badge variant="secondary" class="text-emerald-600 dark:text-emerald-400">
+												{m.routines_detail_status_on_time()}
+											</Badge>
+										{:else}
+											<Badge
+												variant="outline"
+												class="border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+											>
+												{m.routines_detail_status_late()}
+											</Badge>
+										{/if}
+									</Table.Cell>
+									<Table.Cell class="hidden max-w-72 truncate text-muted-foreground md:table-cell">
+										{comp.notes ?? '—'}
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				</div>
+			{/if}
+		</section>
+	</div>
 </div>
 
 <RoutineFormDialog

@@ -299,53 +299,55 @@
 		</div>
 	</div>
 
-	<div class="grid gap-6 md:grid-cols-2">
-		<div class="space-y-3">
+	<div
+		class="grid divide-y divide-border/60 rounded-2xl border bg-card/40 md:grid-cols-2 md:divide-x md:divide-y-0"
+	>
+		<div class="space-y-3 p-5">
 			<p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 				{m.activity_details_stats_week()}
 			</p>
-			<div class="grid grid-cols-3 gap-3">
+			<div class="grid grid-cols-3 gap-4">
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_total()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last7Days.totalSeconds)}
 					</p>
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_session_avg()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last7Days.sessionAverageSeconds)}
 					</p>
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_daily_avg()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last7Days.dailyAverageSeconds)}
 					</p>
 				</div>
 			</div>
 		</div>
 
-		<div class="space-y-3 md:pl-6">
+		<div class="space-y-3 p-5">
 			<p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 				{m.activity_details_stats_month()}
 			</p>
-			<div class="grid grid-cols-3 gap-3">
+			<div class="grid grid-cols-3 gap-4">
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_total()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last30Days.totalSeconds)}
 					</p>
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_session_avg()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last30Days.sessionAverageSeconds)}
 					</p>
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_daily_avg()}</p>
-					<p class="mt-0.5 font-mono text-lg font-semibold tabular-nums">
+					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last30Days.dailyAverageSeconds)}
 					</p>
 				</div>
@@ -353,21 +355,25 @@
 		</div>
 	</div>
 
-	<ActivityTodosPanel
-		activityId={data.activity.id}
-		activityName={data.activity.name}
-		activityFocusLevel={data.activity.focusLevel}
-		activeTodoId={data.activity.activeTodoId}
-		todos={data.activity.todos}
-	/>
+	<div class="grid items-start gap-8 lg:grid-cols-12">
+		<div class="min-w-0 lg:col-span-7">
+			<ActivityTodosPanel
+				activityId={data.activity.id}
+				activityName={data.activity.name}
+				activityFocusLevel={data.activity.focusLevel}
+				activeTodoId={data.activity.activeTodoId}
+				todos={data.activity.todos}
+			/>
+		</div>
 
-	<section class="space-y-3">
-		<h2 class="text-base font-semibold tracking-tight">{m.activity_details_trend_title()}</h2>
-		<ActivityTrendChart
-			data={data.activity.stats.dailyTrend14Days}
-			categoryColor={data.activity.categoryColor}
-		/>
-	</section>
+		<section class="rounded-2xl border bg-card/30 p-5 lg:col-span-5">
+			<h2 class="mb-4 text-sm font-semibold tracking-tight">{m.activity_details_trend_title()}</h2>
+			<ActivityTrendChart
+				data={data.activity.stats.dailyTrend14Days}
+				categoryColor={data.activity.categoryColor}
+			/>
+		</section>
+	</div>
 
 	<section class="space-y-3">
 		<div class="flex flex-wrap items-center justify-between gap-2">
