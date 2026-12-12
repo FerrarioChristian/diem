@@ -373,7 +373,7 @@
 					<p class="text-sm font-medium">{m.routines_empty_today()}</p>
 				</div>
 			{:else}
-				<div class="space-y-6">
+				<div class="space-y-8">
 					{#each dueSessionGroups as summary (summary.groupId)}
 						<RoutineSessionGroup
 							{summary}
@@ -403,7 +403,7 @@
 									{m.today_due_count({ count: String(filteredStandaloneDue.length) })}
 								</Badge>
 							</div>
-							<div class="border-t">
+							<div class="divide-y divide-border/50 border-t">
 								{#each filteredStandaloneDue as routine (routine.id)}
 									<RoutineRow
 										{routine}
@@ -425,18 +425,16 @@
 			{/if}
 
 			{#if filteredStandaloneUpcoming.length > 0}
-				<section class="space-y-2.5 pt-2">
+				<section class="space-y-2 pt-2">
 					<h3 class="text-xs font-medium text-muted-foreground">
 						{m.routines_standalone_upcoming({
 							label: m.routines_upcoming_soon(),
 							count: String(filteredStandaloneUpcoming.length)
 						})}
 					</h3>
-					<div class="space-y-2">
+					<div class="divide-y divide-border/50 border-t">
 						{#each filteredStandaloneUpcoming as up (up.id)}
-							<div
-								class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/20 px-3 py-2"
-							>
+							<div class="flex flex-wrap items-center justify-between gap-2 py-2.5">
 								<div class="flex min-w-0 items-center gap-2">
 									<span
 										class="size-2 shrink-0 rounded-full {FOCUS_LEVEL_META[up.focusLevel].dotClass}"
@@ -488,11 +486,11 @@
 			{/if}
 
 			{#if data.postponedRoutines.length > 0}
-				<section class="space-y-3 pt-2">
-					<h3 class="text-sm font-medium text-muted-foreground">
+				<section class="space-y-2 pt-2">
+					<h3 class="text-xs font-medium text-muted-foreground">
 						{m.routines_postponed()} ({data.postponedRoutines.length})
 					</h3>
-					<div class="divide-y rounded-2xl border px-4">
+					<div class="divide-y divide-border/50 border-t">
 						{#each data.postponedRoutines as pr (pr.id)}
 							<div class="flex flex-wrap items-center justify-between gap-2 py-2.5">
 								<div class="flex items-center gap-2">
@@ -556,63 +554,43 @@
 			/>
 		</Tabs.Content>
 
-		<Tabs.Content value="stats" class="mt-5 space-y-5">
-			<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-				<Card.Root>
-					<Card.Header class="pb-2">
-						<Card.Title class="text-sm font-medium text-muted-foreground">
-							{m.routines_kpi_on_time()}
-						</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<p
-							class="font-mono text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400"
-						>
-							{data.stats.onTimeRatePercent}%
-						</p>
-					</Card.Content>
-				</Card.Root>
+		<Tabs.Content value="stats" class="mt-5 space-y-6">
+			<div
+				class="grid grid-cols-2 divide-y divide-border/60 rounded-2xl border bg-card/40 sm:divide-y-0 lg:grid-cols-4 lg:divide-x"
+			>
+				<div class="p-4 sm:p-5">
+					<p class="text-xs font-medium text-muted-foreground">{m.routines_kpi_on_time()}</p>
+					<p
+						class="mt-1.5 font-mono text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400"
+					>
+						{data.stats.onTimeRatePercent}%
+					</p>
+				</div>
 
-				<Card.Root>
-					<Card.Header class="pb-2">
-						<Card.Title class="text-sm font-medium text-muted-foreground">
-							{m.routines_kpi_completed_month()}
-						</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<p class="font-mono text-2xl font-semibold tabular-nums">
-							{data.stats.completedThisMonthCount}
-						</p>
-					</Card.Content>
-				</Card.Root>
+				<div class="p-4 sm:p-5">
+					<p class="text-xs font-medium text-muted-foreground">
+						{m.routines_kpi_completed_month()}
+					</p>
+					<p class="mt-1.5 font-mono text-2xl font-semibold tabular-nums">
+						{data.stats.completedThisMonthCount}
+					</p>
+				</div>
 
-				<Card.Root>
-					<Card.Header class="pb-2">
-						<Card.Title class="text-sm font-medium text-muted-foreground">
-							{m.routines_kpi_actual_week()}
-						</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<p class="font-mono text-2xl font-semibold tabular-nums">
-							{formatDuration(data.stats.totalActualSecondsThisWeek)}
-						</p>
-					</Card.Content>
-				</Card.Root>
+				<div class="p-4 sm:p-5">
+					<p class="text-xs font-medium text-muted-foreground">{m.routines_kpi_actual_week()}</p>
+					<p class="mt-1.5 font-mono text-2xl font-semibold tabular-nums">
+						{formatDuration(data.stats.totalActualSecondsThisWeek)}
+					</p>
+				</div>
 
-				<Card.Root>
-					<Card.Header class="pb-2">
-						<Card.Title class="text-sm font-medium text-muted-foreground">
-							{m.routines_kpi_avg_duration()}
-						</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<p class="font-mono text-2xl font-semibold tabular-nums">
-							{data.stats.averageDurationMinutes !== null
-								? `${data.stats.averageDurationMinutes}m`
-								: '—'}
-						</p>
-					</Card.Content>
-				</Card.Root>
+				<div class="p-4 sm:p-5">
+					<p class="text-xs font-medium text-muted-foreground">{m.routines_kpi_avg_duration()}</p>
+					<p class="mt-1.5 font-mono text-2xl font-semibold tabular-nums">
+						{data.stats.averageDurationMinutes !== null
+							? `${data.stats.averageDurationMinutes}m`
+							: '—'}
+					</p>
+				</div>
 			</div>
 
 			<ConsistencyHeatmap

@@ -46,7 +46,7 @@
 				{@const liveSec = isLive
 					? Math.max(0, Math.floor((nowMs - new Date(session.startAt).getTime()) / 1000))
 					: session.durationSeconds}
-				<Table.Row>
+				<Table.Row class="group">
 					<Table.Cell class="font-mono tabular-nums">
 						{formatLocalizedDateTime(session.startAt)}
 					</Table.Cell>
@@ -92,7 +92,9 @@
 					</Table.Cell>
 					<Table.Cell class="text-right">
 						{#if !isLive}
-							<div class="flex items-center justify-end gap-1">
+							<div
+								class="flex items-center justify-end gap-1 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+							>
 								<Button
 									variant="ghost"
 									size="icon-sm"

@@ -69,9 +69,7 @@
 	});
 </script>
 
-<header
-	class="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/85 px-4 backdrop-blur-sm md:px-6"
->
+<header class="flex h-12 shrink-0 items-center justify-between gap-3 px-4 md:pr-4 md:pl-2">
 	<div class="flex min-w-0 items-center gap-2.5">
 		<Sidebar.Trigger class="-ml-1 shrink-0" />
 		<Separator

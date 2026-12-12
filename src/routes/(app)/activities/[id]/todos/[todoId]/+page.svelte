@@ -323,8 +323,8 @@
 		</div>
 	</div>
 
-	<div class="grid gap-8 lg:grid-cols-3">
-		<!-- Left: Editable details & notes (clean borderless form layout) -->
+	<div class="grid items-start gap-8 lg:grid-cols-12">
+		<!-- Left: Clean elevated editor surface -->
 		<form
 			method="POST"
 			action="?/update"
@@ -340,7 +340,7 @@
 					await update({ reset: false });
 				};
 			}}
-			class="space-y-5 lg:col-span-2"
+			class="space-y-5 rounded-2xl border bg-card/30 p-5 sm:p-6 lg:col-span-8"
 		>
 			<input type="hidden" name="timeSlot" value={timeSlot} />
 			<input
@@ -365,6 +365,8 @@
 					placeholder={m.todos_notes_placeholder()}
 				/>
 			</div>
+
+			<Separator class="my-1" />
 
 			<div class="grid gap-4 sm:grid-cols-2">
 				<div class="space-y-1.5">
@@ -442,7 +444,7 @@
 				</div>
 			</div>
 
-			<div class="flex justify-end pt-2">
+			<div class="flex justify-end border-t border-border/50 pt-4">
 				<Button type="submit" disabled={saving}>
 					<Save class="size-4" />
 					{m.common_save()}
@@ -450,12 +452,14 @@
 			</div>
 		</form>
 
-		<!-- Right: Tracked time progress -->
-		<div class="space-y-6 lg:pl-6">
+		<!-- Right: Tracked time progress & metadata panel -->
+		<aside class="space-y-5 rounded-2xl border bg-card/40 p-5 lg:col-span-4">
 			<div class="space-y-3">
-				<h2 class="text-sm font-semibold text-muted-foreground">{m.todos_time_progress()}</h2>
-				<div class="flex items-baseline justify-between">
-					<p class="font-mono text-2xl font-semibold tabular-nums">
+				<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+					{m.todos_time_progress()}
+				</h2>
+				<div class="flex items-baseline justify-between gap-2">
+					<p class="font-mono text-3xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(todo.trackedSeconds)}
 					</p>
 					{#if todo.estimatedMinutes}
@@ -479,19 +483,19 @@
 
 			<Separator />
 
-			<div class="space-y-2 text-xs text-muted-foreground">
-				<div class="flex justify-between">
+			<div class="space-y-2.5 text-xs text-muted-foreground">
+				<div class="flex items-center justify-between gap-2">
 					<span>{m.todos_meta_created()}</span>
 					<span class="font-mono tabular-nums">{formatDateTime(todo.createdAt)}</span>
 				</div>
 				{#if todo.completedAt}
-					<div class="flex justify-between">
+					<div class="flex items-center justify-between gap-2">
 						<span>{m.todos_meta_completed()}</span>
 						<span class="font-mono tabular-nums">{formatDateTime(todo.completedAt)}</span>
 					</div>
 				{/if}
 			</div>
-		</div>
+		</aside>
 	</div>
 
 	<section class="space-y-3">

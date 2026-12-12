@@ -15,15 +15,20 @@
 	let { data, children }: LayoutProps = $props();
 </script>
 
-<Sidebar.Provider open={data.sidebarOpen}>
+<Sidebar.Provider open={data.sidebarOpen} class="h-svh overflow-hidden">
 	<KeyboardShortcutsProvider />
 	<AppSidebar user={data.user} dueRoutinesCount={data.dueRoutinesCount} />
-	<Sidebar.Inset class="min-w-0">
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar">
 		<TopHeader activeSessions={data.activeSessions} />
-		<div class="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 md:px-8 md:py-7">
-			{@render children()}
-		</div>
-	</Sidebar.Inset>
+		<main
+			data-slot="sidebar-inset"
+			class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background md:mr-2 md:mb-2 md:rounded-2xl md:border md:border-border/60 md:shadow-sm"
+		>
+			<div class="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 md:px-8 md:py-7">
+				{@render children()}
+			</div>
+		</main>
+	</div>
 </Sidebar.Provider>
 
 <CommandPalette activities={data.quickJumpActivities} routines={data.quickJumpRoutines} />
