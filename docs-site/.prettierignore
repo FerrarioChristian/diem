@@ -1,0 +1,11 @@
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+/build/
+/.svelte-kit/
+/static/
+/src/lib/components/ui/
+/src/lib/hooks/
+/src/content/
