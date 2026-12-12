@@ -5,7 +5,6 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -45,31 +44,34 @@
 	let color = $derived(getCategoryColor(summary.categoryColor));
 </script>
 
-<Card.Root class="gap-0 py-0">
+<section class="space-y-2">
 	<Collapsible.Root bind:open={groupOpen}>
-		<div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+		<div class="group/grp flex flex-wrap items-center justify-between gap-2 py-1">
 			<Collapsible.Trigger
-				class="flex min-w-0 flex-1 items-center gap-2.5 text-left transition-opacity hover:opacity-80"
+				class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left transition-opacity hover:opacity-80"
 			>
 				<ChevronDown
-					class="size-4 shrink-0 text-muted-foreground transition-transform {groupOpen
+					class="size-3.5 shrink-0 text-muted-foreground transition-transform {groupOpen
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="truncate text-sm font-semibold">{summary.sessionGroup}</span>
+				<h2 class="truncate text-sm font-semibold tracking-tight">{summary.sessionGroup}</h2>
 				{#if summary.categoryName}
-					<Badge variant="outline" class="gap-1.5 font-normal {color.badgeClass}">
+					<Badge
+						variant="outline"
+						class="h-5 gap-1.5 px-1.5 text-xs font-normal {color.badgeClass}"
+					>
 						<span class="size-1.5 rounded-full {color.dotClass}"></span>
 						{summary.categoryName}
 					</Badge>
 				{/if}
-				<Badge variant="secondary" class="font-mono tabular-nums">
+				<span class="font-mono text-xs text-muted-foreground tabular-nums">
 					{m.today_due_count({ count: String(summary.dueTasks) })}
-				</Badge>
+				</span>
 				{#if summary.preferredTime}
-					<Badge variant="outline" class="font-mono font-normal tabular-nums">
-						{summary.preferredTime}
-					</Badge>
+					<span class="font-mono text-xs text-muted-foreground tabular-nums">
+						· {summary.preferredTime}
+					</span>
 				{/if}
 				<span
 					class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground tabular-nums"
@@ -84,11 +86,11 @@
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						class="text-muted-foreground"
+						class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within/grp:opacity-100 lg:group-hover/grp:opacity-100"
 						onclick={() => onEditGroup(summary.groupId)}
 						aria-label={m.routines_group_edit()}
 					>
-						<Pencil class="size-4" />
+						<Pencil class="size-3.5" />
 					</Button>
 				{/if}
 				<Button
@@ -102,8 +104,8 @@
 			</div>
 		</div>
 
-		<Collapsible.Content class="border-t">
-			<Card.Content class="divide-y px-5 py-1">
+		<Collapsible.Content>
+			<div class="divide-y divide-border/50 border-t">
 				{#each summary.dueRoutines as routine (routine.id)}
 					<RoutineRow
 						{routine}
@@ -115,13 +117,13 @@
 						{onDelete}
 					/>
 				{/each}
-			</Card.Content>
+			</div>
 
 			{#if summary.upcomingSoonRoutines.length > 0}
-				<div class="border-t px-5 py-2.5">
+				<div class="border-t border-border/50 pt-2">
 					<Collapsible.Root bind:open={upcomingOpen}>
 						<Collapsible.Trigger
-							class="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+							class="flex w-full items-center justify-between py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 						>
 							<span>
 								{m.routines_upcoming_soon()} ({summary.upcomingSoonRoutines.length})
@@ -131,12 +133,10 @@
 							/>
 						</Collapsible.Trigger>
 
-						<Collapsible.Content class="mt-2 space-y-1.5">
+						<Collapsible.Content class="divide-y divide-border/40 pt-1">
 							{#each summary.upcomingSoonRoutines as up (up.id)}
 								{@const focus = getFocusMeta(up.focusLevel)}
-								<div
-									class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/25 px-3 py-1.5"
-								>
+								<div class="flex flex-wrap items-center justify-between gap-2 py-2">
 									<div class="flex min-w-0 items-center gap-2">
 										<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
 										<a
@@ -145,7 +145,10 @@
 										>
 											{up.name}
 										</a>
-										<Badge variant="outline" class="font-normal text-muted-foreground">
+										<Badge
+											variant="outline"
+											class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
+										>
 											{up.daysUntilDue === 1
 												? m.nav_tomorrow()
 												: m.routines_status_upcoming({ days: String(up.daysUntilDue) })}
@@ -191,4 +194,4 @@
 			{/if}
 		</Collapsible.Content>
 	</Collapsible.Root>
-</Card.Root>
+</section>

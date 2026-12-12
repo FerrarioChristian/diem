@@ -84,7 +84,7 @@
 	]);
 </script>
 
-<Sidebar.Root collapsible="icon" variant="sidebar">
+<Sidebar.Root collapsible="icon" variant="inset">
 	<Sidebar.Header>
 		<Sidebar.Menu>
 			<Sidebar.MenuItem>
@@ -159,8 +159,6 @@
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
 	</Sidebar.Content>
-
-	<Sidebar.Separator class="mx-0" />
 
 	<Sidebar.Footer>
 		<Sidebar.Menu>
