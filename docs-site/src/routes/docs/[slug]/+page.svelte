@@ -19,13 +19,56 @@
 	let resolved = $derived(getDocPage(data.slug));
 	let Content = $derived(resolved?.Component ?? null);
 
+	let pageTitle = $derived(`${data.meta.title} — ${SITE.name} Docs`);
+	let canonicalUrl = $derived(`${SITE.siteUrl}/docs/${data.slug}`);
+	let ogImageUrl = `${SITE.siteUrl}${SITE.ogImage}`;
+
 	/**
-	 * Svelte action that attaches lightweight Copy buttons to Shiki <pre> blocks
-	 * inside rendered MDsveX documentation content.
+	 * Enhances rendered MDsveX documentation content with:
+	 * 1. Copyable `#` anchor links on every h2 / h3 heading
+	 * 2. Responsive scroll wrappers around markdown tables
+	 * 3. Copy buttons on Shiki `<pre>` code blocks
 	 */
-	function enhanceCodeBlocks(node: HTMLElement, _slug: string) {
+	function enhanceProse(node: HTMLElement, _slug: string) {
 		const attach = () => {
-			// Wrap wide markdown tables in a responsive scroll container
+			// 1. Copyable `#` anchor buttons on headings
+			const headings = node.querySelectorAll<HTMLHeadingElement>('h2[id], h3[id]');
+			for (const heading of headings) {
+				if (heading.dataset.anchorEnhanced === 'true') continue;
+				heading.dataset.anchorEnhanced = 'true';
+				heading.classList.add('group');
+
+				const id = heading.id;
+				const anchor = document.createElement('button');
+				anchor.type = 'button';
+				anchor.textContent = '#';
+				anchor.setAttribute('aria-label', `Copy link to ${heading.textContent?.trim() ?? id}`);
+				anchor.title = 'Copy section link';
+				anchor.className =
+					'ml-2 inline-flex items-center rounded px-1 font-mono text-sm font-normal text-muted-foreground/70 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:text-foreground align-middle';
+
+				let resetTimer: ReturnType<typeof setTimeout> | null = null;
+				anchor.addEventListener('click', async () => {
+					const url = `${window.location.origin}${window.location.pathname}#${id}`;
+					window.history.replaceState(null, '', `#${id}`);
+					try {
+						await navigator.clipboard.writeText(url);
+						anchor.textContent = 'copied';
+						anchor.classList.add('text-[11px]', 'text-emerald-400', 'opacity-100');
+						if (resetTimer) clearTimeout(resetTimer);
+						resetTimer = setTimeout(() => {
+							anchor.textContent = '#';
+							anchor.classList.remove('text-[11px]', 'text-emerald-400', 'opacity-100');
+						}, 1400);
+					} catch {
+						// ignore clipboard failure
+					}
+				});
+
+				heading.appendChild(anchor);
+			}
+
+			// 2. Wrap wide markdown tables in a responsive scroll container
 			const tables = node.querySelectorAll('table');
 			for (const table of tables) {
 				if (table.parentElement?.dataset.tableWrapper === 'true') continue;
@@ -37,6 +80,7 @@
 				wrapper.appendChild(table);
 			}
 
+			// 3. Copy buttons on Shiki code blocks
 			const blocks = node.querySelectorAll('pre');
 			for (const pre of blocks) {
 				if (pre.dataset.copyEnhanced === 'true') continue;
@@ -79,8 +123,19 @@
 </script>
 
 <svelte:head>
-	<title>{data.meta.title} — {SITE.name} Docs</title>
+	<title>{pageTitle}</title>
 	<meta name="description" content={data.meta.description} />
+	<link rel="canonical" href={canonicalUrl} />
+	<meta property="og:type" content="article" />
+	<meta property="og:site_name" content={SITE.name} />
+	<meta property="og:title" content={pageTitle} />
+	<meta property="og:description" content={data.meta.description} />
+	<meta property="og:url" content={canonicalUrl} />
+	<meta property="og:image" content={ogImageUrl} />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content={pageTitle} />
+	<meta name="twitter:description" content={data.meta.description} />
+	<meta name="twitter:image" content={ogImageUrl} />
 </svelte:head>
 
 <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -114,7 +169,7 @@
 
 			<!-- MDsveX Rendered Content -->
 			{#if Content}
-				<div class="docs-prose pt-4" use:enhanceCodeBlocks={data.slug}>
+				<div class="docs-prose pt-4" use:enhanceProse={data.slug}>
 					<Content />
 				</div>
 			{/if}

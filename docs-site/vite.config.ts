@@ -19,6 +19,7 @@ const LOADED_LANGS = [
 	'css',
 	'dotenv',
 	'http',
+	'nginx',
 	'markdown',
 	'text'
 ] as const;
@@ -32,13 +33,14 @@ const LANG_ALIASES: Record<string, string> = {
 	yml: 'yaml',
 	env: 'dotenv',
 	txt: 'text',
-	plaintext: 'text'
+	plaintext: 'text',
+	caddy: 'nginx'
 };
 
 const loadedLangSet = new Set<string>(LOADED_LANGS);
 
 const shiki = await createHighlighter({
-	themes: ['github-light-default', 'github-dark-default'],
+	themes: ['github-dark-default'],
 	langs: [...LOADED_LANGS]
 });
 
@@ -56,11 +58,7 @@ export default defineConfig({
 				const targetLang = resolved && loadedLangSet.has(resolved) ? resolved : 'text';
 				return shiki.codeToHtml(code.trimEnd(), {
 					lang: targetLang,
-					themes: {
-						light: 'github-light-default',
-						dark: 'github-dark-default'
-					},
-					defaultColor: false,
+					theme: 'github-dark-default',
 					transformers: [
 						{
 							pre(node) {

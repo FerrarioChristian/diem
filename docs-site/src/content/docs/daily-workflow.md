@@ -3,19 +3,14 @@ title: Daily Workflow
 description: How Today, Tomorrow Planner, Calendar, and Statistics form a closed daily execution loop.
 ---
 
+<script lang="ts">
+	import DocFigure from '#lib/components/docs/DocFigure.svelte';
+	import WorkflowLoopDiagram from '#lib/components/docs/WorkflowLoopDiagram.svelte';
+</script>
+
 Each top-level page in Diem has **one primary responsibility**. Planning never clutters execution, and historical analytics never compete with live timers.
 
-```text
-  Evening Planning (/tomorrow)
-         │  Triage unfinished items, pull upcoming routines, balance capacity & focus mix
-         ▼
-  Live Execution (/)
-         │  Track real-time pacing, run timers/Pomodoros, complete agenda & routine groups
-         ▼
-  Overview & Review (/calendar & /stats)
-         │  Inspect weekly hourly grid, wall-clock vs multitasked hours, sleep & streaks
-         └──────────────────────────► Feeds next evening's plan
-```
+<WorkflowLoopDiagram />
 
 ## 1. Plan in Tomorrow (`/tomorrow`)
 
@@ -47,6 +42,12 @@ The Planning Inbox surfaces everything worth triaging into tomorrow without auto
 3. **Upcoming Routines (`+2..4d`)** — routines due in the next few days with 1-click **Pull** if tomorrow has spare capacity.
 4. **Tomorrow's Routine Groups** — batch view of projected routine playlists.
 
+<DocFigure
+	src="/screenshots/diem-tomorrow.png"
+	alt="Diem Tomorrow planner showing Balanced capacity strip, focus mix, scheduled blocks, and Planning Inbox"
+	caption="Tomorrow Planner (/tomorrow): balanced waking capacity bar, focus mix breakdown, and evening Planning Inbox triage."
+/>
+
 ## 2. Execute in Today (`/`)
 
 Today is your live execution command center.
@@ -71,6 +72,12 @@ A live pace badge (`Idle`, `Ahead`, `On track`, `Behind`, `Overbooked`, or `All 
 - **Unified Timer Flow**: Regular timers (`S`) and Pomodoro blocks (`C`, defaulting to `25m`) share `StartSessionDialog`, `FocusConflictDialog`, and `SessionWrapUpDialog` — letting you attach notes and check off the underlying Todo, Activity Block, or Event on stop.
 - **Right Sidebar**: Pin high-frequency Activities in **Quick Start** for 1-click timer starts, and launch or filter by **Routine Groups**.
 
+<DocFigure
+	src="/screenshots/diem-today.png"
+	alt="Diem Today command center showing DailyBudgetCard, live tracking timer pill, scheduled agenda, and Quick Start sidebar"
+	caption="Today Command Center (/): real-time waking budget, active tracking pill in header, Scheduled & Anytime agenda, and Quick Start."
+/>
+
 ## 3. Overview in Calendar (`/calendar`)
 
 Calendar defaults to a **Week** hourly time-grid spanning `wakeTime` to `bedTime` so free slots jump out immediately, with a single-key toggle to **Month** view (`W` / `M`).
@@ -87,3 +94,9 @@ Statistics provides retrospective clarity across custom date ranges (`DateRangeP
 - **Category Breakdown**: Interactive `LayerChart` bar views using the 8-color non-warning palette.
 - **Focus Distribution**: Breakdown of Deep, Medium, and Low focus hours across the selected period.
 - **Sleep Trend & Consistency Heatmap**: Correlate sleep duration trends with daily output and routine streaks.
+
+<DocFigure
+	src="/screenshots/diem-stats.png"
+	alt="Diem Statistics showing wall-clock tracked time, multitasked bonus, category breakdown bar chart, and Focus Level distribution"
+	caption="Statistics (/stats): interval-merged wall-clock time, multitasked overlap bonus, category bar chart, and Focus Level split."
+/>

@@ -3,6 +3,12 @@ title: Core Concepts
 description: The unified four-entity data model, Focus Levels, Goals, and the Overnight Day Cycle.
 ---
 
+<script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
+	import DocFigure from '#lib/components/docs/DocFigure.svelte';
+	import DayCycleDiagram from '#lib/components/docs/DayCycleDiagram.svelte';
+</script>
+
 Most productivity tools split your day across disconnected apps: a timer here, a habit tracker there, a separate todo list, and a static calendar. Diem replaces those silos with **four unified entities** so **Today**, **Tomorrow**, **Calendar**, and **Statistics** share one mental model.
 
 ## The Four Core Entities
@@ -37,6 +43,12 @@ A **Routine** models recurring habits that auto-project onto future days without
   - **Flow Mode (Auto-Advance)** — runs step-by-step countdowns with `+1 min` extend support for distraction-free execution.
 - **Consistency Heatmap**: A 26-week+ GitHub-style activity grid filterable globally or per routine, backed by timezone-safe `'YYYY-MM-DD'` completion dates and live streak calculation with today-grace logic.
 
+<DocFigure
+	src="/screenshots/diem-routines.png"
+	alt="Diem Routines statistics view displaying the 26-week Consistency Heatmap, streaks, and on-time rate"
+	caption="Routines Statistics: 26-week Consistency Heatmap, active streak calculation, and weekly execution metrics."
+/>
+
 ### 4. Daily Plan Items (Activity Blocks & Events)
 
 Lightweight day-specific commitments live in `daily_plan_items` in two clean forms:
@@ -46,7 +58,9 @@ Lightweight day-specific commitments live in `daily_plan_items` in two clean for
 | **Activity Block** | `WORK_TARGET` | Dedicate `X` minutes to an Activity on a specific day without creating a formal Todo | No — displays the Activity name directly |
 | **Event** | `EVENT` | External commitment or appointment not tied to an Activity (e.g. *Dentist 15:00*) | Yes — custom title, optional start time and duration |
 
-> **Design rule:** If a planned work block needs a specific task title and completion artifact, create an **Activity Todo** instead. Keeping Activity Blocks title-less eliminates duplicate naming clutter across Today, Tomorrow, and Calendar.
+<Callout variant="note" title="Design Rule — Activity Block vs. Activity Todo">
+	If a planned work block needs a specific task title and completion artifact, create an <strong>Activity Todo</strong> instead. Keeping Activity Blocks title-less eliminates duplicate naming clutter across Today, Tomorrow, and Calendar.
+</Callout>
 
 ## Focus Levels & Conflict Matrix
 
@@ -74,6 +88,8 @@ Goals can be scoped globally across all tracked work, to a specific Category, or
 Standard midnight rollovers break late-night workflows: if your waking schedule is `10:00 → 02:30`, finishing a task at `01:15` should still belong to your active day — not tomorrow's empty agenda.
 
 Diem separates **execution days** from **historical calendar days**:
+
+<DayCycleDiagram />
 
 1. **Today & Tomorrow (`day-cycle.ts`)**: When `bedTime` wraps past `00:00`, the active execution day stays open until `bedTime + 2h` rollover. Post-midnight scheduled blocks sort chronologically *after* `23:59` with an explicit **After midnight** indicator, and Tomorrow always resolves to `addDays(activeDateStr, 1)`.
 2. **Calendar & Statistics (`splitSessionByDay`)**: Retrospective charts and calendar grids strictly use real local calendar days (`00:00–23:59`). Sessions crossing midnight are split accurately at the local boundary so analytics never drift or double-count.

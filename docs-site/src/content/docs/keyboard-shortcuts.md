@@ -3,6 +3,11 @@ title: Keyboard Shortcuts
 description: Linear-style single-key actions, Vim navigation, Mod+K Command Palette, and full modal keyboard continuation.
 ---
 
+<script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
+	import DocFigure from '#lib/components/docs/DocFigure.svelte';
+</script>
+
 Diem is engineered for fast, mouse-optional daily execution combining **Linear-style single-key commands** with **Vim list navigation**.
 
 ## Design Philosophy
@@ -12,7 +17,15 @@ Diem is engineered for fast, mouse-optional daily execution combining **Linear-s
 3. **Dynamic Scope Resolution**: Conflicts across contexts resolve deterministically by priority: **`modal` > `selection` > `page` > `global`**.
 4. **Full Keyboard Continuation**: Triggering a shortcut never strands you in a mouse-only dialog. Every modal and picker remains 100% operable via `Tab`, `H`/`L` (and arrows), `Space`, `Enter`, `Mod+Enter`, and `Esc`.
 
-> **Safety Guards:** Bare keys and chords are automatically suppressed inside text inputs, textareas, selects, `[contenteditable]` elements, IME composition, and while Bits-UI overlays are open. `Mod+K` works everywhere, and `Esc` cleanly blurs active inputs.
+<Callout variant="tip" title="Automatic Safety Guards">
+	Bare keys and chords are automatically suppressed inside text inputs, textareas, selects, <code>[contenteditable]</code> elements, IME composition, and while Bits-UI overlays are open. <code>Mod+K</code> works everywhere, and <code>Esc</code> cleanly blurs active inputs.
+</Callout>
+
+<DocFigure
+	src="/screenshots/diem-command-palette.png"
+	alt="Diem Command Palette opened over Today via Mod+K showing navigation chords and page actions"
+	caption="Press Mod+K from any route to launch the Command Palette and execute actions or route chords without touching the mouse."
+/>
 
 ## Global Shortcuts
 

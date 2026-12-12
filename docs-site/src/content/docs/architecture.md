@@ -3,24 +3,17 @@ title: Architecture & Self-Hosting
 description: Layered SvelteKit architecture, multi-tenant security invariants, Drizzle ORM persistence, Paraglide i18n, and Docker deployment.
 ---
 
+<script lang="ts">
+	import ArchitectureDiagram from '#lib/components/docs/ArchitectureDiagram.svelte';
+</script>
+
 Diem is structured around strict architectural boundaries so pure domain logic stays fast and testable, routes stay thin, and multi-user isolation is enforced by construction.
 
 ## Layered Architecture
 
 Dependencies flow strictly downward:
 
-```text
-Routes (+page.svelte / +page.server.ts / +server.ts)
-   │
-   ├──► Feature & Shared Components (src/lib/components/<feature>/*, shared/*)
-   │       └──► shadcn-svelte Primitives (src/lib/components/ui/*)
-   │
-   ├──► Zod Validation Schemas (src/lib/schemas/*)
-   │
-   └──► Server Services (src/lib/server/services/*)  [transactional, userId-scoped]
-           ├──► Pure Domain Logic (src/lib/server/domain/* & src/lib/domain/*)
-           └──► Drizzle DB Client (src/lib/server/db/*)
-```
+<ArchitectureDiagram />
 
 ### Key Codebase Invariants
 

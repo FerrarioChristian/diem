@@ -3,6 +3,10 @@ title: Getting Started
 description: Requirements, local Bun and PostgreSQL setup, database migrations, and running Diem locally.
 ---
 
+<script lang="ts">
+	import Callout from '#lib/components/docs/Callout.svelte';
+</script>
+
 Diem (repository: `timetrack`) is a self-hosted, multi-user personal productivity workspace built on **SvelteKit (Svelte 5 Runes)**, **Bun**, **PostgreSQL 17**, and **Drizzle ORM**.
 
 This guide walks through starting a local development environment or launching the full stack with Docker Compose.
@@ -15,7 +19,9 @@ Make sure the following tools are available on your machine:
 - **Docker** with Docker Compose (for PostgreSQL 17 or full-stack self-hosting)
 - **Git**
 
-> If you already run PostgreSQL 17 natively on your machine, you can skip Docker and point `DATABASE_URL` directly to your local database.
+<Callout variant="tip" title="Native PostgreSQL">
+	If you already run PostgreSQL 17 natively on your machine, you can skip Docker and point <code>DATABASE_URL</code> directly to your local database.
+</Callout>
 
 ## 1. Clone and Configure Environment
 
@@ -45,7 +51,9 @@ ORIGIN=http://localhost:3000
 SEED_DEMO_ON_START=true
 ```
 
-> **Note on CSRF protection:** In production behind a reverse proxy, set `ORIGIN` to your exact public URL (for example `https://diem.example.com`). SvelteKit uses this header to validate form submissions and mutations.
+<Callout variant="warning" title="CSRF Protection in Production">
+	When running behind a reverse proxy, set <code>ORIGIN</code> to your exact public HTTPS URL (for example <code>https://diem.example.com</code>). SvelteKit validates this header on form actions and state mutations.
+</Callout>
 
 ## 2. Install Dependencies and Start PostgreSQL
 

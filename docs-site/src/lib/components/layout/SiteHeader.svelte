@@ -1,10 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { toggleMode } from 'mode-watcher';
 	import Search from '@lucide/svelte/icons/search';
-	import Sun from '@lucide/svelte/icons/sun';
-	import Moon from '@lucide/svelte/icons/moon';
 	import Menu from '@lucide/svelte/icons/menu';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -154,19 +151,6 @@
 				class="hidden rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
 			>
 				<GithubIcon class="size-4" />
-			</Button>
-
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				onclick={toggleMode}
-				aria-label="Toggle color theme"
-				class="rounded-full text-muted-foreground hover:text-foreground"
-			>
-				<Sun class="size-4 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
-				<Moon
-					class="absolute size-4 scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0"
-				/>
 			</Button>
 
 			{#if !isDocsRoute}
