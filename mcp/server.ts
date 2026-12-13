@@ -8,17 +8,28 @@ import { registerPlanningTools } from './tools/planning.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
-export function createTimeTrackMcpServer(getAuth: () => ValidatedApiToken): McpServer {
+export function createTimeTrackMcpServer(
+	getAuth: () => ValidatedApiToken,
+	scopes?: readonly string[]
+): McpServer {
 	const server = new McpServer({
 		name: 'timetrack',
 		version: '0.1.0'
 	});
 
-	registerReadTools(server, getAuth);
-	registerTimerTools(server, getAuth);
-	registerPlanningTools(server, getAuth);
-	registerResources(server, getAuth);
-	registerPrompts(server, getAuth);
+	const resolvedScopes = scopes ?? getAuth().scopes;
+
+	if (resolvedScopes.includes('read')) {
+		registerReadTools(server, getAuth);
+		registerResources(server, getAuth);
+		registerPrompts(server, getAuth);
+	}
+	if (resolvedScopes.includes('timer')) {
+		registerTimerTools(server, getAuth);
+	}
+	if (resolvedScopes.includes('plan')) {
+		registerPlanningTools(server, getAuth);
+	}
 
 	return server;
 }

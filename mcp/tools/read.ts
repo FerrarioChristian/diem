@@ -90,9 +90,20 @@ export function registerReadTools(server: McpServer, getAuth: () => ValidatedApi
 
 type TodayAgendaOutput = z.infer<typeof TodayAgendaOutputSchema>;
 
+function extractPureUuid(item: {
+	id: string;
+	routineId?: string;
+	todoId?: string;
+	planItemId?: string;
+}): string {
+	return (
+		item.routineId ?? item.todoId ?? item.planItemId ?? item.id.replace(/^(routine|todo|plan):/, '')
+	);
+}
+
 function mapAgendaItem(item: TodayAgendaItem) {
 	return {
-		id: item.id,
+		id: extractPureUuid(item),
 		kind: item.kind,
 		title: item.title,
 		...(item.time !== null ? { time: item.time } : {}),
@@ -117,7 +128,11 @@ function formatAgendaText(data: TodayAgendaOutput): string {
 		lines.push('- Active timers:');
 		for (const s of data.activeSessions) {
 			const todoPart = s.todoTitle ? ` (${s.todoTitle})` : '';
-			lines.push(`  - ${s.activityName}${todoPart} [${s.focusLevel}] since ${s.startAt}`);
+			const kind = s.planItemId ? 'PLAN_ITEM' : 'ACTIVITY';
+			const targetId = s.planItemId ?? s.activityId ?? s.id;
+			lines.push(
+				`  - ${s.activityName}${todoPart} (kind: ${kind}, targetId: ${targetId}, sessionId: ${s.id}) [${s.focusLevel}] since ${s.startAt}`
+			);
 		}
 	}
 
@@ -126,7 +141,7 @@ function formatAgendaText(data: TodayAgendaOutput): string {
 		for (const rt of data.activeRoutineTimers) {
 			const state = rt.isPaused ? 'paused' : 'running';
 			lines.push(
-				`  - ${rt.routineName} [${rt.sessionGroup}] (${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
+				`  - ${rt.routineName} [${rt.sessionGroup}] (kind: ROUTINE, targetId: ${rt.routineId}, ${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
 			);
 		}
 	}
@@ -138,7 +153,7 @@ function formatAgendaText(data: TodayAgendaOutput): string {
 			const est = item.estimatedMinutes ? ` ~${item.estimatedMinutes}m` : '';
 			const overdue = item.isOverdue ? ` (${item.daysOverdue}d overdue)` : '';
 			lines.push(
-				`  - ${mark} ${item.time ?? '--:--'} ${item.title} (${item.kind}, ${item.focusLevel}${est})${overdue}`
+				`  - ${mark} ${item.time ?? '--:--'} ${item.title} (${item.kind}, id: ${item.id}, ${item.focusLevel}${est})${overdue}`
 			);
 		}
 	}
@@ -149,7 +164,7 @@ function formatAgendaText(data: TodayAgendaOutput): string {
 			const mark = item.completed ? '[x]' : '[ ]';
 			const est = item.estimatedMinutes ? ` ~${item.estimatedMinutes}m` : '';
 			lines.push(
-				`  - ${mark} ${item.title} (${item.kind}, ${item.timeSlot}, ${item.focusLevel}${est})`
+				`  - ${mark} ${item.title} (${item.kind}, id: ${item.id}, ${item.timeSlot}, ${item.focusLevel}${est})`
 			);
 		}
 	}
@@ -361,7 +376,7 @@ const TomorrowPlanOutputSchema = z.object({
 
 function mapTomorrowItem(item: TomorrowPlanItem) {
 	return {
-		id: item.id,
+		id: extractPureUuid(item),
 		kind: item.kind,
 		planCategory: item.planCategory,
 		title: item.title,
@@ -417,7 +432,7 @@ function registerGetTomorrowPlanTool(server: McpServer, getAuth: () => Validated
 					const est = item.estimatedMinutes ? ` ~${item.estimatedMinutes}m` : '';
 					const conflict = item.overlappingWith ? ' [OVERLAP]' : '';
 					lines.push(
-						`  - ${item.time ?? '--:--'} ${item.title} (${item.planCategory}, ${item.focusLevel}${est})${conflict}`
+						`  - ${item.time ?? '--:--'} ${item.title} (${item.kind}, id: ${item.id}, ${item.planCategory}, ${item.focusLevel}${est})${conflict}`
 					);
 				}
 			}
@@ -425,7 +440,9 @@ function registerGetTomorrowPlanTool(server: McpServer, getAuth: () => Validated
 				lines.push('- Flexible:');
 				for (const item of structured.flexibleItems) {
 					const est = item.estimatedMinutes ? ` ~${item.estimatedMinutes}m` : '';
-					lines.push(`  - ${item.title} (${item.timeSlot}, ${item.focusLevel}${est})`);
+					lines.push(
+						`  - ${item.title} (${item.kind}, id: ${item.id}, ${item.timeSlot}, ${item.focusLevel}${est})`
+					);
 				}
 			}
 
@@ -470,7 +487,7 @@ function registerGetBacklogTool(server: McpServer, getAuth: () => ValidatedApiTo
 		{
 			title: 'Get Backlog & Unfinished Today',
 			description:
-				'Returns unscheduled open todos in the backlog and unfinished items from today, ready to be triaged or planned for tomorrow.',
+				'Returns unscheduled open todos in the backlog and unfinished items from today, ready to be triaged or planned for tomorrow. Note: todos already scheduled for today or tomorrow appear in get_today_agenda or get_tomorrow_plan instead.',
 			inputSchema: z.object({}),
 			outputSchema: BacklogOutputSchema,
 			annotations: READ_ONLY_ANNOTATIONS
@@ -485,7 +502,7 @@ function registerGetBacklogTool(server: McpServer, getAuth: () => ValidatedApiTo
 				todayStr: data.todayStr,
 				tomorrowStr: data.tomorrowStr,
 				unfinishedToday: data.unfinishedToday.map((item) => ({
-					id: item.id,
+					id: item.entityId,
 					kind: item.kind,
 					entityId: item.entityId,
 					title: item.title,
@@ -510,12 +527,12 @@ function registerGetBacklogTool(server: McpServer, getAuth: () => ValidatedApiTo
 				...structured.unfinishedToday.map((u) => {
 					const est = u.estimatedMinutes ? ` ~${u.estimatedMinutes}m` : '';
 					const overdue = u.isOverdue ? ' [OVERDUE]' : '';
-					return `  - ${u.title} (${u.kind}, ${u.focusLevel}${est})${overdue}`;
+					return `  - ${u.title} (${u.kind}, id: ${u.entityId}, ${u.focusLevel}${est})${overdue}`;
 				}),
 				`- Open unscheduled todos (${structured.backlogTodos.length}):`,
 				...structured.backlogTodos.map((t) => {
 					const est = t.estimatedMinutes ? ` ~${t.estimatedMinutes}m` : '';
-					return `  - ${t.title} [${t.activityName}] (${t.focusLevel}${est})`;
+					return `  - ${t.title} [${t.activityName}] (id: ${t.id}, ${t.focusLevel}${est})`;
 				})
 			];
 

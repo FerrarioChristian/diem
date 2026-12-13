@@ -99,6 +99,13 @@ describe('TimeTrack MCP read tools', () => {
 			expect(typeof result.structuredContent.budget.wakingRemainingMinutes).toBe('number');
 			expect(Array.isArray(result.structuredContent.scheduled)).toBe(true);
 			expect(Array.isArray(result.structuredContent.flexible)).toBe(true);
+			const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+			for (const item of [
+				...(result.structuredContent.scheduled as Array<{ id: string }>),
+				...(result.structuredContent.flexible as Array<{ id: string }>)
+			]) {
+				expect(item.id).toMatch(uuidRe);
+			}
 
 			const activitiesRes = await rpcCall(clientTransport, 3, 'tools/call', {
 				name: 'get_activities',
@@ -120,11 +127,19 @@ describe('TimeTrack MCP read tools', () => {
 				structuredContent: {
 					tomorrowStr: string;
 					budget: { wakingCapacityMinutes: number };
+					scheduledItems: Array<{ id: string }>;
+					flexibleItems: Array<{ id: string }>;
 				};
 			};
 			expect(tomorrowPayload.isError).toBeUndefined();
 			expect(tomorrowPayload.structuredContent.tomorrowStr).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 			expect(typeof tomorrowPayload.structuredContent.budget.wakingCapacityMinutes).toBe('number');
+			for (const item of [
+				...tomorrowPayload.structuredContent.scheduledItems,
+				...tomorrowPayload.structuredContent.flexibleItems
+			]) {
+				expect(item.id).toMatch(uuidRe);
+			}
 
 			const backlogRes = await rpcCall(clientTransport, 5, 'tools/call', {
 				name: 'get_backlog',
@@ -146,7 +161,7 @@ describe('TimeTrack MCP read tools', () => {
 		}
 	});
 
-	it('rejects get_today_agenda when token lacks read scope', async () => {
+	it('hides read tools from tools/list and rejects calls when token lacks read scope', async () => {
 		const demoUser = await getDemoUser();
 		const auth: ValidatedApiToken = {
 			tokenId: 'test-token-id',
@@ -161,18 +176,17 @@ describe('TimeTrack MCP read tools', () => {
 		await clientTransport.start();
 
 		try {
-			const callRes = await rpcCall(clientTransport, 1, 'tools/call', {
+			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
+			const tools = (listRes.result as { tools: Array<{ name: string }> }).tools;
+			expect(tools.some((t) => t.name === 'get_today_agenda')).toBe(false);
+			expect(tools.some((t) => t.name === 'plan_tomorrow_item')).toBe(true);
+
+			const callRes = await rpcCall(clientTransport, 2, 'tools/call', {
 				name: 'get_today_agenda',
 				arguments: {}
 			});
 
-			const result = callRes.result as {
-				isError?: boolean;
-				content: Array<{ type: string; text: string }>;
-			};
-
-			expect(result.isError).toBe(true);
-			expect(result.content[0]?.text).toContain('Forbidden');
+			expect(callRes.error).toBeDefined();
 		} finally {
 			await clientTransport.close();
 			await server.close();
