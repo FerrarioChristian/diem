@@ -83,7 +83,7 @@ function registerTomorrowPlanResource(server: McpServer, getAuth: () => Validate
 				tomorrowStr: data.tomorrowStr,
 				budget: data.budget,
 				scheduledItems: data.scheduledItems.map((i) => ({
-					id: i.id,
+					id: i.routineId ?? i.todoId ?? i.planItemId ?? i.id.replace(/^(routine|todo|plan):/, ''),
 					kind: i.kind,
 					planCategory: i.planCategory,
 					title: i.title,
@@ -93,7 +93,7 @@ function registerTomorrowPlanResource(server: McpServer, getAuth: () => Validate
 					overlappingWith: i.overlappingWith
 				})),
 				flexibleItems: data.flexibleItems.map((i) => ({
-					id: i.id,
+					id: i.routineId ?? i.todoId ?? i.planItemId ?? i.id.replace(/^(routine|todo|plan):/, ''),
 					kind: i.kind,
 					planCategory: i.planCategory,
 					title: i.title,

@@ -31,7 +31,7 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 		{
 			title: 'Start Timer',
 			description:
-				'Starts a live timer for an ACTIVITY (optionally linked to a todo), a daily PLAN_ITEM (work block / event / personal), or a ROUTINE. Call get_activities or get_today_agenda first to get valid UUIDs.',
+				'Starts a live timer for an ACTIVITY (optionally linked to a todo), a daily PLAN_ITEM (work block / event / personal), or a ROUTINE. Always call get_activities or get_today_agenda first to get real UUIDs; never invent placeholder UUIDs.',
 			inputSchema: z.object({
 				kind: TimerKindSchema.describe('Entity type to time: ACTIVITY, PLAN_ITEM, or ROUTINE.'),
 				targetId: z

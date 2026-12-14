@@ -54,7 +54,7 @@ async function getDemoUser() {
 }
 
 describe('TimeTrack MCP mutation tools', () => {
-	it('blocks start_timer and plan_tomorrow_item for read-only tokens', async () => {
+	it('hides timer and plan tools from read-only tokens and rejects direct calls', async () => {
 		const demoUser = await getDemoUser();
 		const auth: ValidatedApiToken = {
 			tokenId: 'test-read-token',
@@ -68,27 +68,28 @@ describe('TimeTrack MCP mutation tools', () => {
 		await clientTransport.start();
 
 		try {
-			const timerRes = await rpcCall(clientTransport, 1, 'tools/call', {
+			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
+			const toolNames = (listRes.result as { tools: Array<{ name: string }> }).tools.map(
+				(t) => t.name
+			);
+			expect(toolNames).toEqual([
+				'get_today_agenda',
+				'get_activities',
+				'get_tomorrow_plan',
+				'get_backlog'
+			]);
+
+			const timerRes = await rpcCall(clientTransport, 2, 'tools/call', {
 				name: 'start_timer',
 				arguments: { kind: 'ACTIVITY', targetId: '00000000-0000-0000-0000-000000000000' }
 			});
-			const timerResult = timerRes.result as {
-				isError?: boolean;
-				content: Array<{ text: string }>;
-			};
-			expect(timerResult.isError).toBe(true);
-			expect(timerResult.content[0]?.text).toContain('Forbidden');
+			expect(timerRes.error).toBeDefined();
 
-			const planRes = await rpcCall(clientTransport, 2, 'tools/call', {
+			const planRes = await rpcCall(clientTransport, 3, 'tools/call', {
 				name: 'plan_tomorrow_item',
 				arguments: { itemType: 'EVENT', title: 'Should fail' }
 			});
-			const planResult = planRes.result as {
-				isError?: boolean;
-				content: Array<{ text: string }>;
-			};
-			expect(planResult.isError).toBe(true);
-			expect(planResult.content[0]?.text).toContain('Forbidden');
+			expect(planRes.error).toBeDefined();
 		} finally {
 			await clientTransport.close();
 			await server.close();
@@ -113,6 +114,22 @@ describe('TimeTrack MCP mutation tools', () => {
 		let createdPlanSessionId: string | null = null;
 
 		try {
+			// 0. Reject WORK_TARGET with a nonexistent / placeholder activityId
+			const fakeActRes = await rpcCall(clientTransport, 10, 'tools/call', {
+				name: 'plan_tomorrow_item',
+				arguments: {
+					itemType: 'WORK_TARGET',
+					activityId: '00000000-0000-0000-0000-000000000000',
+					plannedMinutes: 45
+				}
+			});
+			const fakeActResult = fakeActRes.result as {
+				isError?: boolean;
+				content: Array<{ text: string }>;
+			};
+			expect(fakeActResult.isError).toBe(true);
+			expect(fakeActResult.content[0]?.text).toContain('not found');
+
 			// 1. Plan an EVENT for tomorrow, reschedule it, then start/stop a PLAN_ITEM timer on it
 			const planRes = await rpcCall(clientTransport, 1, 'tools/call', {
 				name: 'plan_tomorrow_item',
@@ -188,6 +205,14 @@ describe('TimeTrack MCP mutation tools', () => {
 				};
 				expect(startResult.isError).toBeUndefined();
 				createdSessionId = startResult.structuredContent.sessionId ?? null;
+
+				const agendaWhileActive = await rpcCall(clientTransport, 11, 'tools/call', {
+					name: 'get_today_agenda',
+					arguments: {}
+				});
+				const agendaText = (agendaWhileActive.result as { content: Array<{ text: string }> })
+					.content[0]?.text;
+				expect(agendaText).toContain(`kind: ACTIVITY, targetId: ${inactive.id}`);
 
 				const stopRes = await rpcCall(clientTransport, 6, 'tools/call', {
 					name: 'stop_timer',

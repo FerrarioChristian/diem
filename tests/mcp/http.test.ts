@@ -53,34 +53,60 @@ describe('TimeTrack MCP Streamable HTTP handler', () => {
 		expect(res.status).toBe(403);
 	});
 
-	it('serves tools/list over Streamable HTTP with a valid @demo Bearer token', async () => {
+	it('filters tools/list per-request by token scopes on Streamable HTTP', async () => {
 		const demoUserId = await getDemoUserId();
-		const created = await createApiToken({
+		const readToken = await createApiToken({
 			userId: demoUserId,
-			name: 'HTTP Test Token',
+			name: 'HTTP Read Token',
 			scopes: ['read']
+		});
+		const fullToken = await createApiToken({
+			userId: demoUserId,
+			name: 'HTTP Full Token',
+			scopes: ['read', 'timer', 'plan']
 		});
 
 		try {
-			const res = await handleMcpHttpRequest(
+			const readRes = await handleMcpHttpRequest(
 				new Request('http://127.0.0.1:3001/mcp', {
 					method: 'POST',
 					headers: {
 						host: '127.0.0.1:3001',
 						'content-type': 'application/json',
 						accept: 'application/json, text/event-stream',
-						authorization: `Bearer ${created.token}`
+						authorization: `Bearer ${readToken.token}`
 					},
 					body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
 				})
 			);
 
-			expect(res.status).toBe(200);
-			const text = await res.text();
-			expect(text).toContain('get_today_agenda');
-			expect(text).toContain('start_timer');
+			expect(readRes.status).toBe(200);
+			const readText = await readRes.text();
+			expect(readText).toContain('get_today_agenda');
+			expect(readText).not.toContain('start_timer');
+			expect(readText).not.toContain('plan_tomorrow_item');
+
+			const fullRes = await handleMcpHttpRequest(
+				new Request('http://127.0.0.1:3001/mcp', {
+					method: 'POST',
+					headers: {
+						host: '127.0.0.1:3001',
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream',
+						authorization: `Bearer ${fullToken.token}`
+					},
+					body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+				})
+			);
+
+			expect(fullRes.status).toBe(200);
+			const fullText = await fullRes.text();
+			expect(fullText).toContain('get_today_agenda');
+			expect(fullText).toContain('start_timer');
+			expect(fullText).toContain('plan_tomorrow_item');
 		} finally {
-			await db.delete(apiTokens).where(eq(apiTokens.id, created.id));
+			await db.delete(apiTokens).where(eq(apiTokens.id, readToken.id));
+			await db.delete(apiTokens).where(eq(apiTokens.id, fullToken.id));
 		}
 	});
 });

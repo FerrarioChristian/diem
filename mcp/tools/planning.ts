@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { db } from '#lib/server/db/index.js';
-import { activityTodos, dailyPlanItems } from '#lib/server/db/schema.js';
+import { activities, activityTodos, dailyPlanItems } from '#lib/server/db/schema.js';
 import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 import { createPlanItem, reschedulePlanItem } from '#lib/server/services/calendar.service.js';
@@ -22,7 +22,7 @@ function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => Validate
 		{
 			title: 'Plan Tomorrow Item',
 			description:
-				'Adds a WORK_TARGET block (requires activityId and plannedMinutes), EVENT, or PERSONAL item to tomorrow (or a date within 0..14 days from today).',
+				'Adds a WORK_TARGET block (requires a real activityId from get_activities and plannedMinutes), EVENT, or PERSONAL item to tomorrow (or a date within 0..14 days from today). Never invent placeholder UUIDs.',
 			inputSchema: z.object({
 				itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL']),
 				date: z
@@ -116,6 +116,29 @@ function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => Validate
 				};
 			}
 
+			if (parsed.data.itemType === 'WORK_TARGET') {
+				const activityId = parsed.data.activityId;
+				const [ownedActivity] = activityId
+					? await db
+							.select({ id: activities.id })
+							.from(activities)
+							.where(and(eq(activities.id, activityId), eq(activities.userId, auth.user.id)))
+							.limit(1)
+					: [];
+
+				if (!ownedActivity) {
+					return {
+						isError: true,
+						content: [
+							{
+								type: 'text',
+								text: `Activity "${activityId ?? ''}" not found. Call get_activities first to resolve a real activityId (do not use placeholder UUIDs).`
+							}
+						]
+					};
+				}
+			}
+
 			const created = await createPlanItem(auth.user.id, parsed.data);
 			const structured = {
 				id: created.id,
@@ -142,10 +165,15 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 		{
 			title: 'Reschedule Plan Item or Todo',
 			description:
-				'Moves an existing daily plan item or todo to a new date and/or start time, returning the previous schedule so changes can be undone.',
+				'Moves an existing daily plan item or todo to a new date and/or start time, returning the previous schedule so changes can be undone. To find a TODO or PLAN_ITEM UUID, check get_backlog (unscheduled todos), get_today_agenda (today), and get_tomorrow_plan (items already scheduled for tomorrow).',
 			inputSchema: z.object({
 				kind: z.enum(['PLAN_ITEM', 'TODO']),
-				id: z.string().uuid().describe('UUID of the plan item or todo to reschedule.'),
+				id: z
+					.string()
+					.uuid()
+					.describe(
+						'UUID of the plan item or todo to reschedule (check get_backlog, get_today_agenda, and get_tomorrow_plan to locate it).'
+					),
 				date: z
 					.string()
 					.regex(/^\d{4}-\d{2}-\d{2}$/)
