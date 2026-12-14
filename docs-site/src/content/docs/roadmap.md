@@ -1,6 +1,6 @@
 ---
-title: Roadmap (AI & MCP)
-description: Shipped TimeTrack MCP Server, PAT setup, client configurations, isolated LLM eval harness, and the four-layer AI roadmap.
+title: AI Roadmap
+description: Diem's four-layer intelligence architecture combining statistical models, calibrated Decision Models, selective System 2 LLMs, and MCP client integration.
 ---
 
 <script lang="ts">
@@ -9,117 +9,11 @@ description: Shipped TimeTrack MCP Server, PAT setup, client configurations, iso
 
 Diem's AI architecture follows one core principle: **right-sizing the intelligence layer**. Instead of sending every simple calculation or classification to a slow generative reasoning LLM, Diem combines deterministic statistics, calibrated single-pass Decision Models, selective System 2 LLMs, and an open **Model Context Protocol (MCP)** interface.
 
-## Shipped: TimeTrack MCP Server
-
-Phase 1 of the roadmap is **already live in the repository** under `mcp/`, built with `@modelcontextprotocol/server` and backed directly by Diem's multi-tenant Drizzle services.
-
-### Dual Transport Support
-
-- **Local `stdio` (`bun run mcp`)**: Ideal for desktop clients and IDEs (Antigravity, Claude Desktop, Cursor).
-- **Streamable HTTP (`bun run mcp:http`)**: Listens on `http://127.0.0.1:3001/mcp` (with `/health` probe), strict `Host` and `Origin` header validation, and `Authorization: Bearer <token>` authentication.
-
-### Scoped Personal Access Tokens (PATs)
-
-Every MCP connection authenticates with a user-scoped Personal Access Token (`api_tokens`) carrying granular capability scopes (`read`, `timer`, `plan`). Raw tokens are shown once at creation and stored hashed in PostgreSQL. Tools are registered dynamically based on the token's granted scopes so read-only agents never even see write tools.
-
-- **Create in UI**: Open **Settings → API Tokens** (`/settings`), enter a token label, select scopes (`read`, `timer`, `plan`) and optional expiry, then copy either the raw token or the pre-filled MCP JSON snippet.
-- **Create via CLI (for `@demo` testing)**:
-
-```bash
-bun mcp/scripts/create-demo-token.ts "Antigravity Read Token"
-```
-
-### Connecting MCP Clients (Claude Desktop, Cursor, Antigravity)
-
-#### Option 1 — Local `stdio` Transport (Recommended for Desktop & IDE Agents)
-
-Add the following entry to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, or Antigravity MCP settings). `TIMETRACK_TOKEN` resolves the authenticated user on startup so `userId` is never passed as a tool parameter:
-
-```json
-{
-  "mcpServers": {
-    "timetrack": {
-      "command": "bun",
-      "args": ["/absolute/path/to/timetrack/mcp/server.ts"],
-      "env": {
-        "DATABASE_URL": "postgres://timetrack:YOUR_PASSWORD@localhost:5432/timetrack",
-        "TIMETRACK_TOKEN": "tt_pat_YOUR_SCOPED_TOKEN"
-      }
-    }
-  }
-}
-```
-
-#### Option 2 — Streamable HTTP Transport (Remote / Shared Agents)
-
-Start the HTTP MCP server locally or on your homelab:
-
-```bash
-bun run mcp:http
-# Listening on http://127.0.0.1:3001/mcp (health probe at /health)
-```
-
-Then configure your HTTP-capable MCP client with a Bearer header:
-
-```json
-{
-  "mcpServers": {
-    "timetrack": {
-      "url": "http://127.0.0.1:3001/mcp",
-      "headers": {
-        "Authorization": "Bearer tt_pat_YOUR_SCOPED_TOKEN"
-      }
-    }
-  }
-}
-```
-
-<Callout variant="note" title="Streamable HTTP Security Environment Variables">
-	By default, <code>mcp/http.ts</code> binds to <code>127.0.0.1:3001</code> and accepts only localhost <code>Host</code> and <code>Origin</code> headers. When exposing behind a reverse proxy, configure <code>MCP_HOST</code>, <code>MCP_PORT</code>, <code>MCP_ALLOWED_HOSTS</code>, and <code>MCP_ALLOWED_ORIGINS</code> explicitly.
+<Callout variant="tip" title="Phase 1 Already Shipped">
+	The <strong>TimeTrack MCP Server</strong> (<code>stdio</code> + Streamable HTTP), scoped Personal Access Tokens, and the isolated <code>eval/</code> LLM harness are already live. See the <a href="/docs/mcp-server">MCP Server &amp; Eval Harness</a> guide for setup instructions.
 </Callout>
 
-### Available MCP Tools (8)
-
-| Scope | Tool Name | Capability |
-| :--- | :--- | :--- |
-| `read` | `get_today_agenda` | Fetch active execution day, waking budget, pace status, and scheduled/anytime rows |
-| `read` | `get_activities` | List active projects, categories, focus levels, and open todo counts |
-| `read` | `get_tomorrow_plan` | Read tomorrow's capacity budget, scheduled blocks, overlaps, and flexible queue |
-| `read` | `get_backlog` | Inspect open Activity Todos ready for planning |
-| `timer` | `start_timer` | Start an Activity or Routine timer (with optional Pomodoro minutes and focus-conflict checks) |
-| `timer` | `stop_timer` | Stop an active timer and optionally record wrap-up notes or completion |
-| `plan` | `plan_tomorrow_item` | Schedule an Activity Block, Todo, or Event into tomorrow's agenda |
-| `plan` | `reschedule_item` | Move or re-time an existing planned item cleanly |
-
-### MCP Resources (3) & Prompts (2)
-
-- **Resources**:
-  - `timetrack://today/budget` — live JSON snapshot of waking budget, planned load, tracked time, and free buffer.
-  - `timetrack://tomorrow/plan` — tomorrow's planned blocks, flexible items, and capacity metrics.
-  - `timetrack://activity/{activityId}` — resource template with live autocompletion returning stats, open todos, and recent sessions.
-- **Prompts**:
-  - `evening-planning` — guides an agent to inspect today's unfinished items, backlog, and tomorrow's capacity, then present a plan and wait for confirmation before mutating.
-  - `focus-session` — autocompletes activity names, checks for running timer conflicts, and initiates a focus or Pomodoro session.
-
-### Isolated MCP Agent Eval Harness (`eval/`)
-
-Diem ships an isolated evaluation harness in `eval/` (zero coupling to production `package.json`) to benchmark local and cloud LLMs (`llama-server`, Ollama, Gemini OpenAI-compatible endpoints) across models, agent profiles, and token scopes:
-
-- **Ephemeral RAM-backed Postgres (`tmpfs`)** on `127.0.0.1:5439` (`timetrack_eval`) with a strict `*_eval` guard that prevents touching the dev database.
-- **Dedicated MCP HTTP instance** on `127.0.0.1:3002/mcp` with auto-minted `@demo` scoped tokens (`read`, `timer`, `full`).
-- **Deterministic anti-hallucination telemetry**: snapshots real `@demo` UUIDs prior to each run and flags any placeholder or hallucinated UUID passed to write tools, outputting terminal matrices plus JSON and standalone HTML dashboards.
-
-```bash
-cd eval
-bun run db:up
-bun run db:reset
-bun run mcp:start
-bun run eval -- --models qwen3-8b,qwen3-4b --profiles full-fast,full-strict
-```
-
----
-
-## Upcoming 4-Layer Intelligence Roadmap
+## Four-Layer Intelligence Roadmap
 
 ### Layer A — Statistical & Algorithmic Models (Zero-LLM)
 

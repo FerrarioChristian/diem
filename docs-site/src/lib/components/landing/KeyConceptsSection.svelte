@@ -6,6 +6,7 @@
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import Moon from '@lucide/svelte/icons/moon';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ScreenshotLightbox from '#lib/components/shared/ScreenshotLightbox.svelte';
 	import { reveal, parallax } from '#lib/actions/reveal.js';
 </script>
 
@@ -104,6 +105,11 @@
 						loading="lazy"
 						decoding="async"
 						class="h-full w-full object-cover object-top"
+					/>
+					<ScreenshotLightbox
+						src="/screenshots/diem-routines.png"
+						alt="Diem Routines screen showing the 26-week Consistency Heatmap and routine metrics"
+						caption="Routines — 26-week Consistency Heatmap & dual-mode Session Runner"
 					/>
 					<div
 						aria-hidden="true"

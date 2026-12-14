@@ -3,6 +3,7 @@
 	import Timer from '@lucide/svelte/icons/timer';
 	import Keyboard from '@lucide/svelte/icons/keyboard';
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
+	import ScreenshotLightbox from '#lib/components/shared/ScreenshotLightbox.svelte';
 	import { reveal } from '#lib/actions/reveal.js';
 
 	const FOCUS_TIERS = [
@@ -131,6 +132,11 @@
 						loading="lazy"
 						decoding="async"
 						class="h-full w-full object-cover object-center"
+					/>
+					<ScreenshotLightbox
+						src="/screenshots/diem-command-palette.png"
+						alt="Real Diem Command Palette modal triggered with Mod+K"
+						caption="Command Palette — Mod+K quick actions, route jumps & activity search"
 					/>
 					<div
 						aria-hidden="true"

@@ -150,7 +150,18 @@
 						</li>
 						<li>
 							<a
-								href="/docs/roadmap#shipped-timetrack-mcp-server"
+								href={SITE.appUrl}
+								target="_blank"
+								rel="noreferrer"
+								class="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+							>
+								Open Diem App
+								<ArrowUpRight class="size-3.5" />
+							</a>
+						</li>
+						<li>
+							<a
+								href="/docs/mcp-server"
 								class="text-muted-foreground transition-colors hover:text-foreground"
 							>
 								MCP Server Reference

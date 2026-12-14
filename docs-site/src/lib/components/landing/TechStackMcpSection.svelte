@@ -217,10 +217,10 @@
 								bun run mcp · bun run mcp:http
 							</span>
 							<a
-								href="/docs/roadmap"
+								href="/docs/mcp-server"
 								class="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-100 underline decoration-white/25 underline-offset-4 transition-colors hover:decoration-neutral-100"
 							>
-								Read Full AI &amp; MCP Roadmap
+								Read MCP Server Guide
 								<ArrowRight class="size-3.5" />
 							</a>
 						</div>

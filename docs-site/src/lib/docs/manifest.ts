@@ -80,14 +80,24 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		readTime: '8 min'
 	},
 	{
-		slug: 'roadmap',
-		title: 'Roadmap (AI & MCP)',
-		shortTitle: 'Roadmap (AI & MCP)',
+		slug: 'mcp-server',
+		title: 'MCP Server & Eval Harness',
+		shortTitle: 'MCP Server',
 		description:
-			'TimeTrack MCP Server setup, scoped PATs, Claude/Cursor/Antigravity configs, eval harness, and the 4-layer AI roadmap.',
+			'Connect AI agents via stdio or Streamable HTTP using scoped Personal Access Tokens, 8 tools, 3 resources, 2 prompts, and the eval harness.',
 		section: 'Platform',
 		order: 6,
-		readTime: '9 min'
+		readTime: '6 min'
+	},
+	{
+		slug: 'roadmap',
+		title: 'AI Roadmap',
+		shortTitle: 'AI Roadmap',
+		description:
+			'Four-layer intelligence roadmap combining statistical models, calibrated Decision Models, selective System 2 LLMs, and MCP client integration.',
+		section: 'Platform',
+		order: 7,
+		readTime: '4 min'
 	}
 ] as const;
 

@@ -153,11 +153,23 @@
 				<GithubIcon class="size-4" />
 			</Button>
 
+			<Button
+				variant="outline"
+				size="sm"
+				href={SITE.appUrl}
+				target="_blank"
+				rel="noreferrer"
+				class="hidden h-8 gap-1.5 rounded-full border-border/80 bg-card/65 px-3 text-xs text-foreground hover:bg-muted/70 sm:inline-flex"
+			>
+				Open App
+				<ArrowUpRight class="size-3.5 text-muted-foreground" />
+			</Button>
+
 			{#if !isDocsRoute}
 				<Button
 					size="sm"
 					href="/docs/getting-started"
-					class="hidden h-8 gap-1.5 rounded-full px-3.5 text-xs sm:inline-flex"
+					class="hidden h-8 gap-1.5 rounded-full px-3.5 text-xs lg:inline-flex"
 				>
 					Get Started
 					<ArrowRight class="size-3" />
@@ -228,6 +240,17 @@
 						{/each}
 
 						<Separator />
+
+						<a
+							href={SITE.appUrl}
+							target="_blank"
+							rel="noreferrer"
+							onclick={() => (mobileMenuOpen = false)}
+							class="inline-flex items-center justify-between rounded-md bg-foreground px-3 py-2 text-sm font-medium text-background transition-opacity hover:opacity-90"
+						>
+							<span>Open App</span>
+							<ArrowUpRight class="size-3.5" />
+						</a>
 
 						<a
 							href={SITE.repoUrl}

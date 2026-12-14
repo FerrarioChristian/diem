@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import GithubIcon from '#lib/components/shared/GithubIcon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import HeroHorologyBackdrop from './HeroHorologyBackdrop.svelte';
@@ -39,7 +40,25 @@
 					Get Started
 					<ArrowRight class="size-4" />
 				</Button>
-				<Button size="lg" variant="outline" href="#workflow" class="px-6">Explore Features</Button>
+				<Button
+					size="lg"
+					variant="outline"
+					href={SITE.appUrl}
+					target="_blank"
+					rel="noreferrer"
+					class="gap-2 px-6"
+				>
+					Open App
+					<ArrowUpRight class="size-4 text-muted-foreground" />
+				</Button>
+				<Button
+					size="lg"
+					variant="ghost"
+					href="#workflow"
+					class="text-muted-foreground hover:text-foreground"
+				>
+					Explore Features
+				</Button>
 				<Button
 					size="lg"
 					variant="ghost"
