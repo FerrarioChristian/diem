@@ -210,9 +210,8 @@ describe('TimeTrack MCP mutation tools', () => {
 					name: 'get_today_agenda',
 					arguments: {}
 				});
-				const agendaText = (
-					agendaWhileActive.result as { content: Array<{ text: string }> }
-				).content[0]?.text;
+				const agendaText = (agendaWhileActive.result as { content: Array<{ text: string }> })
+					.content[0]?.text;
 				expect(agendaText).toContain(`kind: ACTIVITY, targetId: ${inactive.id}`);
 
 				const stopRes = await rpcCall(clientTransport, 6, 'tools/call', {
