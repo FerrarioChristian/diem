@@ -229,7 +229,13 @@ class TimerFlowStore {
 
 		if (stopActivityIds.length > 0) {
 			await Promise.all(
-				stopActivityIds.map((aid) => fetch(`/api/sessions/${aid}/stop`, { method: 'POST' }))
+				stopActivityIds.map((aid) =>
+					fetch(`/api/sessions/${aid}/stop`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: '{}'
+					})
+				)
 			);
 		}
 		await payload.onProceed();

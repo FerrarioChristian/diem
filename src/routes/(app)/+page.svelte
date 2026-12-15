@@ -764,7 +764,11 @@
 	}
 
 	async function toggleQuickFavorite(act: QuickStartActivityView) {
-		const res = await fetch(`/api/activities/${act.id}/favorite`, { method: 'POST' });
+		const res = await fetch(`/api/activities/${act.id}/favorite`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: '{}'
+		});
 		if (res.ok) {
 			const json = await res.json().catch(() => ({}));
 			toast(
