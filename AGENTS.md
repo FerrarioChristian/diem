@@ -52,4 +52,5 @@ Read the relevant topic guide before editing that area:
 | **Internationalization**   | [docs/internationalization.md](docs/internationalization.md) | Adding/editing UI messages in Paraglide JS or adding a new locale (e.g. `it`)                               |
 | **Domain Logic & Testing** | [docs/domain-and-testing.md](docs/domain-and-testing.md)     | Modifying recurrence rules, day-cycle, planner, calendar projections, heatmap, midnight splitting, or tests |
 | **Keyboard Shortcuts**     | [docs/shortcuts.md](docs/shortcuts.md)                       | Linear-style & Vim keyboard shortcuts, `Mod+K` command palette, modal keymaps, and registry philosophy      |
+| **MCP Eval Harness**       | [docs/mcp-eval.md](docs/mcp-eval.md)                         | Benchmarking local/cloud LLMs on TimeTrack MCP tools (`eval/`), isolated eval DB, profiles, and cases       |
 | **LLM Wiki Guide**         | [docs/llm.md](docs/llm.md)                                   | Understanding how this wiki works, how LLMs navigate it, and how to keep docs in sync with code             |

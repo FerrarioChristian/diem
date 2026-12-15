@@ -1,0 +1,24 @@
+{
+	"name": "timetrack-mcp-eval",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"db:up": "docker compose -f compose.eval.yaml up -d --wait",
+		"db:down": "docker compose -f compose.eval.yaml down -v",
+		"db:reset": "bun run scripts/setup-eval-db.ts",
+		"mcp:start": "bun run scripts/start-eval-mcp.ts",
+		"eval": "bun run src/run.ts",
+		"report": "bun run src/rehtml.ts",
+		"chat": "bun run src/chat.ts"
+	},
+	"dependencies": {
+		"@ai-sdk/mcp": "latest",
+		"@ai-sdk/openai-compatible": "latest",
+		"ai": "latest",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/bun": "latest"
+	}
+}
