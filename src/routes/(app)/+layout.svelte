@@ -9,6 +9,7 @@
 	import SessionWrapUpDialog from '#lib/components/layout/SessionWrapUpDialog.svelte';
 	import KeyboardShortcutsProvider from '#lib/components/layout/KeyboardShortcutsProvider.svelte';
 	import CommandPalette from '#lib/components/layout/CommandPalette.svelte';
+	import AiAssistantSheet from '#lib/components/ai/AiAssistantSheet.svelte';
 	import ShortcutsCheatsheetDialog from '#lib/components/layout/ShortcutsCheatsheetDialog.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -32,6 +33,7 @@
 </Sidebar.Provider>
 
 <CommandPalette activities={data.quickJumpActivities} routines={data.quickJumpRoutines} />
+<AiAssistantSheet />
 <ShortcutsCheatsheetDialog />
 <PomodoroOverlay />
 <RoutineTimerDialog />

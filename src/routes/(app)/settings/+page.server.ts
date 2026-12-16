@@ -4,6 +4,7 @@ import type { Actions, PageServerLoad } from './$types';
 import {
 	API_TOKEN_SCOPES,
 	createApiToken,
+	deleteApiToken,
 	listApiTokens,
 	revokeApiToken,
 	type ApiTokenScope
@@ -107,6 +108,35 @@ export const actions: Actions = {
 		return {
 			action: 'revokeToken' as const,
 			revokedTokenId: parsed.data.tokenId
+		};
+	},
+
+	deleteToken: async ({ locals, request }) => {
+		const user = locals.user!;
+		const fd = await request.formData();
+
+		const parsed = revokeTokenSchema.safeParse({
+			tokenId: fd.get('tokenId')
+		});
+
+		if (!parsed.success) {
+			return fail(400, {
+				action: 'deleteToken' as const,
+				error: parsed.error.issues[0]?.message ?? 'Invalid token ID'
+			});
+		}
+
+		const deleted = await deleteApiToken(user.id, parsed.data.tokenId);
+		if (!deleted) {
+			return fail(404, {
+				action: 'deleteToken' as const,
+				error: 'Token not found'
+			});
+		}
+
+		return {
+			action: 'deleteToken' as const,
+			deletedTokenId: parsed.data.tokenId
 		};
 	}
 };

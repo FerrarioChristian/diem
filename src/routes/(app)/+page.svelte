@@ -763,6 +763,17 @@
 		}
 	}
 
+	let deletePlanForm: HTMLFormElement | undefined = $state();
+	let deletePlanId = $state('');
+	let deletePlanTitle = $state('');
+
+	function handleDeletePlanItem(item: TodayAgendaItem) {
+		if (!item.planItemId) return;
+		deletePlanId = item.planItemId;
+		deletePlanTitle = item.title;
+		queueMicrotask(() => deletePlanForm?.requestSubmit());
+	}
+
 	async function toggleQuickFavorite(act: QuickStartActivityView) {
 		const res = await fetch(`/api/activities/${act.id}/favorite`, { method: 'POST' });
 		if (res.ok) {
@@ -782,6 +793,22 @@
 <svelte:head>
 	<title>{m.today_title()} · {m.app_name()}</title>
 </svelte:head>
+
+<form
+	bind:this={deletePlanForm}
+	method="POST"
+	action="?/deletePlanItem"
+	class="hidden"
+	use:enhance={() => {
+		const title = deletePlanTitle;
+		return async ({ result, update }) => {
+			if (result.type === 'success') toast(m.common_removed_toast({ title }));
+			await update();
+		};
+	}}
+>
+	<input type="hidden" name="id" value={deletePlanId} />
+</form>
 
 <div class="space-y-5">
 	<DailyBudgetCard
@@ -908,6 +935,7 @@
 									onPostponeTomorrow={handlePostponeTomorrow}
 									onPostponeDate={handleOpenPostponeDate}
 									onSkipRoutine={handleSkipRoutine}
+									onDeletePlanItem={handleDeletePlanItem}
 								/>
 							{/each}
 						</div>
@@ -946,6 +974,7 @@
 									onPostponeTomorrow={handlePostponeTomorrow}
 									onPostponeDate={handleOpenPostponeDate}
 									onSkipRoutine={handleSkipRoutine}
+									onDeletePlanItem={handleDeletePlanItem}
 								/>
 							{/each}
 						</div>
