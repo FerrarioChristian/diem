@@ -105,11 +105,11 @@ function buildFocusQuestion(useScore: boolean, rich: boolean): DecisionQuestionD
 		return {
 			type: 'score',
 			instructions:
-				'Rate the cognitive focus level required for this task or activity on an ordered scale from LOW (0) to HIGH (2).',
+				'Rate the cognitive focus level required for this task or activity on an ordered scale from LOW (0) to HIGH (2), considering whether it can be done in parallel with other tasks.',
 			criteria: [
-				'LOW — Routine chores, errands, passive media, or low-effort administration.',
-				'MEDIUM — Moderate effort such as workouts, emails, light coordination, or errands requiring attention.',
-				'HIGH — Deep work, software engineering, debugging, architecture, or dense technical study.'
+				'LOW — Passive or automatic activity that requires minimal mental effort and can easily run in parallel with something else (e.g. listening to podcasts/YouTube, routine chores, laundry, groceries).',
+				'MEDIUM — Moderate attention: cannot be paired with another demanding task, only with a passive/LOW-focus activity like listening to a podcast (e.g. workouts, processing emails, cooking, standard meetings).',
+				'HIGH — Exclusive deep cognitive focus: requires full attention and cannot be paired with anything else (e.g. coding, debugging, system design, technical reading/study).'
 			],
 			levelLabels: FOCUS_LEVEL_LABELS
 		};
@@ -120,9 +120,9 @@ function buildFocusQuestion(useScore: boolean, rich: boolean): DecisionQuestionD
 		instructions: 'Select the required cognitive focus level for this task or activity.',
 		criteria: rich
 			? {
-					LOW: 'Routine chores, errands, cooking, passive podcasts/videos.',
-					MEDIUM: 'Moderate attention: workouts, emails, meetings, standard organization.',
-					HIGH: 'Deep cognitive focus: coding, debugging, system design, technical reading/study.'
+					LOW: 'Passive or automatic activity with minimal mental load, easily paired with other tasks (e.g. podcasts/YouTube, laundry, groceries, simple chores).',
+					MEDIUM: 'Moderate attention: can only be paired with a passive/LOW-focus activity like listening to a podcast (e.g. workouts, emails, cooking, coordination).',
+					HIGH: 'Exclusive deep cognitive focus: requires full attention and cannot be paired with anything else (e.g. coding, debugging, system design, technical reading/study).'
 				}
 			: {
 					LOW: 'Low focus',
