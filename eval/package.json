@@ -9,6 +9,7 @@
 		"db:reset": "bun run scripts/setup-eval-db.ts",
 		"mcp:start": "bun run scripts/start-eval-mcp.ts",
 		"eval": "bun run src/run.ts",
+		"viewer": "bun run src/viewer.ts",
 		"report": "bun run src/rehtml.ts",
 		"chat": "bun run src/chat.ts"
 	},
