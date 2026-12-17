@@ -9,6 +9,7 @@
 		"db:reset": "bun run scripts/setup-eval-db.ts",
 		"mcp:start": "bun run scripts/start-eval-mcp.ts",
 		"eval": "bun run src/run.ts",
+		"eval:decision": "bun run src/run.ts --suite decision-model",
 		"viewer": "bun run src/viewer.ts",
 		"report": "bun run src/rehtml.ts",
 		"chat": "bun run src/chat.ts"
@@ -16,6 +17,7 @@
 	"dependencies": {
 		"@ai-sdk/mcp": "latest",
 		"@ai-sdk/openai-compatible": "latest",
+		"@google/genai": "^3.11.1",
 		"ai": "latest",
 		"zod": "^4.6.7"
 	},

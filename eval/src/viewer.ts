@@ -331,6 +331,7 @@ function renderViewerHtml(): string {
     border-radius: 4px;
   }
   .matrix-cell.pass { background: var(--green-bg); color: var(--green); }
+  .matrix-cell.warn { background: var(--amber-bg); color: var(--amber); font-weight: 700; }
   .matrix-cell.fail { background: var(--red-bg); color: var(--red); font-weight: 700; }
   .trace-card {
     background: var(--panel-2);
@@ -340,6 +341,7 @@ function renderViewerHtml(): string {
     overflow: hidden;
   }
   .trace-card.is-fail { border-left: 3px solid var(--red); }
+  .trace-card.is-warn { border-left: 3px solid var(--amber); }
   .trace-card.is-pass { border-left: 3px solid var(--green); }
   .trace-card summary {
     list-style: none;
@@ -667,6 +669,20 @@ function renderScatterSvg(points, xLabel, xKey, xUnit) {
   </svg>\`;
 }
 
+function getOutcome(r) {
+  if (r.outcome) return r.outcome;
+  if (r.passed) return 'pass';
+  if (
+    r.decision &&
+    !r.runtimeError &&
+    (r.decision.actionTaken === 'escalate' || r.decision.actionTaken === 'abstain') &&
+    (r.checks || []).some((c) => c.name.startsWith('gate action === execute') || c.name.startsWith('gate action === suggest'))
+  ) {
+    return 'warn';
+  }
+  return 'fail';
+}
+
 function renderSingleRun() {
   const { report, summaries } = state.activeData;
   const records = report.records || [];
@@ -725,6 +741,33 @@ function renderSingleRun() {
     <div class="section">
       <div class="section-head"><h2>Leaderboard (Modello × Profilo)</h2></div>
       <div class="matrix-wrap">
+        \${report.kind === 'decision-model' ? \`
+        <table>
+          <thead>
+            <tr>
+              <th>Modello</th><th>Profilo</th><th>Score</th>
+              <th>Form</th><th>Router</th>
+              <th>Direct Prec</th><th>Coverage</th><th>Avg Margin</th>
+              <th>Avg ms</th><th>P95 ms</th><th>Input Tok</th>
+            </tr>
+          </thead>
+          <tbody>
+            \${summaries.map((s) => \`<tr>
+              <td class="mono">\${esc(s.model)}</td>
+              <td class="mono">\${esc(s.profileId)}</td>
+              <td><span class="pill \${s.passRate >= 90 ? 'pass' : s.passRate >= 70 ? 'warn' : 'fail'}">\${s.passRate}% (\${s.passed}/\${s.total})</span></td>
+              <td class="mono">\${(s.byTag['decision-category']?.passed ?? 0)}/\${(s.byTag['decision-category']?.total ?? 0)}</td>
+              <td class="mono">\${(s.byTag['decision-router']?.passed ?? 0)}/\${(s.byTag['decision-router']?.total ?? 0)}</td>
+              <td><span class="pill \${(s.decisionDirectPrecisionPct ?? 0) >= 95 ? 'pass' : (s.decisionDirectPrecisionPct ?? 0) >= 80 ? 'warn' : 'fail'}">\${s.decisionDirectPrecisionPct ?? 0}%</span></td>
+              <td class="mono">\${s.decisionCoveragePct ?? 0}%</td>
+              <td class="mono">\${s.avgDecisionMargin ?? 0}</td>
+              <td class="mono">\${s.avgLatencyMs}</td>
+              <td class="mono">\${s.p95LatencyMs}</td>
+              <td class="mono">\${s.totalInputTokens}</td>
+            </tr>\`).join('')}
+          </tbody>
+        </table>
+        \` : \`
         <table>
           <thead>
             <tr>
@@ -754,6 +797,7 @@ function renderSingleRun() {
             }).join('')}
           </tbody>
         </table>
+        \`}
       </div>
     </div>
 
@@ -790,7 +834,9 @@ function renderSingleRun() {
               \${summaries.map((s) => {
                 const rec = recLookup.get(\`\${c.caseId}|||\${s.model}|||\${s.profileId}\`);
                 if (!rec) return '<td style="text-align:center;color:var(--muted);">—</td>';
-                return \`<td class="matrix-cell \${rec.passed ? 'pass' : 'fail'}" data-jump-idx="\${rec.idx}">\${rec.passed ? 'PASS' : 'FAIL'} · \${rec.latencyMs}ms</td>\`;
+                const oc = getOutcome(rec);
+                const label = oc === 'pass' ? 'PASS' : oc === 'warn' ? 'WARN' : 'FAIL';
+                return \`<td class="matrix-cell \${oc}" data-jump-idx="\${rec.idx}">\${label} · \${rec.latencyMs}ms</td>\`;
               }).join('')}
             </tr>\`).join('')}
           </tbody>
@@ -806,8 +852,9 @@ function renderSingleRun() {
           <select id="f-profile"><option value="all">Tutti i profili</option>\${profiles.map((p) => \`<option value="\${esc(p)}">\${esc(p)}</option>\`).join('')}</select>
           <select id="f-tag"><option value="all">Tutti i tag</option>\${tags.map((t) => \`<option value="\${esc(t)}">\${esc(t)}</option>\`).join('')}</select>
           <select id="f-status">
-            <option value="all">PASS + FAIL</option>
+            <option value="all">Tutti gli esiti</option>
             <option value="fail">Solo FAIL</option>
+            <option value="warn">Solo WARN (timido)</option>
             <option value="pass">Solo PASS</option>
           </select>
           <input type="search" id="f-q" placeholder="Cerca caseId o testo..." />
@@ -859,8 +906,9 @@ function renderTraces() {
       if (f.model !== 'all' && r.model !== f.model) return false;
       if (f.profile !== 'all' && r.profileId !== f.profile) return false;
       if (f.tag !== 'all' && r.tag !== f.tag) return false;
-      if (f.status === 'fail' && r.passed) return false;
-      if (f.status === 'pass' && !r.passed) return false;
+      if (f.status === 'fail' && getOutcome(r) !== 'fail') return false;
+      if (f.status === 'warn' && getOutcome(r) !== 'warn') return false;
+      if (f.status === 'pass' && getOutcome(r) !== 'pass') return false;
       if (f.q && !(r.caseId.toLowerCase().includes(f.q) || r.prompt.toLowerCase().includes(f.q))) return false;
       return true;
     });
@@ -900,20 +948,46 @@ function renderTraces() {
         </div>
       \`).join('');
 
-    const decisionHtml = r.decision ? \`
-      <div>
-        <div class="io-label">Decision Scores (selected: \${esc(r.decision.selected)}, conf: \${Math.round(r.decision.confidence * 100)}%)</div>
-        \${Object.entries(r.decision.scores || {}).map(([opt, score]) => \`
-          <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
-            <span class="mono" style="width:160px;">\${esc(opt)}</span>
-            <div style="flex:1;height:8px;background:var(--bg);border-radius:4px;overflow:hidden;">
-              <div style="width:\${Math.round(score * 100)}%;height:100%;background:\${opt === r.decision.selected ? 'var(--green)' : 'var(--accent)'};"></div>
+    const decisionHtml = r.decision ? (() => {
+      const d = r.decision;
+      const gatePillClass = d.actionTaken === 'execute' || d.actionTaken === 'suggest' ? 'pass' : 'warn';
+      const questionsHtml = (d.questions || []).map((q) => {
+        const sortedEntries = Object.entries(q.scores || {})
+          .sort((a, b) => b[1] - a[1])
+          .filter(([, v], i) => i < 6 || v >= 0.02);
+        return \`
+          <div class="step-card">
+            <div class="step-head">
+              <span><strong>\${esc(q.id)}</strong> <span class="pill accent">\${esc(q.type)}</span></span>
+              <span class="mono" style="font-size:11px;color:var(--muted);">
+                selected: <strong style="color:var(--text);">\${esc(q.selected)}</strong> · conf: \${(q.confidence * 100).toFixed(1)}% · margin: \${(q.margin * 100).toFixed(1)}%\${q.numericValue !== undefined ? \` · val: \${q.numericValue}\` : ''}
+              </span>
             </div>
-            <span class="mono" style="width:46px;text-align:right;">\${(score * 100).toFixed(1)}%</span>
+            \${sortedEntries.map(([opt, score]) => \`
+              <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+                <span class="mono" style="width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="\${esc(opt)}">\${esc(opt)}</span>
+                <div style="flex:1;height:7px;background:var(--panel);border-radius:4px;overflow:hidden;">
+                  <div style="width:\${Math.round(score * 100)}%;height:100%;background:\${opt === q.selected ? 'var(--green)' : 'var(--accent)'};"></div>
+                </div>
+                <span class="mono" style="width:46px;text-align:right;font-size:11px;">\${(score * 100).toFixed(1)}%</span>
+              </div>
+            \`).join('')}
           </div>
-        \`).join('')}
-      </div>
-    \` : '';
+        \`;
+      }).join('');
+      return \`
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="io-label" style="margin:0;">Confidence Gate</span>
+            <span class="pill \${gatePillClass}">\${esc(String(d.actionTaken || '').toUpperCase())}</span>
+            <span class="pill">\${esc(d.contextSource || 'offline')}</span>
+            <span class="pill mono">threshold &ge; \${d.threshold}</span>
+            <span style="font-size:12px;color:var(--muted);">\${esc(d.actionReason || '')}</span>
+          </div>
+          \${questionsHtml}
+        </div>
+      \`;
+    })() : '';
 
     const ctx = r.contextBreakdown;
     const ctxHtml = ctx ? \`
@@ -940,11 +1014,13 @@ function renderTraces() {
       </details>
     \` : '';
 
+    const oc = getOutcome(r);
+    const ocLabel = oc === 'pass' ? 'PASS' : oc === 'warn' ? 'WARN' : 'FAIL';
     return \`
-      <details class="trace-card \${r.passed ? 'is-pass' : 'is-fail'}" id="trace-\${r.idx}">
+      <details class="trace-card is-\${oc}" id="trace-\${r.idx}">
         <summary>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="pill \${r.passed ? 'pass' : 'fail'}">\${r.passed ? 'PASS' : 'FAIL'}</span>
+            <span class="pill \${oc}">\${ocLabel}</span>
             <strong class="mono">\${esc(r.caseId)}</strong>
             <span class="pill">\${esc(r.tag)}</span>
             <span class="pill accent">\${esc(pInfo.promptFile)}</span>

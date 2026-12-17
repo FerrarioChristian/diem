@@ -32,6 +32,7 @@ export interface GroupSummary {
 	thinkingMode: ThinkingModeLabel;
 	total: number;
 	passed: number;
+	warned: number;
 	passRate: number;
 	avgLatencyMs: number;
 	p95LatencyMs: number;
@@ -46,6 +47,9 @@ export interface GroupSummary {
 	avgChatTokens: number;
 	avgPeakContextTokens: number;
 	contextLimit: number;
+	decisionCoveragePct?: number;
+	decisionDirectPrecisionPct?: number;
+	avgDecisionMargin?: number;
 	byTag: Record<CaseTag, TagBreakdown>;
 }
 
@@ -71,6 +75,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 	for (const [key, list] of groups.entries()) {
 		const total = list.length;
 		const passed = list.filter((r) => r.passed).length;
+		const warned = list.filter((r) => r.outcome === 'warn').length;
 		const latencies = list.map((r) => r.latencyMs);
 		const avgLatencyMs = Math.round(latencies.reduce((acc, v) => acc + v, 0) / total);
 		const p95LatencyMs = computePercentile(latencies, 95);
@@ -125,6 +130,27 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			if (r.passed) byTag[r.tag].passed += 1;
 		}
 
+		const decisionRecords = list.filter((r) => Boolean(r.decision));
+		let decisionCoveragePct: number | undefined;
+		let decisionDirectPrecisionPct: number | undefined;
+		let avgDecisionMargin: number | undefined;
+		if (decisionRecords.length > 0) {
+			const directActions = decisionRecords.filter(
+				(r) => r.decision?.actionTaken === 'execute' || r.decision?.actionTaken === 'suggest'
+			);
+			const directPassed = directActions.filter((r) => r.passed).length;
+			decisionCoveragePct = Math.round((directActions.length / decisionRecords.length) * 100);
+			decisionDirectPrecisionPct =
+				directActions.length > 0 ? Math.round((directPassed / directActions.length) * 100) : 100;
+			const margins = decisionRecords.flatMap((r) =>
+				(r.decision?.questions ?? []).map((q) => q.margin)
+			);
+			avgDecisionMargin =
+				margins.length > 0
+					? Number((margins.reduce((a, b) => a + b, 0) / margins.length).toFixed(3))
+					: 0;
+		}
+
 		summaries.push({
 			key,
 			model: list[0].model,
@@ -132,6 +158,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			thinkingMode: list[0].thinkingMode ?? 'default',
 			total,
 			passed,
+			warned,
 			passRate: Math.round((passed / total) * 100),
 			avgLatencyMs,
 			p95LatencyMs,
@@ -146,6 +173,9 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			avgChatTokens,
 			avgPeakContextTokens,
 			contextLimit,
+			decisionCoveragePct,
+			decisionDirectPrecisionPct,
+			avgDecisionMargin,
 			byTag
 		});
 	}
@@ -155,6 +185,25 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 export function printTerminalSummary(report: EvalSuiteReport): void {
 	const summaries = summarizeReport(report);
 	console.log('\n==================== EVAL SUMMARY ====================');
+	if (report.kind === 'decision-model') {
+		console.table(
+			summaries.map((s) => ({
+				Model: s.model,
+				Profile: s.profileId,
+				Score: `${s.passed}/${s.total} (${s.passRate}%)`,
+				Warn: s.warned,
+				Form: `${s.byTag['decision-category'].passed}/${s.byTag['decision-category'].total}`,
+				Router: `${s.byTag['decision-router'].passed}/${s.byTag['decision-router'].total}`,
+				'Direct Prec': `${s.decisionDirectPrecisionPct ?? 0}%`,
+				Coverage: `${s.decisionCoveragePct ?? 0}%`,
+				'Avg Margin': s.avgDecisionMargin ?? 0,
+				'Avg ms': s.avgLatencyMs,
+				'P95 ms': s.p95LatencyMs,
+				'Input Tok': s.totalInputTokens
+			}))
+		);
+		return;
+	}
 	console.table(
 		summaries.map((s) => ({
 			Model: s.model,

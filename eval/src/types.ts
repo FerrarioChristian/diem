@@ -12,6 +12,12 @@ export type CaseTag =
 
 export type ThinkingModeLabel = 'on' | 'off' | 'default';
 
+export type DecisionQuestionType = 'choice' | 'score' | 'noul';
+
+export type DecisionGateAction = 'execute' | 'suggest' | 'escalate' | 'abstain';
+
+export type CaseOutcome = 'pass' | 'warn' | 'fail';
+
 export interface ToolCallTrace {
 	step: number;
 	toolName: string;
@@ -21,12 +27,34 @@ export interface ToolCallTrace {
 	isError: boolean;
 }
 
-export interface DecisionTrace {
-	options: string[];
-	scores: Record<string, number>;
+export interface DecisionQuestionTrace {
+	id: string;
+	type: DecisionQuestionType;
 	selected: string;
 	confidence: number;
-	threshold?: number;
+	margin: number;
+	scores: Record<string, number>;
+	numericValue?: number;
+}
+
+export interface DecisionTrace {
+	providerId: string;
+	contextSource: 'mcp-live' | 'offline-fixture';
+	threshold: number;
+	actionTaken: DecisionGateAction;
+	actionReason: string;
+	resolvedTarget?: {
+		kind: 'ACTIVITY' | 'ROUTINE' | 'PLAN_ITEM';
+		id: string;
+		label: string;
+	};
+	executedTool?: {
+		toolName: string;
+		input: Record<string, unknown>;
+		isError: boolean;
+		outputText: string;
+	};
+	questions: DecisionQuestionTrace[];
 }
 
 export interface CheckResult {
@@ -64,6 +92,7 @@ export interface CaseRunRecord {
 	tag: CaseTag;
 	prompt: string;
 	passed: boolean;
+	outcome?: CaseOutcome;
 	checks: CheckResult[];
 	toolCalls: ToolCallTrace[];
 	hallucinatedUuids: string[];
