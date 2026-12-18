@@ -84,9 +84,19 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		title: 'MCP Server & Eval Harness',
 		shortTitle: 'MCP Server',
 		description:
-			'Connect AI agents via stdio or Streamable HTTP using scoped Personal Access Tokens, 8 tools, 3 resources, 2 prompts, and the eval harness.',
+			'Connect AI agents via stdio or Streamable HTTP using scoped Personal Access Tokens, 8 tools, 3 resources, 2 prompts, and the dual LLM + Decision eval lab.',
 		section: 'Platform',
 		order: 6,
+		readTime: '7 min'
+	},
+	{
+		slug: 'ai-assistant',
+		title: 'AI Assistant & Form Assist',
+		shortTitle: 'AI Assistant',
+		description:
+			'In-app System 1 Form Assist (gemini-decision-2), System 2 streaming assistant via Mod+K + HTTP MCP, and AES-256-GCM encrypted BYOK settings.',
+		section: 'Platform',
+		order: 7,
 		readTime: '6 min'
 	},
 	{
@@ -96,7 +106,7 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		description:
 			'Four-layer intelligence roadmap combining statistical models, calibrated Decision Models, selective System 2 LLMs, and MCP client integration.',
 		section: 'Platform',
-		order: 7,
+		order: 8,
 		readTime: '4 min'
 	}
 ] as const;

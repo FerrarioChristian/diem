@@ -18,7 +18,7 @@ Phase 1 of Diem's AI integration is **live in the repository** under `mcp/`, bui
 
 Every MCP connection authenticates with a user-scoped Personal Access Token (`api_tokens`) carrying granular capability scopes (`read`, `timer`, `plan`). Raw tokens are shown once at creation and stored hashed in PostgreSQL. Tools are registered dynamically based on the token's granted scopes so read-only agents never even see write tools.
 
-- **Create in UI**: Open **Settings → API Tokens** (`/settings`), enter a token label, select scopes (`read`, `timer`, `plan`) and optional expiry, then copy either the raw token or the pre-filled MCP JSON snippet.
+- **Create in UI**: Open **Settings → AI &amp; MCP Tokens** (`/settings?tab=tokens`), enter a token label, select scopes (`read`, `timer`, `plan`) and optional expiry, then copy the raw token, click **Use for AI Assistant** to bind it encrypted to your account, or open the **MCP Setup Guide** at any time for `stdio` and Streamable HTTP snippets. Tokens can be both revoked and permanently deleted.
 - **Create via CLI (for `@demo` testing)**:
 
 ```bash
@@ -97,22 +97,29 @@ Then configure your HTTP-capable MCP client with a Bearer header:
   - `evening-planning` — guides an agent to inspect today's unfinished items, backlog, and tomorrow's capacity, then present a plan and wait for confirmation before mutating.
   - `focus-session` — autocompletes activity names, checks for running timer conflicts, and initiates a focus or Pomodoro session.
 
-## Isolated MCP Agent Eval Harness (`eval/`)
+## Isolated MCP &amp; Decision Eval Lab (`eval/`)
 
-Diem ships an isolated evaluation harness in `eval/` (zero coupling to production `package.json`) to benchmark local and cloud LLMs (`llama-server`, Ollama, Gemini OpenAI-compatible endpoints) across models, agent profiles, and token scopes:
+Diem ships an isolated, modular evaluation lab in `eval/` (zero coupling to production `package.json`) supporting both **System 2 MCP Agent** benchmarks (`llama-server`, Ollama, hosted OpenAI-compatible APIs) and **System 1 Decision Model** benchmarks (`gemini-decision-2`):
 
 - **Ephemeral RAM-backed Postgres (`tmpfs`)** on `127.0.0.1:5439` (`timetrack_eval`) with a strict `*_eval` guard that prevents touching the dev database.
 - **Dedicated MCP HTTP instance** on `127.0.0.1:3002/mcp` with auto-minted `@demo` scoped tokens (`read`, `timer`, `full`).
-- **Deterministic anti-hallucination telemetry**: snapshots real `@demo` UUIDs prior to each run and flags any placeholder or hallucinated UUID passed to write tools, outputting terminal matrices plus JSON and standalone HTML dashboards.
+- **Externalized prompts &amp; modular runners**: System prompts live as Markdown templates under `eval/prompts/` (`concise.md`, `strict.md`), executed via dedicated runners (`eval/src/runners/mcp-agent.ts` and `eval/src/runners/decision-model.ts`).
+- **Deterministic anti-hallucination &amp; calibration telemetry**: Snapshots real `@demo` UUIDs prior to each run, flags hallucinated UUIDs and timid abstentions (`WARN` vs `FAIL`), and generates a unified interactive multi-run HTML dashboard (`eval/src/viewer.ts`) with accuracy/latency charts and per-step trace inspection.
 
 ```bash
 cd eval
 bun run db:up
 bun run db:reset
 bun run mcp:start
-bun run eval -- --models qwen3-8b,qwen3-4b --profiles full-fast,full-strict
+
+# System 2 — MCP agent benchmark
+bun run eval -- --models gemma-4-12b-it-Q4_K_M,Qwen3.5-9B-Q4_K_M --profiles full-fast,full-strict
+
+# System 1 — Decision Model benchmark (requires GEMINI_API_KEY in eval/.env)
+bun run eval -- --mode decision
 ```
 
 ## Next
 
+- Learn how Diem uses this MCP server and Decision Models inside the app in [AI Assistant &amp; Form Assist](/docs/ai-assistant).
 - See the [AI Roadmap](/docs/roadmap) for upcoming Statistical (Layer A), Decision Model (Layer B), and Generative LLM (Layer C) capabilities.
