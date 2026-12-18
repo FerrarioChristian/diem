@@ -25,3 +25,8 @@ vite.config.ts.timestamp-*
 # Paraglide
 src/lib/paraglide
 project.inlang/cache/
+
+# Eval reports
+/eval/results/
+/eval/.venv*
+/eval/**/__pycache__/

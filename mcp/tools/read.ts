@@ -185,7 +185,7 @@ function registerGetTodayAgendaTool(server: McpServer, getAuth: () => ValidatedA
 		{
 			title: 'Get Today Agenda',
 			description:
-				"Returns the user's active TimeTrack day agenda, daily time budget, active timers, scheduled blocks, and flexible items.",
+				"Returns the user's active TimeTrack day agenda, daily time budget, active timers, scheduled blocks, and flexible items. If an expected today item is not found, retry with includeCompleted: true in case it was already completed.",
 			inputSchema: z.object({
 				includeCompleted: z
 					.boolean()

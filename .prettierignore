@@ -12,3 +12,6 @@ bun.lockb
 /src/lib/components/ui/
 /src/lib/hooks/
 /src/lib/paraglide/
+/eval/results/
+/eval/.venv*
+/eval/**/__pycache__/

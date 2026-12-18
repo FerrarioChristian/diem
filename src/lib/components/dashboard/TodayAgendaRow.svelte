@@ -17,6 +17,7 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import Hash from '@lucide/svelte/icons/hash';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -57,6 +58,7 @@
 		onPostponeTomorrow: (item: TodayAgendaItem) => void;
 		onPostponeDate: (item: TodayAgendaItem) => void;
 		onSkipRoutine: (item: TodayAgendaItem) => void;
+		onDeletePlanItem?: (item: TodayAgendaItem) => void;
 	}
 
 	let {
@@ -82,7 +84,8 @@
 		onChangeTime,
 		onPostponeTomorrow,
 		onPostponeDate,
-		onSkipRoutine
+		onSkipRoutine,
+		onDeletePlanItem
 	}: Props = $props();
 
 	let checklistOpen = $state(false);
@@ -544,6 +547,13 @@
 										</DropdownMenu.Shortcut>
 									</DropdownMenu.Item>
 								{/if}
+								{#if item.kind === 'PLAN' && item.planItemId && onDeletePlanItem}
+									<DropdownMenu.Separator />
+									<DropdownMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
+										<Trash2 class="size-4" />
+										{m.common_delete()}
+									</DropdownMenu.Item>
+								{/if}
 							</DropdownMenu.Content>
 						</DropdownMenu.Root>
 					</div>
@@ -688,6 +698,13 @@
 				<ContextMenu.Shortcut>
 					<ShortcutHint id="list.open" variant="menu" />
 				</ContextMenu.Shortcut>
+			</ContextMenu.Item>
+		{/if}
+		{#if item.kind === 'PLAN' && item.planItemId && onDeletePlanItem}
+			<ContextMenu.Separator />
+			<ContextMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
+				<Trash2 class="size-4" />
+				{m.common_delete()}
 			</ContextMenu.Item>
 		{/if}
 	</ContextMenu.Content>

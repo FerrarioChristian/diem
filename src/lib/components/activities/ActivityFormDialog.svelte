@@ -8,7 +8,9 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
+	import FormAssistButton from '#lib/components/shared/FormAssistButton.svelte';
 	import TagPicker, { type TagOption } from '#lib/components/shared/TagPicker.svelte';
+	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import { submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
@@ -41,6 +43,24 @@
 	let tagNames = $state<string[]>([]);
 	let submitting = $state(false);
 	let formEl = $state<HTMLFormElement | undefined>(undefined);
+
+	function applyFormSuggestions(res: AiSuggestFieldsResponse): string[] {
+		const applied: string[] = [];
+		if (res.categoryId && categories.some((c) => c.id === res.categoryId)) {
+			categoryId = res.categoryId;
+			newCategoryName = '';
+			if (res.categoryName) applied.push(res.categoryName);
+		}
+		if (res.focusLevel) {
+			focusLevel = res.focusLevel;
+			applied.push(FOCUS_LEVEL_META[res.focusLevel].label);
+		}
+		if (res.estimatedMinutes) {
+			defaultEstimatedMinutes = String(res.estimatedMinutes);
+			applied.push(`${res.estimatedMinutes} ${m.common_minutes_short()}`);
+		}
+		return applied;
+	}
 
 	let categoryOptions = $derived<ComboboxOption[]>([
 		{ value: '__none__', label: m.common_uncategorized() },
@@ -104,7 +124,16 @@
 			<input type="hidden" name="focusLevel" value={focusLevel} />
 
 			<div class="space-y-1.5">
-				<Label for="act-name">{m.common_name()}</Label>
+				<div class="flex items-center justify-between gap-2">
+					<Label for="act-name">{m.common_name()}</Label>
+					<FormAssistButton
+						target="activity"
+						title={name}
+						{description}
+						disabled={submitting}
+						onApply={applyFormSuggestions}
+					/>
+				</div>
 				<Input
 					id="act-name"
 					name="name"

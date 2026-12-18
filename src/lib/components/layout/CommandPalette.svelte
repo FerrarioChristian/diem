@@ -14,11 +14,13 @@
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import Keyboard from '@lucide/svelte/icons/keyboard';
 	import Zap from '@lucide/svelte/icons/zap';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
+	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
 	import type { ShortcutId } from '#lib/shortcuts/registry.js';
 	import type { FocusLevel } from '#lib/utils/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -77,6 +79,17 @@
 			void action();
 		});
 	}
+
+	const trimmedSearch = $derived(search.trim());
+
+	function handleInputKeydown(event: KeyboardEvent) {
+		if (event.key === 'Enter' && event.shiftKey && trimmedSearch.length > 0) {
+			event.preventDefault();
+			event.stopPropagation();
+			const prompt = trimmedSearch;
+			runAndClose(() => aiAssistant.submitPrompt(prompt));
+		}
+	}
 </script>
 
 <Command.Dialog
@@ -84,7 +97,11 @@
 	title={m.palette_title()}
 	description={m.palette_description()}
 >
-	<Command.Input bind:value={search} placeholder={m.palette_placeholder()} />
+	<Command.Input
+		bind:value={search}
+		placeholder={m.palette_placeholder()}
+		onkeydown={handleInputKeydown}
+	/>
 	<Command.List>
 		<Command.Empty>{m.palette_empty()}</Command.Empty>
 
@@ -205,5 +222,23 @@
 				</Command.Shortcut>
 			</Command.Item>
 		</Command.Group>
+
+		{#if trimmedSearch.length > 0}
+			<Command.Separator forceMount />
+			<Command.Group heading={m.ai_assistant_title()} forceMount>
+				<Command.Item
+					value={search}
+					forceMount
+					onSelect={() => {
+						const prompt = trimmedSearch;
+						runAndClose(() => aiAssistant.submitPrompt(prompt));
+					}}
+				>
+					<Sparkles class="size-4 text-primary" />
+					<span class="truncate">{m.palette_ask_ai({ prompt: trimmedSearch })}</span>
+					<Command.Shortcut>⇧↵</Command.Shortcut>
+				</Command.Item>
+			</Command.Group>
+		{/if}
 	</Command.List>
 </Command.Dialog>

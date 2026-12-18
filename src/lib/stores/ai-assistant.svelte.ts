@@ -1,0 +1,270 @@
+import { invalidateAll } from '$app/navigation';
+import type { AiSettingsPatchInput, AiStreamEvent, UserAiSettingsView } from '#lib/schemas/ai.js';
+
+const LEGACY_STORAGE_KEY = 'timetrack.ai.settings.v1';
+
+export interface AiToolCallEntry {
+	toolCallId: string;
+	toolName: string;
+	input: Record<string, unknown>;
+	status: 'running' | 'ok' | 'error';
+	summary?: string;
+}
+
+export interface AiChatMessage {
+	id: string;
+	role: 'user' | 'assistant';
+	content: string;
+	toolCalls: AiToolCallEntry[];
+	error?: string;
+	pending?: boolean;
+	usage?: {
+		inputTokens: number;
+		outputTokens: number;
+	};
+}
+
+export const EMPTY_AI_SETTINGS_VIEW: UserAiSettingsView = {
+	llm: {
+		useCustom: false,
+		baseUrl: '',
+		model: '',
+		enableThinking: false,
+		hasApiKey: false
+	},
+	mcp: {
+		useCustomUrl: false,
+		url: '',
+		hasToken: false,
+		tokenPrefix: null
+	},
+	decision: {
+		useCustom: false,
+		model: '',
+		hasApiKey: false
+	},
+	serverDefaults: {
+		llmBaseUrl: 'http://192.168.0.3:8080/v1',
+		llmModel: 'gemma-4-12b-it-Q4_K_M',
+		mcpUrl: 'http://127.0.0.1:3001/mcp',
+		hasDecisionDefault: false,
+		decisionModel: 'gemini-decision-2'
+	}
+};
+
+function clearLegacyPlaintextStorage() {
+	if (typeof window === 'undefined') return;
+	try {
+		localStorage.removeItem(LEGACY_STORAGE_KEY);
+	} catch {
+		// Ignore storage access errors
+	}
+}
+
+function makeId(): string {
+	return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+		? crypto.randomUUID()
+		: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+class AiAssistantStore {
+	sheetOpen = $state(false);
+	settings = $state<UserAiSettingsView>({ ...EMPTY_AI_SETTINGS_VIEW });
+	messages = $state<AiChatMessage[]>([]);
+	isStreaming = $state(false);
+
+	private abortController: AbortController | null = null;
+
+	constructor() {
+		clearLegacyPlaintextStorage();
+	}
+
+	hydrateSettings(view: UserAiSettingsView) {
+		this.settings = view;
+	}
+
+	openSheet() {
+		this.sheetOpen = true;
+	}
+
+	closeSheet() {
+		this.sheetOpen = false;
+	}
+
+	async saveSettings(patch: AiSettingsPatchInput): Promise<UserAiSettingsView> {
+		const res = await fetch('/api/ai/settings', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(patch)
+		});
+		const data = (await res.json().catch(() => null)) as
+			(UserAiSettingsView & { error?: undefined }) | { error?: string } | null;
+
+		if (!res.ok) {
+			throw new Error(data?.error ?? `HTTP ${res.status}`);
+		}
+		if (!data || !('llm' in data)) {
+			throw new Error('Unexpected response from AI settings endpoint');
+		}
+		this.settings = data;
+		return data;
+	}
+
+	abort() {
+		if (this.abortController) {
+			this.abortController.abort();
+			this.abortController = null;
+		}
+		this.isStreaming = false;
+		const last = this.messages.at(-1);
+		if (last && last.role === 'assistant' && last.pending) {
+			last.pending = false;
+		}
+	}
+
+	clearConversation() {
+		this.abort();
+		this.messages = [];
+	}
+
+	async submitPrompt(rawPrompt: string): Promise<void> {
+		const prompt = rawPrompt.trim();
+		if (!prompt) return;
+
+		this.sheetOpen = true;
+		if (this.isStreaming) {
+			this.abort();
+		}
+
+		const userMsg: AiChatMessage = {
+			id: makeId(),
+			role: 'user',
+			content: prompt,
+			toolCalls: []
+		};
+		const assistantId = makeId();
+		const assistantMsg: AiChatMessage = {
+			id: assistantId,
+			role: 'assistant',
+			content: '',
+			toolCalls: [],
+			pending: true
+		};
+
+		const historyPayload = [
+			...this.messages
+				.filter((msg) => !msg.error && msg.content.trim().length > 0)
+				.map((msg) => ({ role: msg.role, content: msg.content })),
+			{ role: 'user' as const, content: prompt }
+		];
+
+		this.messages = [...this.messages, userMsg, assistantMsg];
+		this.isStreaming = true;
+
+		const controller = new AbortController();
+		this.abortController = controller;
+
+		const getAssistant = () => this.messages.find((msg) => msg.id === assistantId);
+
+		try {
+			const res = await fetch('/api/ai/chat', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					messages: historyPayload
+				}),
+				signal: controller.signal
+			});
+
+			if (!res.ok) {
+				const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+				const target = getAssistant();
+				if (target) {
+					target.error = errJson?.error ?? `HTTP ${res.status}`;
+					target.pending = false;
+				}
+				return;
+			}
+
+			if (!res.body) {
+				const target = getAssistant();
+				if (target) {
+					target.error = 'Empty response stream from server';
+					target.pending = false;
+				}
+				return;
+			}
+
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
+			let buffer = '';
+			let shouldInvalidate = false;
+
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buffer += decoder.decode(value, { stream: true });
+				const lines = buffer.split('\n');
+				buffer = lines.pop() ?? '';
+
+				for (const line of lines) {
+					const trimmed = line.trim();
+					if (!trimmed) continue;
+					let event: AiStreamEvent;
+					try {
+						event = JSON.parse(trimmed) as AiStreamEvent;
+					} catch {
+						continue;
+					}
+					const target = getAssistant();
+					if (!target) continue;
+
+					if (event.type === 'text-delta') {
+						target.content += event.text;
+					} else if (event.type === 'tool-call') {
+						target.toolCalls.push({
+							toolCallId: event.toolCallId,
+							toolName: event.toolName,
+							input: event.input,
+							status: 'running'
+						});
+					} else if (event.type === 'tool-result') {
+						const entry = target.toolCalls.find((tc) => tc.toolCallId === event.toolCallId);
+						if (entry) {
+							entry.status = event.isError ? 'error' : 'ok';
+							entry.summary = event.summary;
+						}
+					} else if (event.type === 'error') {
+						target.error = event.message;
+					} else if (event.type === 'done') {
+						target.usage = event.usage;
+						if (event.mutated) shouldInvalidate = true;
+					}
+				}
+			}
+
+			const target = getAssistant();
+			if (target) {
+				target.pending = false;
+			}
+
+			if (shouldInvalidate) {
+				await invalidateAll();
+			}
+		} catch (err) {
+			if (controller.signal.aborted) return;
+			const target = getAssistant();
+			if (target) {
+				target.error = err instanceof Error ? err.message : String(err);
+				target.pending = false;
+			}
+		} finally {
+			if (this.abortController === controller) {
+				this.abortController = null;
+			}
+			this.isStreaming = false;
+		}
+	}
+}
+
+export const aiAssistant = new AiAssistantStore();

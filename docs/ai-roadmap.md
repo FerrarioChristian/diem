@@ -30,7 +30,7 @@ Fast, zero-cost, privacy-preserving computations over TimeTrack's existing histo
 
 ### Layer B — Decision Models (System 1: Single-Pass Calibrated Evaluation)
 
-Specialized non-generative models (e.g., **Gemini Decision 1** / `gemini-decision-1` via the Gemini Decisions API) that evaluate shared multimodal/structured context in a single forward pass with **zero output token generation** and **calibrated probabilities** across three native question types: `Yes/No`, `Choice` (closed options), and `Score` (ordered rubric).
+Specialized non-generative models (e.g., **Gemini Decision 2** / `gemini-decision-2` via `@google/genai` Decisions API) that evaluate shared multimodal/structured context in a single forward pass with **zero output token generation** and **calibrated probabilities** across three native question types: `noul` (Yes/No), `choice` (closed options), and `score` (ordered rubric). See [docs/ai-integration.md](ai-integration.md) for the implemented Port & Adapter architecture and [docs/mcp-eval.md](mcp-eval.md) for benchmark methodology.
 
 1. **Batch Triage & Scoring for `/tomorrow` (`Todo Backlog` + `Unfinished Today`)**
    - **Context**: Tomorrow's projected schedule, routines, `wakeTime`–`bedTime`, recent `sleep_logs`, and all open backlog/unfinished items.
@@ -93,11 +93,11 @@ Used selectively when open-ended language understanding, multi-constraint planni
 
 ## 2. Recommended Execution Order (Priority Roadmap)
 
-| Phase       | Initiative                                        | Layer                          | Why First / Value                                                                                                                               |
-| :---------- | :------------------------------------------------ | :----------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase 1** | **TimeTrack MCP Server**                          | MCP                            | Fastest win (~1–2 sessions): reuses existing Drizzle services, immediately usable from IDE/desktop agents, teaches MCP Tools/Resources/Prompts. |
-| **Phase 2** | **Duration Calibration Hint**                     | Algorithmic (Layer A)          | Zero API cost, pure historical data from `activity_sessions`, immediately improves `/tomorrow` budget accuracy.                                 |
-| **Phase 3** | **Decision Model Backlog Triage & Auto-Classify** | Decision Model (Layer B)       | Hands-on experience with `gemini-decision-1` batch `Yes/No` + `Choice` + `Score` and calibrated confidence thresholds.                          |
-| **Phase 4** | **Confidence-Gated Quick Capture (`Cmd+K`)**      | Hybrid (Layer B + C)           | Combines `shortcuts-roadmap.md` (`Cmd+K`), Decision Model routing, and System 2 Structured Outputs (`Activity Block` / `Todo` / `Event`).       |
-| **Phase 5** | **AI Day Architect + Evals**                      | System 2 + Evals (Layer C + D) | Full Human-in-the-Loop plan diff on `/tomorrow` with acceptance-rate telemetry.                                                                 |
-| **Phase 6** | **Retrospective Coach & External MCP Client**     | System 2 + MCP                 | Tool-augmented Q&A on `/stats` and external GitHub/Calendar ingestion.                                                                          |
+| Phase       | Initiative                                    | Layer                       | Status      | Notes / Reference                                                                                                                             |
+| :---------- | :-------------------------------------------- | :-------------------------- | :---------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | **TimeTrack MCP Server**                      | MCP                         | Implemented | Streamable HTTP + stdio (`mcp/`), scoped PATs, and isolated eval harness ([docs/mcp-eval.md](mcp-eval.md)).                                   |
+| **Phase 2** | **In-App AI PoC + System 1 Form Assist**      | Hybrid (Layer B + C + MCP)  | In progress | `Cmd+K` → `AiAssistantSheet` + BYOK Form Assist on Activities & Routines ([docs/ai-integration.md](ai-integration.md)).                       |
+| **Phase 3** | **Confidence-Gated `Cmd+K` Router**           | Hybrid (Layer B + C)        | Next        | Route direct `start_timer` / `stop_timer` commands via `gemini-decision-2` (~170 ms) and escalate complex/ambiguous commands to System 2 LLM. |
+| **Phase 4** | **Duration Calibration Hint**                 | Algorithmic (Layer A)       | Planned     | Zero API cost, pure historical data from `activity_sessions` to improve `/tomorrow` budget accuracy.                                          |
+| **Phase 5** | **AI Day Architect & Backlog Triage**         | Decision + System 2 (B + C) | Planned     | Batch `/tomorrow` triage + Human-in-the-Loop plan diff (`Preview → Approve / Reject → Atomic Apply`).                                         |
+| **Phase 6** | **Retrospective Coach & External MCP Client** | System 2 + MCP              | Planned     | Tool-augmented Q&A on `/stats` and external GitHub/Calendar ingestion.                                                                        |

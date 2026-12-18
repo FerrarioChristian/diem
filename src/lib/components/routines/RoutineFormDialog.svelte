@@ -14,8 +14,10 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
+	import FormAssistButton from '#lib/components/shared/FormAssistButton.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
 	import TagPicker, { type TagOption } from '#lib/components/shared/TagPicker.svelte';
+	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import {
@@ -82,6 +84,23 @@
 	let formEl = $state<HTMLFormElement | undefined>(undefined);
 	let intervalBtnEl = $state<HTMLButtonElement | null>(null);
 	let weeklyBtnEl = $state<HTMLButtonElement | null>(null);
+
+	function applyFormSuggestions(res: AiSuggestFieldsResponse): string[] {
+		const applied: string[] = [];
+		if (res.categoryId && categories.some((c) => c.id === res.categoryId)) {
+			categoryId = res.categoryId;
+			if (res.categoryName) applied.push(res.categoryName);
+		}
+		if (res.focusLevel) {
+			focusLevel = res.focusLevel;
+			applied.push(FOCUS_LEVEL_META[res.focusLevel].label);
+		}
+		if (res.estimatedMinutes) {
+			estimatedMinutes = res.estimatedMinutes;
+			applied.push(`${res.estimatedMinutes} ${m.common_minutes_short()}`);
+		}
+		return applied;
+	}
 
 	let selectedGroups = $derived(groups.filter((g) => selectedGroupIds.includes(g.id)));
 
@@ -252,7 +271,16 @@
 			<input type="hidden" name="checklistItems" value={JSON.stringify(checklistItems)} />
 
 			<div class="space-y-1.5">
-				<Label for="rt-name">{m.common_name()}</Label>
+				<div class="flex items-center justify-between gap-2">
+					<Label for="rt-name">{m.common_name()}</Label>
+					<FormAssistButton
+						target="routine"
+						title={name}
+						{description}
+						disabled={submitting}
+						onApply={applyFormSuggestions}
+					/>
+				</div>
 				<Input
 					id="rt-name"
 					name="name"

@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import ActiveTimerPill from './ActiveTimerPill.svelte';
+	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
 	import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -100,5 +103,13 @@
 
 	<div class="flex shrink-0 items-center gap-2">
 		<ActiveTimerPill {activeSessions} />
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			onclick={() => aiAssistant.openSheet()}
+			title={m.ai_assistant_title()}
+		>
+			<Sparkles class="size-4" />
+		</Button>
 	</div>
 </header>

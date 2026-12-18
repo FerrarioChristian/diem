@@ -32,6 +32,7 @@ Diem supports multiple isolated user accounts on a single self-hosted instance:
 - **Stateful Sessions**: PostgreSQL-backed sessions (`tt_session` cookie with `HttpOnly`, `SameSite=Lax`, SHA-256 hash stored in DB, 30-day sliding expiry).
 - **Central Auth Guard**: `src/hooks.server.ts` runs `sequence(handleParaglide, handleAuth)`, redirecting unauthenticated `(app)` page requests (`303 → /login`) and rejecting unauthenticated `/api/*` requests with `401 JSON`.
 - **Anti-IDOR Enforcement**: Every service function accepts `userId: string` as its first argument, scopes every query and mutation by `eq(table.userId, userId)`, and verifies ownership of every referenced foreign key (`categoryId`, `activityId`, `planItemId`, `todoId`).
+- **Encrypted AI Credentials**: User BYOK keys and linked MCP tokens in `user_ai_settings` are encrypted at rest with **AES-256-GCM** (`src/lib/server/crypto/secrets.ts`, keyed via `AI_SETTINGS_ENCRYPTION_KEY`), never returned to the browser, and protected by an SSRF URL guard (`src/lib/domain/ai-url.ts`).
 
 ## Persistence & Database Design
 
@@ -105,6 +106,7 @@ services:
       PORT: 3000
       ORIGIN: ${ORIGIN:-https://diem.example.com}
       DATABASE_URL: postgres://${POSTGRES_USER:-timetrack}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-timetrack}
+      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:?Set AI_SETTINGS_ENCRYPTION_KEY in .env}
       SEED_DEMO_ON_START: ${SEED_DEMO_ON_START:-false}
 
 volumes:
@@ -116,7 +118,8 @@ volumes:
 1. **Bind strictly to localhost**: Expose `127.0.0.1:3000:3000` and terminate TLS through Nginx or Caddy.
 2. **Keep PostgreSQL internal**: Omit host port mapping on `db` in production so Postgres stays isolated inside the Compose bridge network.
 3. **Set `ORIGIN` accurately**: Match the exact HTTPS domain (e.g. `https://diem.example.com`) for SvelteKit CSRF verification.
-4. **Disable demo auto-seeding when restoring backups**: Set `SEED_DEMO_ON_START=false` on existing production databases.
+4. **Set `AI_SETTINGS_ENCRYPTION_KEY`**: Generate a 32-byte hex key (`openssl rand -hex 32`) in `.env` so per-user AI API keys and MCP tokens are encrypted with AES-256-GCM in PostgreSQL (fail-closed in production).
+5. **Disable demo auto-seeding when restoring backups**: Set `SEED_DEMO_ON_START=false` on existing production databases.
 
 ### Reverse Proxy Examples (Nginx & Caddy)
 
