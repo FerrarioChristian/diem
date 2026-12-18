@@ -9,6 +9,7 @@
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+	import Zap from '@lucide/svelte/icons/zap';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
@@ -137,6 +138,16 @@
 						</div>
 					{:else}
 						<div class="space-y-2">
+							{#if msg.escalatedFromSystem1}
+								<div class="flex items-center">
+									<Badge variant="outline" class="gap-1 font-mono text-xs text-muted-foreground">
+										<Zap class="size-3" />
+										{m.ai_router_escalated_badge({
+											ms: String(msg.escalatedFromSystem1.latencyMs)
+										})}
+									</Badge>
+								</div>
+							{/if}
 							{#if msg.toolCalls.length > 0}
 								<div class="flex flex-wrap gap-1.5">
 									{#each msg.toolCalls as tc (tc.toolCallId)}

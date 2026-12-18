@@ -1206,5 +1206,11 @@
 	"settings_ai_key_keep_placeholder": "•••••••• (déjalo vacío para mantener la clave actual)",
 	"settings_ai_clear_key_btn": "Eliminar clave",
 	"settings_decision_server_default_badge": "Predeterminado del servidor activo",
-	"settings_decision_key_required_badge": "Clave API requerida"
+	"settings_decision_key_required_badge": "Clave API requerida",
+	"ai_router_system1_meta": "Acción rápida vía System 1 ({ms}ms)",
+	"ai_router_ask_system2": "Preguntar a System 2",
+	"ai_router_routine_started": "Temporizador de rutina iniciado: {name}",
+	"ai_router_routine_paused": "Temporizador de rutina en pausa: {name}",
+	"ai_router_routine_error": "No se pudo actualizar el temporizador de la rutina",
+	"ai_router_escalated_badge": "System 1 -> System 2 ({ms}ms)"
 }

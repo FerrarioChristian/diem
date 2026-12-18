@@ -1206,5 +1206,11 @@
 	"settings_ai_key_keep_placeholder": "•••••••• (laisser vide pour conserver la clé actuelle)",
 	"settings_ai_clear_key_btn": "Supprimer la clé",
 	"settings_decision_server_default_badge": "Défaut serveur actif",
-	"settings_decision_key_required_badge": "Clé API requise"
+	"settings_decision_key_required_badge": "Clé API requise",
+	"ai_router_system1_meta": "Action rapide via System 1 ({ms}ms)",
+	"ai_router_ask_system2": "Demander à System 2",
+	"ai_router_routine_started": "Minuteur de routine démarré : {name}",
+	"ai_router_routine_paused": "Minuteur de routine mis en pause : {name}",
+	"ai_router_routine_error": "Impossible de mettre à jour le minuteur de routine",
+	"ai_router_escalated_badge": "System 1 -> System 2 ({ms}ms)"
 }

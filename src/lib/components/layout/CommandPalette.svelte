@@ -87,7 +87,7 @@
 			event.preventDefault();
 			event.stopPropagation();
 			const prompt = trimmedSearch;
-			runAndClose(() => aiAssistant.submitPrompt(prompt));
+			runAndClose(() => aiAssistant.submitCommandFromPalette(prompt));
 		}
 	}
 </script>
@@ -231,7 +231,7 @@
 					forceMount
 					onSelect={() => {
 						const prompt = trimmedSearch;
-						runAndClose(() => aiAssistant.submitPrompt(prompt));
+						runAndClose(() => aiAssistant.submitCommandFromPalette(prompt));
 					}}
 				>
 					<Sparkles class="size-4 text-primary" />

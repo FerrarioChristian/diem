@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { validateAiEndpointUrl } from '#lib/domain/ai-url.js';
+import { validateAiEndpointUrl } from '#lib/domain/ai/url-guard.js';
+import type { IntentEscalationReason, IntentRouterAction } from '#lib/domain/ai/intent-router.js';
 
 const optionalSafeHttpUrlSchema = z
 	.string()
@@ -195,6 +196,27 @@ export interface AiSuggestFieldsResponse {
 	estimatedMinutesConfidence: number;
 	latencyMs: number;
 }
+
+export const aiRouteCommandRequestSchema = z.object({
+	prompt: z.string().trim().min(1, 'Prompt cannot be empty').max(1_000)
+});
+
+export type AiRouteCommandRequest = z.output<typeof aiRouteCommandRequestSchema>;
+
+export type AiRouteCommandResponse =
+	| {
+			outcome: 'execute';
+			action: IntentRouterAction;
+			confidence: number;
+			latencyMs: number;
+	  }
+	| {
+			outcome: 'escalate';
+			reason: IntentEscalationReason;
+			resolvedIntent?: string;
+			confidence?: number;
+			latencyMs: number;
+	  };
 
 export const AI_WRITE_TOOLS = new Set([
 	'start_timer',

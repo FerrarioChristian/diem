@@ -7,6 +7,14 @@ import type { ActiveSessionView } from '#lib/server/services/session.service.js'
 import type { ActiveRoutineTimerView } from '#lib/server/services/routine-timer.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';
 
+export interface StartTimerToastFeedback {
+	description?: string;
+	action?: {
+		label: string;
+		onClick: () => void;
+	};
+}
+
 export interface StartTimerRequest {
 	activityId: string;
 	activityName: string;
@@ -14,6 +22,7 @@ export interface StartTimerRequest {
 	openTodos?: CompactTodoRef[];
 	preselectedTodoId?: string | null;
 	pomodoroMinutes?: number | null;
+	toastFeedback?: StartTimerToastFeedback;
 }
 
 export interface FocusConflictItem {
@@ -35,6 +44,7 @@ type PendingStartPayload =
 			todoId?: string | null;
 			newTodoTitle?: string | null;
 			pomodoroMinutes?: number | null;
+			toastFeedback?: StartTimerToastFeedback;
 	  }
 	| {
 			kind: 'ROUTINE';
@@ -105,7 +115,8 @@ class TimerFlowStore {
 			activityName: req.activityName,
 			focusLevel: req.focusLevel,
 			todoId: req.preselectedTodoId ?? null,
-			pomodoroMinutes: req.pomodoroMinutes ?? null
+			pomodoroMinutes: req.pomodoroMinutes ?? null,
+			toastFeedback: req.toastFeedback
 		});
 	}
 
@@ -115,6 +126,7 @@ class TimerFlowStore {
 		title: string;
 		focusLevel: FocusLevel;
 		pomodoroMinutes?: number | null;
+		toastFeedback?: StartTimerToastFeedback;
 	}) {
 		if (this.busy) return;
 		await this.proceedStart({
@@ -123,7 +135,8 @@ class TimerFlowStore {
 			planItemId: req.planItemId,
 			activityName: req.title,
 			focusLevel: req.focusLevel,
-			pomodoroMinutes: req.pomodoroMinutes ?? null
+			pomodoroMinutes: req.pomodoroMinutes ?? null,
+			toastFeedback: req.toastFeedback
 		});
 	}
 
@@ -171,7 +184,8 @@ class TimerFlowStore {
 			focusLevel: req.focusLevel,
 			todoId: selection.todoId ?? null,
 			newTodoTitle: selection.newTodoTitle ?? null,
-			pomodoroMinutes: req.pomodoroMinutes ?? null
+			pomodoroMinutes: req.pomodoroMinutes ?? null,
+			toastFeedback: req.toastFeedback
 		});
 	}
 
@@ -268,7 +282,10 @@ class TimerFlowStore {
 				})
 			});
 			if (res.ok) {
-				toast.success(m.timer_tracking_toast({ name: payload.activityName }));
+				toast.success(
+					m.timer_tracking_toast({ name: payload.activityName }),
+					payload.toastFeedback
+				);
 				await invalidateAll();
 			} else {
 				const err = await res.json().catch(() => ({}));

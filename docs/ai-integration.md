@@ -8,10 +8,10 @@ This guide documents the architecture, invariants, and extension patterns for Ti
 
 TimeTrack separates AI features into two distinct tiers so slow generative models are never invoked for simple classification tasks:
 
-| Tier                    | Engine                                                                         | Latency     | Output                                       | Use Cases                                                                               |
-| :---------------------- | :----------------------------------------------------------------------------- | :---------- | :------------------------------------------- | :-------------------------------------------------------------------------------------- |
-| **System 1 (Decision)** | `gemini-decision-2` via `@google/genai` (`ai.decisions.create`)                | ~150–350 ms | Calibrated probabilities (`0 output tokens`) | Form Assist (category, focus level, estimated duration); upcoming `Cmd+K` intent router |
-| **System 2 (Agent)**    | OpenAI-compatible LLM (local `llama.cpp` or hosted BYOK) + Streamable HTTP MCP | ~2–4 s      | Streaming text + multi-step MCP tool calls   | Open-ended questions, multi-step planning, rescheduling, ambiguous commands             |
+| Tier                    | Engine                                                                         | Latency     | Output                                       | Use Cases                                                                                                    |
+| :---------------------- | :----------------------------------------------------------------------------- | :---------- | :------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| **System 1 (Decision)** | `gemini-decision-2` via `@google/genai` (`ai.decisions.create`)                | ~150–350 ms | Calibrated probabilities (`0 output tokens`) | Form Assist (category, focus level, estimated duration); `Cmd+K` Intent Router (`start_timer`, `stop_timer`) |
+| **System 2 (Agent)**    | OpenAI-compatible LLM (local `llama.cpp` or hosted BYOK) + Streamable HTTP MCP | ~2–4 s      | Streaming text + multi-step MCP tool calls   | Open-ended questions, multi-step planning, rescheduling, ambiguous commands                                  |
 
 ---
 
@@ -19,34 +19,67 @@ TimeTrack separates AI features into two distinct tiers so slow generative model
 
 Form Assist pre-fills structured fields (`categoryId`, `focusLevel`, `estimatedMinutes`) in creation dialogs on explicit user click (**never** auto-triggered on keystroke/blur to protect usage-billed BYOK keys).
 
-### Layer Separation (Single Responsibility)
+### Package & Layer Separation (Single Responsibility)
+
+All AI modules follow a symmetrical package layout across domain, client, and server infrastructure:
 
 ```text
-FormAssistButton.svelte (UI)
-  └─ src/lib/client/form-assist.ts                  # Typed fetch (no secrets sent from browser)
-       └─ src/routes/api/ai/suggest-fields/+server.ts  # Auth (401) + Zod validation (400) + DB settings lookup
-            └─ src/lib/server/services/form-assist.service.ts  # Loads userId-scoped categories, orchestrates
-                 ├─ src/lib/domain/form-assist.ts   # Pure question builder + result mapper (unit tested)
-                 └─ src/lib/server/ai/decision/
-                      ├─ provider.ts                # Vendor-agnostic Port (`DecisionProvider`) + Factory
-                      └─ gemini.adapter.ts          # Only file in `src/` importing `@google/genai`
+src/lib/
+├─ domain/ai/                       # Pure domain logic (zero DB/network, 100% unit-tested)
+│   ├─ decision-types.ts            # Shared vendor-agnostic Decision Model primitives
+│   ├─ form-assist.ts               # Form Assist question builder & mapper
+│   ├─ intent-router.ts             # Intent Router builder, duration parser & safety gates
+│   └─ url-guard.ts                 # SSRF / endpoint URL validation
+├─ client/ai/                       # Browser API clients & command executor
+│   ├─ form-assist.ts               # POST /api/ai/suggest-fields
+│   ├─ intent-router.ts             # POST /api/ai/route-command (fail-open timeout)
+│   └─ execute-command.ts           # Maps routed actions to native timerFlow / routine API
+└─ server/
+    ├─ ai/
+    │   ├─ decision/
+    │   │   ├─ config.ts            # Credential resolution (BYOK -> optional server default)
+    │   │   ├─ provider.ts          # Vendor-agnostic Port (`DecisionProvider`) + Factory
+    │   │   └─ gemini.adapter.ts    # Only file in `src/` importing `@google/genai`
+    │   └─ sanitize-error.ts        # Upstream secret redaction
+    └─ services/
+        ├─ form-assist.service.ts   # System 1 Form Assist orchestrator
+        ├─ intent-router.service.ts # System 1 Intent Router orchestrator (stateless)
+        ├─ ai-agent.service.ts      # System 2 streaming LLM + HTTP MCP
+        └─ ai-settings.service.ts   # Encrypted DB settings CRUD
 ```
 
 ### Design Rationale & Conventions
 
-1. **Vendor isolation (Port & Adapter)**: Application services depend only on `DecisionProvider` (`src/lib/server/ai/decision/provider.ts`). Swapping or adding another decision backend requires implementing one new adapter and registering it in `createDecisionProvider`.
-2. **Dynamic closed-set options (no MCP loop needed)**: Instead of giving a Decision Model autonomous tools, `form-assist.service.ts` queries the user's real categories and sample activity names (`eq(categories.userId, userId)`) beforehand and injects them as `choice` criteria — making hallucinated category IDs structurally impossible.
+1. **Vendor isolation (Port & Adapter)**: Application services depend only on `DecisionProvider` (`src/lib/server/ai/decision/provider.ts`) and shared config resolution (`src/lib/server/ai/decision/config.ts`). Swapping or adding another decision backend requires implementing one new adapter and registering it in `createDecisionProvider`.
+2. **Dynamic closed-set options (no MCP loop needed)**: Instead of giving a Decision Model autonomous tools, System 1 services query the user's real entities (`eq(table.userId, userId)`) beforehand and inject them as `choice` criteria — making hallucinated IDs structurally impossible.
 3. **Question types**:
-   - `category`: `choice` over the user's real category IDs plus an explicit `none` fallback (required because `choice` probabilities always sum to `1.0`).
+   - `category` / `intent` / `target_entity`: `choice` over closed sets plus an explicit `none` / `escalate_to_llm` fallback (required because `choice` probabilities always sum to `1.0`).
    - `focus_level` & `estimated_minutes`: ordered `score` rubrics (`LOW/MEDIUM/HIGH` and target-specific duration buckets) rather than unordered `choice`, preserving ordinal distance between adjacent levels.
-4. **Always pick top-scoring option on mandatory form fields**: For form creation dialogs, the user must choose values anyway; omitting a strict abstention gate keeps the domain mapper simple and saves clicks whenever the suggestion is right without adding clicks when overridden.
+   - `is_ambiguous` (Intent Router only): `noul` binary safety gate preventing unwanted actions on vague or multi-step prompts.
+4. **Always pick top-scoring option on mandatory form fields**: For form creation dialogs, the user must choose values anyway; omitting a strict abstention gate keeps `form-assist.ts` simple and saves clicks whenever the suggestion is right without adding clicks when overridden.
 5. **Extending Form Assist to a new form**:
-   1. Add the new `FormAssistTarget` and duration rubric in `src/lib/domain/form-assist.ts` and `aiSuggestFieldsRequestSchema` in `src/lib/schemas/ai.ts`.
+   1. Add the new `FormAssistTarget` and duration rubric in `src/lib/domain/ai/form-assist.ts` and `aiSuggestFieldsRequestSchema` in `src/lib/schemas/ai.ts`.
    2. Drop `<FormAssistButton target="..." title={...} onApply={...} />` (`src/lib/components/shared/FormAssistButton.svelte`) into the dialog and map the returned fields to local `$state`.
 
 ---
 
-## 3. System 2 — In-App AI Assistant (`Cmd+K` + Sheet + HTTP MCP)
+## 3. System 1 → System 2 Confidence-Gated Intent Router (`Cmd+K`)
+
+Natural-language commands submitted from `Cmd+K` (`CommandPalette.svelte` → `aiAssistant.submitCommandFromPalette`) pass through a fast System 1 router (`POST /api/ai/route-command`) before invoking the streaming System 2 LLM.
+
+### Core Architectural Pattern: Server Decides, Client Executes
+
+- **Pure classification on the server**: `intent-router.service.ts` loads a lightweight `userId`-scoped workspace snapshot (active activities, routines, today's uncompleted plan items, running timers), evaluates 4 parallel Decision Model questions (`intent`, `target_entity`, `timer_mode`, `is_ambiguous`), applies the pure confidence + ambiguity gate (`src/lib/domain/ai/intent-router.ts`), and returns `{ outcome: 'execute', action }` or `{ outcome: 'escalate', reason }` with **zero DB mutations**.
+- **Native execution on the client**: `src/lib/client/ai/execute-command.ts` executes validated actions through TimeTrack's existing UI flows (`timerFlow` and `/api/routine-timers/[routineId]`):
+  - **`start_timer`** automatically honors the **Focus Matrix** (`FocusConflictDialog`) and supports deterministic Pomodoro duration parsing (e.g., `"30 minuti"`, `"1h 15m"`) and routine countdown mode.
+  - **`stop_timer`** opens the native `StopSessionWrapUpDialog` for activities/plan items, pauses running routine timers non-destructively, and supports disambiguating multiple concurrent timers when the user names one explicitly.
+  - **Zero MCP/PAT dependency**: System 1 commands work even when the standalone MCP server is offline or no PAT is configured.
+  - **One-click recovery**: Every System 1 toast includes an **"Ask System 2"** action button to re-run the exact prompt on System 2 if needed.
+- **Fail-open escalation**: If no Decision Model API key is configured, if `P(is_ambiguous) >= 0.55`, if calibrated confidence is below `0.75`, if the target is missing/already active, or if the upstream provider times out/errors, the router transparently hands off to `aiAssistant.submitPrompt()` (System 2) without blocking the user. Inside `AiAssistantSheet`, follow-up chat messages always go directly to System 2.
+
+---
+
+## 4. System 2 — In-App AI Assistant (`Cmd+K` + Sheet + HTTP MCP)
 
 The generative assistant reuses TimeTrack's standalone Streamable HTTP MCP server (`mcp/http.ts`) rather than duplicating tool handlers inside SvelteKit routes.
 
@@ -60,7 +93,7 @@ The generative assistant reuses TimeTrack's standalone Streamable HTTP MCP serve
 
 ---
 
-## 4. Settings UI, Encrypted Persistence & Security Model
+## 5. Settings UI, Encrypted Persistence & Security Model
 
 All AI and MCP configuration lives in **Settings → AI & MCP Tokens** (`src/routes/(app)/settings/+page.svelte`) split into three independent cards:
 
@@ -73,12 +106,12 @@ All AI and MCP configuration lives in **Settings → AI & MCP Tokens** (`src/rou
 - **Encrypted at rest (AES-256-GCM)**: `user_ai_settings` stores `llm_api_key_enc`, `mcp_token_enc`, and `decision_api_key_enc` encrypted via `src/lib/server/crypto/secrets.ts` (unique 96-bit random IV + 128-bit auth tag, keyed by `AI_SETTINGS_ENCRYPTION_KEY`, which **fails closed** in `NODE_ENV=production`).
 - **Write-only secrets**: After saving, the API returns only boolean indicators (`hasApiKey`, `hasToken`) and a non-sensitive `mcpTokenPrefix` — never raw credentials. Execution endpoints (`/api/ai/chat`, `/api/ai/suggest-fields`) load credentials strictly server-side by `locals.user.id`.
 - **No server-secret exfiltration**: `resolveAiConfig()` never forwards server-level `AI_API_KEY` or `AI_MCP_TOKEN` to a user-supplied custom URL.
-- **SSRF & URL validation**: `src/lib/domain/ai-url.ts` (`validateAiEndpointUrl`) enforces `http:`/`https:`, rejects embedded URL credentials (`user:pass@host`), and blocks cloud metadata / link-local endpoints (`169.254.0.0/16`, `metadata.google.internal`, `fe80::/10`, `0.0.0.0`) while permitting `localhost` and private LAN hosts for self-hosted `llama.cpp` / local MCP.
+- **SSRF & URL validation**: `src/lib/domain/ai/url-guard.ts` (`validateAiEndpointUrl`) enforces `http:`/`https:`, rejects embedded URL credentials (`user:pass@host`), and blocks cloud metadata / link-local endpoints (`169.254.0.0/16`, `metadata.google.internal`, `fe80::/10`, `0.0.0.0`) while permitting `localhost` and private LAN hosts for self-hosted `llama.cpp` / local MCP.
 - **Upstream error sanitization**: `src/lib/server/ai/sanitize-error.ts` redacts Bearer tokens, PATs, and API keys before returning upstream errors to the client.
 
 ---
 
-## 5. Known Pitfalls & Gotchas
+## 6. Known Pitfalls & Gotchas
 
 - **`chat_template_kwargs.enable_thinking`**: Local `llama.cpp` endpoints accept `enable_thinking: false`, whereas hosted OpenAI-compatible APIs reject unknown top-level keys. Always guard with `shouldSendThinkingKwargs(baseUrl)` (`src/lib/schemas/ai.ts`), which only enables it for `localhost` and private LAN hosts.
 - **Decisions API `apiVersion`**: `@google/genai` requires `httpOptions: { apiVersion: 'v1beta' }` when calling `client.decisions.create(...)`.

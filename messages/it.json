@@ -1206,5 +1206,11 @@
 	"settings_ai_key_keep_placeholder": "•••••••• (lascia vuoto per mantenere quella salvata)",
 	"settings_ai_clear_key_btn": "Rimuovi chiave",
 	"settings_decision_server_default_badge": "Default server attivo",
-	"settings_decision_key_required_badge": "Chiave API richiesta"
+	"settings_decision_key_required_badge": "Chiave API richiesta",
+	"ai_router_system1_meta": "Azione rapida via System 1 ({ms}ms)",
+	"ai_router_ask_system2": "Chiedi a System 2",
+	"ai_router_routine_started": "Timer routine avviato: {name}",
+	"ai_router_routine_paused": "Timer routine in pausa: {name}",
+	"ai_router_routine_error": "Impossibile aggiornare il timer della routine",
+	"ai_router_escalated_badge": "System 1 -> System 2 ({ms}ms)"
 }

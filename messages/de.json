@@ -1206,5 +1206,11 @@
 	"settings_ai_key_keep_placeholder": "•••••••• (leer lassen, um aktuellen Schlüssel zu behalten)",
 	"settings_ai_clear_key_btn": "Schlüssel entfernen",
 	"settings_decision_server_default_badge": "Server-Standard aktiv",
-	"settings_decision_key_required_badge": "API-Schlüssel erforderlich"
+	"settings_decision_key_required_badge": "API-Schlüssel erforderlich",
+	"ai_router_system1_meta": "Sofortaktion über System 1 ({ms}ms)",
+	"ai_router_ask_system2": "System 2 fragen",
+	"ai_router_routine_started": "Routinen-Timer gestartet: {name}",
+	"ai_router_routine_paused": "Routinen-Timer pausiert: {name}",
+	"ai_router_routine_error": "Routinen-Timer konnte nicht aktualisiert werden",
+	"ai_router_escalated_badge": "System 1 -> System 2 ({ms}ms)"
 }

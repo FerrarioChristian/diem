@@ -1,4 +1,20 @@
 import type { FocusLevel } from '#lib/utils/focus.js';
+import type {
+	DecisionChoiceQuestion,
+	DecisionNoulQuestion,
+	DecisionQuestion,
+	DecisionQuestionAnswer,
+	DecisionQuestionSpec,
+	DecisionScoreQuestion
+} from './decision-types.js';
+
+export type {
+	DecisionChoiceQuestion,
+	DecisionNoulQuestion,
+	DecisionQuestion,
+	DecisionQuestionAnswer,
+	DecisionScoreQuestion
+};
 
 export type FormAssistTarget = 'activity' | 'routine';
 
@@ -8,43 +24,7 @@ export interface FormAssistCategoryOption {
 	sampleActivities: string[];
 }
 
-export interface DecisionChoiceQuestion {
-	type: 'choice';
-	instructions: string;
-	criteria: Record<string, string>;
-}
-
-export interface DecisionNoulQuestion {
-	type: 'noul';
-	instructions: string;
-	criteria?: {
-		trueDescription?: string;
-		falseDescription?: string;
-	};
-}
-
-export interface DecisionScoreQuestion {
-	type: 'score';
-	instructions: string;
-	criteria: string[];
-	levelLabels?: string[];
-}
-
-export type DecisionQuestion =
-	DecisionChoiceQuestion | DecisionNoulQuestion | DecisionScoreQuestion;
-
-export interface DecisionQuestionAnswer {
-	id: string;
-	type: 'choice' | 'noul' | 'score';
-	selected: string;
-	confidence: number;
-	numericValue?: number;
-}
-
-export interface FormAssistQuestionSpec {
-	input: string;
-	questions: Record<string, DecisionQuestion>;
-}
+export type FormAssistQuestionSpec = DecisionQuestionSpec;
 
 export interface FormAssistDecisionResult {
 	status: 'suggest' | 'abstain';

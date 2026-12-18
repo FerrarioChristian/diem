@@ -1,4 +1,4 @@
-import type { FormAssistTarget } from '#lib/domain/form-assist.js';
+import type { FormAssistTarget } from '#lib/domain/ai/form-assist.js';
 import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 
 export interface FormAssistRequestInput {

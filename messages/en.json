@@ -1206,5 +1206,11 @@
 	"settings_ai_key_keep_placeholder": "•••••••• (leave empty to keep current key)",
 	"settings_ai_clear_key_btn": "Remove key",
 	"settings_decision_server_default_badge": "Server default active",
-	"settings_decision_key_required_badge": "API key required"
+	"settings_decision_key_required_badge": "API key required",
+	"ai_router_system1_meta": "Instant action via System 1 ({ms}ms)",
+	"ai_router_ask_system2": "Ask System 2",
+	"ai_router_routine_started": "Started routine timer: {name}",
+	"ai_router_routine_paused": "Paused routine timer: {name}",
+	"ai_router_routine_error": "Could not update routine timer",
+	"ai_router_escalated_badge": "System 1 -> System 2 ({ms}ms)"
 }

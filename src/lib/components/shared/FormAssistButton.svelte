@@ -2,8 +2,8 @@
 	import { toast } from 'svelte-sonner';
 	import { Loader2, Sparkles } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { requestFormFieldSuggestions } from '#lib/client/form-assist.js';
-	import type { FormAssistTarget } from '#lib/domain/form-assist.js';
+	import { requestFormFieldSuggestions } from '#lib/client/ai/form-assist.js';
+	import type { FormAssistTarget } from '#lib/domain/ai/form-assist.js';
 	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import * as m from '#lib/paraglide/messages.js';
 

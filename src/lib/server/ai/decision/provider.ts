@@ -1,4 +1,4 @@
-import type { DecisionQuestion, DecisionQuestionAnswer } from '#lib/domain/form-assist.js';
+import type { DecisionQuestion, DecisionQuestionAnswer } from '#lib/domain/ai/decision-types.js';
 import { GeminiDecisionAdapter } from './gemini.adapter.js';
 
 export interface DecisionRequest {

@@ -7,23 +7,19 @@ import {
 	type FormAssistCategoryOption,
 	type FormAssistDecisionResult,
 	type FormAssistTarget
-} from '#lib/domain/form-assist.js';
+} from '#lib/domain/ai/form-assist.js';
 import type { DecisionProviderConfig } from '#lib/schemas/ai.js';
-import { createDecisionProvider, type DecisionProvider } from '#lib/server/ai/decision/provider.js';
-import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
 import {
-	getServerAiDefaults,
-	type DecryptedUserAiSettings
-} from '#lib/server/services/ai-settings.service.js';
+	createResolvedDecisionProvider,
+	DecisionProviderNotConfiguredError,
+	resolveDecisionConfig,
+	type ResolvedDecisionConfig
+} from '#lib/server/ai/decision/config.js';
+import type { DecisionProvider } from '#lib/server/ai/decision/provider.js';
+import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import type { DecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
-export class DecisionProviderNotConfiguredError extends Error {
-	constructor() {
-		super(
-			'Decision model API key missing. Add your Google AI Studio API key in Settings -> AI & MCP Tokens.'
-		);
-		this.name = 'DecisionProviderNotConfiguredError';
-	}
-}
+export { DecisionProviderNotConfiguredError, resolveDecisionConfig, type ResolvedDecisionConfig };
 
 export interface SuggestActivityFieldsResult extends FormAssistDecisionResult {
 	latencyMs: number;
@@ -32,60 +28,6 @@ export interface SuggestActivityFieldsResult extends FormAssistDecisionResult {
 export interface DecisionHealthResult {
 	resolved: { model: string; source: 'byok' | 'server_default' | 'unconfigured' };
 	decision: { ok: boolean; latencyMs?: number; error?: string };
-}
-
-export interface ResolvedDecisionConfig {
-	apiKey: string;
-	model: string;
-	source: 'byok' | 'server_default' | 'unconfigured';
-}
-
-/**
- * Resolves effective Decision Model credentials in priority order:
- * 1. User's BYOK key (explicit preview override or saved encrypted DB key)
- * 2. Optional server-level default (`GEMINI_API_KEY` — empty by default, ready for future
- *    hosted/subscription tier with rate-limiting)
- */
-export function resolveDecisionConfig(
-	saved?: DecryptedUserAiSettings,
-	override?: DecisionProviderConfig
-): ResolvedDecisionConfig {
-	const defaults = getServerAiDefaults();
-	const userKey = override?.apiKey?.trim() || saved?.decisionApiKey?.trim() || '';
-	const userModel = override?.model?.trim() || saved?.decisionModel?.trim() || '';
-
-	if (userKey) {
-		return {
-			apiKey: userKey,
-			model: userModel || defaults.decisionModel,
-			source: 'byok'
-		};
-	}
-
-	if (defaults.decisionApiKey) {
-		return {
-			apiKey: defaults.decisionApiKey,
-			model: userModel || defaults.decisionModel,
-			source: 'server_default'
-		};
-	}
-
-	return {
-		apiKey: '',
-		model: userModel || defaults.decisionModel,
-		source: 'unconfigured'
-	};
-}
-
-function createResolvedDecisionProvider(resolved: ResolvedDecisionConfig): DecisionProvider {
-	if (!resolved.apiKey) {
-		throw new DecisionProviderNotConfiguredError();
-	}
-	return createDecisionProvider({
-		kind: 'gemini',
-		apiKey: resolved.apiKey,
-		model: resolved.model
-	});
 }
 
 async function loadUserCategoryOptions(userId: string): Promise<FormAssistCategoryOption[]> {

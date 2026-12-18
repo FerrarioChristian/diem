@@ -3,7 +3,7 @@ import {
 	applyFormAssistGate,
 	buildFormAssistQuestionSpec,
 	type FormAssistCategoryOption
-} from '#lib/domain/form-assist.js';
+} from '#lib/domain/ai/form-assist.js';
 import { aiSuggestFieldsRequestSchema } from '#lib/schemas/ai.js';
 
 const SAMPLE_CATEGORIES: FormAssistCategoryOption[] = [

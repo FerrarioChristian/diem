@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import type { DecisionQuestion, DecisionQuestionAnswer } from '#lib/domain/form-assist.js';
+import type { DecisionQuestion, DecisionQuestionAnswer } from '#lib/domain/ai/decision-types.js';
 import type { DecisionProvider, DecisionRequest, DecisionResponse } from './provider.js';
 
 export interface GeminiDecisionAdapterOptions {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { validateAiEndpointUrl } from '#lib/domain/ai-url.js';
+import { validateAiEndpointUrl } from '#lib/domain/ai/url-guard.js';
 import { SecretDecryptionError, decryptSecret, encryptSecret } from '#lib/server/crypto/secrets.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
 

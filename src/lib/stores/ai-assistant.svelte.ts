@@ -1,4 +1,6 @@
 import { invalidateAll } from '$app/navigation';
+import { executeRoutedCommand } from '#lib/client/ai/execute-command.js';
+import { requestCommandRoute } from '#lib/client/ai/intent-router.js';
 import type { AiSettingsPatchInput, AiStreamEvent, UserAiSettingsView } from '#lib/schemas/ai.js';
 
 const LEGACY_STORAGE_KEY = 'timetrack.ai.settings.v1';
@@ -18,6 +20,10 @@ export interface AiChatMessage {
 	toolCalls: AiToolCallEntry[];
 	error?: string;
 	pending?: boolean;
+	escalatedFromSystem1?: {
+		latencyMs: number;
+		reason: string;
+	};
 	usage?: {
 		inputTokens: number;
 		outputTokens: number;
@@ -72,6 +78,7 @@ class AiAssistantStore {
 	settings = $state<UserAiSettingsView>({ ...EMPTY_AI_SETTINGS_VIEW });
 	messages = $state<AiChatMessage[]>([]);
 	isStreaming = $state(false);
+	isRouting = $state(false);
 
 	private abortController: AbortController | null = null;
 
@@ -127,7 +134,59 @@ class AiAssistantStore {
 		this.messages = [];
 	}
 
-	async submitPrompt(rawPrompt: string): Promise<void> {
+	/**
+	 * Entry point for natural-language commands submitted from `Cmd+K` (Command Palette).
+	 * Attempts fast System 1 routing when a Decision Model key is available; executes simple
+	 * timer commands natively via `timerFlow`, or transparently escalates to System 2.
+	 */
+	async submitCommandFromPalette(rawPrompt: string): Promise<void> {
+		const prompt = rawPrompt.trim();
+		if (!prompt) return;
+
+		const hasDecisionBackend =
+			this.settings.decision.hasApiKey || this.settings.serverDefaults.hasDecisionDefault;
+		if (!hasDecisionBackend) {
+			await this.submitPrompt(prompt);
+			return;
+		}
+
+		this.isRouting = true;
+		let routeResult;
+		try {
+			routeResult = await requestCommandRoute(prompt);
+		} finally {
+			this.isRouting = false;
+		}
+
+		if (routeResult.outcome === 'execute') {
+			await executeRoutedCommand({
+				action: routeResult.action,
+				latencyMs: routeResult.latencyMs,
+				originalPrompt: prompt,
+				onEscalateToSystem2: (p) => void this.submitPrompt(p)
+			});
+			return;
+		}
+
+		const showEscalationBadge =
+			routeResult.reason !== 'decision_unconfigured' && routeResult.reason !== 'provider_error';
+		await this.submitPrompt(
+			prompt,
+			showEscalationBadge
+				? {
+						escalatedFromSystem1: {
+							latencyMs: routeResult.latencyMs,
+							reason: routeResult.reason
+						}
+					}
+				: undefined
+		);
+	}
+
+	async submitPrompt(
+		rawPrompt: string,
+		opts?: { escalatedFromSystem1?: { latencyMs: number; reason: string } }
+	): Promise<void> {
 		const prompt = rawPrompt.trim();
 		if (!prompt) return;
 
@@ -148,7 +207,8 @@ class AiAssistantStore {
 			role: 'assistant',
 			content: '',
 			toolCalls: [],
-			pending: true
+			pending: true,
+			escalatedFromSystem1: opts?.escalatedFromSystem1
 		};
 
 		const historyPayload = [
