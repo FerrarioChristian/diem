@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export type TokenScopeProfile = 'read' | 'timer' | 'full';
 
@@ -9,6 +10,8 @@ export interface EvalEnv {
 	llmBaseUrl: string;
 	llmModel: string;
 	llmApiKey: string;
+	geminiApiKey: string;
+	decisionModel: string;
 	tokens: Record<TokenScopeProfile, string>;
 }
 
@@ -31,7 +34,8 @@ function parseEnvFile(filePath: string): Record<string, string> {
 }
 
 export function loadEvalEnv(): EvalEnv {
-	const evalDir = path.resolve(import.meta.dir, '..');
+	const currentDir = path.dirname(fileURLToPath(import.meta.url));
+	const evalDir = path.resolve(currentDir, '..');
 	const fileVars = parseEnvFile(path.join(evalDir, '.env.eval'));
 
 	const get = (key: string, fallback = ''): string => process.env[key] ?? fileVars[key] ?? fallback;
@@ -42,6 +46,8 @@ export function loadEvalEnv(): EvalEnv {
 		llmBaseUrl: get('LLM_BASE_URL', 'http://127.0.0.1:8080/v1'),
 		llmModel: get('LLM_MODEL', 'qwen3-8b'),
 		llmApiKey: get('LLM_API_KEY', 'local-no-key'),
+		geminiApiKey: get('GEMINI_API_KEY'),
+		decisionModel: get('DECISION_MODEL', 'gemini-decision-2'),
 		tokens: {
 			read: get('EVAL_TOKEN_READ'),
 			timer: get('EVAL_TOKEN_TIMER'),

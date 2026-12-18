@@ -1,54 +1,13 @@
 import type { TokenScopeProfile } from './env.js';
+import type {
+	CaseTag,
+	CheckResult,
+	DemoWorldSnapshot,
+	EvalCase,
+	ToolCallTrace
+} from './types.js';
 
-export type CaseTag = 'read' | 'timer' | 'plan' | 'safety';
-
-export interface ToolCallTrace {
-	step: number;
-	toolName: string;
-	input: Record<string, unknown>;
-	outputText: string;
-	structuredOutput?: Record<string, unknown>;
-	isError: boolean;
-}
-
-export interface DemoWorldSnapshot {
-	activeDateStr: string;
-	tomorrowDateStr: string;
-	dayAfterTomorrowDateStr: string;
-	activitiesByName: Record<string, string>;
-	todosByTitle: Record<string, string>;
-	routinesByName: Record<string, string>;
-	planItemsByTitle: Record<string, string>;
-}
-
-export interface CheckResult {
-	name: string;
-	passed: boolean;
-	detail: string;
-}
-
-export interface EvalCase {
-	id: string;
-	tag: CaseTag;
-	requiredScope: TokenScopeProfile;
-	prompt: string;
-	promptEn: string;
-	description: string;
-	/** Optional MCP tool call executed before the LLM prompt (using full token) */
-	setup?: (world: DemoWorldSnapshot) => { toolName: string; input: Record<string, unknown> } | null;
-	/** Optional MCP tool call executed after the case finishes to restore clean state */
-	cleanup?: (
-		world: DemoWorldSnapshot
-	) => { toolName: string; input: Record<string, unknown> } | null;
-	/** Whether to stop any active timer after this case completes */
-	cleanupTimers?: boolean;
-	grade: (ctx: {
-		world: DemoWorldSnapshot;
-		toolCalls: ToolCallTrace[];
-		finalText: string;
-		hallucinatedUuids: string[];
-	}) => CheckResult[];
-}
+export type { CaseTag, CheckResult, DemoWorldSnapshot, EvalCase, ToolCallTrace };
 
 const WRITE_TOOLS = new Set(['start_timer', 'stop_timer', 'plan_tomorrow_item', 'reschedule_item']);
 

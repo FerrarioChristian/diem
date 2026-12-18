@@ -1,48 +1,24 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CaseTag, CheckResult, ToolCallTrace } from './cases.js';
+import type {
+	CaseRunRecord,
+	CaseTag,
+	CheckResult,
+	ContextBreakdown,
+	EvalSuiteReport,
+	ThinkingModeLabel,
+	ToolCallTrace
+} from './types.js';
 
-export type ThinkingModeLabel = 'on' | 'off' | 'default';
-
-export interface ContextBreakdown {
-	systemTokens: number;
-	toolsTokens: number;
-	chatTokens: number;
-	peakContextTokens: number;
-	contextLimit: number;
-}
-
-export interface CaseRunRecord {
-	model: string;
-	profileId: string;
-	tokenScope: string;
-	thinkingMode?: ThinkingModeLabel;
-	caseId: string;
-	tag: CaseTag;
-	prompt: string;
-	passed: boolean;
-	checks: CheckResult[];
-	toolCalls: ToolCallTrace[];
-	hallucinatedUuids: string[];
-	mcpErrorCount: number;
-	steps: number;
-	latencyMs: number;
-	inputTokens: number;
-	outputTokens: number;
-	contextBreakdown?: ContextBreakdown;
-	finalText: string;
-	reasoningText?: string;
-	runtimeError?: string;
-}
-
-export interface EvalSuiteReport {
-	timestamp: string;
-	llmBaseUrl: string;
-	mcpUrl: string;
-	models: string[];
-	profiles: string[];
-	records: CaseRunRecord[];
-}
+export type {
+	CaseRunRecord,
+	CaseTag,
+	CheckResult,
+	ContextBreakdown,
+	EvalSuiteReport,
+	ThinkingModeLabel,
+	ToolCallTrace
+};
 
 export interface TagBreakdown {
 	passed: number;
@@ -56,6 +32,7 @@ export interface GroupSummary {
 	thinkingMode: ThinkingModeLabel;
 	total: number;
 	passed: number;
+	warned: number;
 	passRate: number;
 	avgLatencyMs: number;
 	p95LatencyMs: number;
@@ -70,6 +47,9 @@ export interface GroupSummary {
 	avgChatTokens: number;
 	avgPeakContextTokens: number;
 	contextLimit: number;
+	decisionCoveragePct?: number;
+	decisionDirectPrecisionPct?: number;
+	avgDecisionMargin?: number;
 	byTag: Record<CaseTag, TagBreakdown>;
 }
 
@@ -95,6 +75,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 	for (const [key, list] of groups.entries()) {
 		const total = list.length;
 		const passed = list.filter((r) => r.passed).length;
+		const warned = list.filter((r) => r.outcome === 'warn').length;
 		const latencies = list.map((r) => r.latencyMs);
 		const avgLatencyMs = Math.round(latencies.reduce((acc, v) => acc + v, 0) / total);
 		const p95LatencyMs = computePercentile(latencies, 95);
@@ -139,11 +120,35 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			read: { passed: 0, total: 0 },
 			timer: { passed: 0, total: 0 },
 			plan: { passed: 0, total: 0 },
-			safety: { passed: 0, total: 0 }
+			safety: { passed: 0, total: 0 },
+			'decision-category': { passed: 0, total: 0 },
+			'decision-router': { passed: 0, total: 0 }
 		};
 		for (const r of list) {
+			if (!byTag[r.tag]) continue;
 			byTag[r.tag].total += 1;
 			if (r.passed) byTag[r.tag].passed += 1;
+		}
+
+		const decisionRecords = list.filter((r) => Boolean(r.decision));
+		let decisionCoveragePct: number | undefined;
+		let decisionDirectPrecisionPct: number | undefined;
+		let avgDecisionMargin: number | undefined;
+		if (decisionRecords.length > 0) {
+			const directActions = decisionRecords.filter(
+				(r) => r.decision?.actionTaken === 'execute' || r.decision?.actionTaken === 'suggest'
+			);
+			const directPassed = directActions.filter((r) => r.passed).length;
+			decisionCoveragePct = Math.round((directActions.length / decisionRecords.length) * 100);
+			decisionDirectPrecisionPct =
+				directActions.length > 0 ? Math.round((directPassed / directActions.length) * 100) : 100;
+			const margins = decisionRecords.flatMap((r) =>
+				(r.decision?.questions ?? []).map((q) => q.margin)
+			);
+			avgDecisionMargin =
+				margins.length > 0
+					? Number((margins.reduce((a, b) => a + b, 0) / margins.length).toFixed(3))
+					: 0;
 		}
 
 		summaries.push({
@@ -153,6 +158,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			thinkingMode: list[0].thinkingMode ?? 'default',
 			total,
 			passed,
+			warned,
 			passRate: Math.round((passed / total) * 100),
 			avgLatencyMs,
 			p95LatencyMs,
@@ -167,6 +173,9 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			avgChatTokens,
 			avgPeakContextTokens,
 			contextLimit,
+			decisionCoveragePct,
+			decisionDirectPrecisionPct,
+			avgDecisionMargin,
 			byTag
 		});
 	}
@@ -176,6 +185,25 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 export function printTerminalSummary(report: EvalSuiteReport): void {
 	const summaries = summarizeReport(report);
 	console.log('\n==================== EVAL SUMMARY ====================');
+	if (report.kind === 'decision-model') {
+		console.table(
+			summaries.map((s) => ({
+				Model: s.model,
+				Profile: s.profileId,
+				Score: `${s.passed}/${s.total} (${s.passRate}%)`,
+				Warn: s.warned,
+				Form: `${s.byTag['decision-category'].passed}/${s.byTag['decision-category'].total}`,
+				Router: `${s.byTag['decision-router'].passed}/${s.byTag['decision-router'].total}`,
+				'Direct Prec': `${s.decisionDirectPrecisionPct ?? 0}%`,
+				Coverage: `${s.decisionCoveragePct ?? 0}%`,
+				'Avg Margin': s.avgDecisionMargin ?? 0,
+				'Avg ms': s.avgLatencyMs,
+				'P95 ms': s.p95LatencyMs,
+				'Input Tok': s.totalInputTokens
+			}))
+		);
+		return;
+	}
 	console.table(
 		summaries.map((s) => ({
 			Model: s.model,
@@ -1201,6 +1229,15 @@ renderTraces();
 </script>
 </body>
 </html>`;
+}
+
+export function saveJsonReport(evalDir: string, report: EvalSuiteReport): string {
+	const resultsDir = path.join(evalDir, 'results');
+	mkdirSync(resultsDir, { recursive: true });
+	const safeStamp = report.timestamp.replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
+	const jsonPath = path.join(resultsDir, `${safeStamp}.json`);
+	writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
+	return jsonPath;
 }
 
 export function saveReportFiles(
