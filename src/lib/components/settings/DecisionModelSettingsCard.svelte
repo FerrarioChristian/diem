@@ -5,8 +5,11 @@
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import Save from '@lucide/svelte/icons/save';
+	import X from '@lucide/svelte/icons/x';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -14,25 +17,76 @@
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface DecisionHealthResponse {
-		resolved: { model: string };
+		resolved: { model: string; source: 'byok' | 'server_default' | 'unconfigured' };
 		decision: { ok: boolean; latencyMs?: number; error?: string };
 	}
 
+	let apiKeyDraft = $state('');
+	let model = $derived(aiAssistant.settings.decision.model);
+	let saving = $state(false);
 	let testing = $state(false);
 	let health = $state<DecisionHealthResponse | null>(null);
-	let hasConfig = $derived(
-		Boolean(aiAssistant.settings.decisionApiKey.trim() || aiAssistant.settings.decisionModel.trim())
+
+	const hasSavedConfig = $derived(
+		aiAssistant.settings.decision.hasApiKey || Boolean(aiAssistant.settings.decision.model)
 	);
+	const hasUnsavedChanges = $derived(
+		model.trim() !== aiAssistant.settings.decision.model || apiKeyDraft.trim().length > 0
+	);
+	const canTest = $derived(
+		Boolean(
+			apiKeyDraft.trim() ||
+			aiAssistant.settings.decision.hasApiKey ||
+			aiAssistant.settings.serverDefaults.hasDecisionDefault
+		)
+	);
+
+	async function saveDecisionConfig() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({
+				section: 'decision',
+				useCustom: true,
+				model: model.trim(),
+				...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {})
+			});
+			apiKeyDraft = '';
+			health = null;
+			toast.success(m.settings_ai_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function clearSavedApiKey() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'decision', clearApiKey: true });
+			apiKeyDraft = '';
+			health = null;
+			toast.success(m.settings_ai_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
 
 	async function testDecisionConnection() {
 		testing = true;
 		health = null;
 		try {
-			const config = aiAssistant.getDecisionRequestConfig();
 			const res = await fetch('/api/ai/decision-health', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(config ? { config } : {})
+				body: JSON.stringify({
+					override: {
+						apiKey: apiKeyDraft.trim() || undefined,
+						model: model.trim() || undefined
+					}
+				})
 			});
 			const data = (await res.json()) as DecisionHealthResponse & { error?: string };
 			if (!res.ok) {
@@ -52,29 +106,64 @@
 		}
 	}
 
-	function resetDecisionConfig() {
-		aiAssistant.updateSettings({
-			useCustomDecisionConfig: false,
-			decisionApiKey: '',
-			decisionModel: ''
-		});
-		health = null;
-		toast.success(m.settings_ai_reset_toast());
+	async function resetDecisionConfig() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'decision', reset: true });
+			apiKeyDraft = '';
+			health = null;
+			toast.success(m.settings_ai_reset_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
 	}
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title class="flex items-center gap-2">
-			<Zap class="size-4" />
-			{m.settings_decision_title()}
-		</Card.Title>
-		<Card.Description>{m.settings_decision_desc()}</Card.Description>
+	<Card.Header class="flex flex-row flex-wrap items-start justify-between gap-2">
+		<div class="space-y-1">
+			<Card.Title class="flex items-center gap-2">
+				<Zap class="size-4" />
+				{m.settings_decision_title()}
+			</Card.Title>
+			<Card.Description>{m.settings_decision_desc()}</Card.Description>
+		</div>
+
+		{#if aiAssistant.settings.decision.hasApiKey}
+			<Badge variant="secondary" class="gap-1.5 text-xs">
+				<CheckCircle2 class="size-3.5 text-emerald-500" />
+				{m.settings_ai_key_saved_badge()}
+			</Badge>
+		{:else if aiAssistant.settings.serverDefaults.hasDecisionDefault}
+			<Badge variant="secondary" class="text-xs">
+				{m.settings_decision_server_default_badge()}
+			</Badge>
+		{:else}
+			<Badge variant="outline" class="text-xs">
+				{m.settings_decision_key_required_badge()}
+			</Badge>
+		{/if}
 	</Card.Header>
 	<Card.Content class="space-y-4">
 		<div class="grid gap-4 sm:grid-cols-2">
 			<div class="space-y-1.5">
-				<Label for="decision-api-key">{m.settings_decision_api_key_label()}</Label>
+				<div class="flex items-center justify-between gap-2">
+					<Label for="decision-api-key">{m.settings_decision_api_key_label()}</Label>
+					{#if aiAssistant.settings.decision.hasApiKey}
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							onclick={clearSavedApiKey}
+							disabled={saving}
+						>
+							<X class="mr-1 size-3" />
+							{m.settings_ai_clear_key_btn()}
+						</Button>
+					{/if}
+				</div>
 				<Input
 					id="decision-api-key"
 					name="timetrack-decision-api-key"
@@ -82,9 +171,10 @@
 					autocomplete="new-password"
 					data-1p-ignore="true"
 					data-lpignore="true"
-					value={aiAssistant.settings.decisionApiKey}
-					oninput={(e) => aiAssistant.updateSettings({ decisionApiKey: e.currentTarget.value })}
-					placeholder={m.settings_decision_api_key_placeholder()}
+					bind:value={apiKeyDraft}
+					placeholder={aiAssistant.settings.decision.hasApiKey
+						? m.settings_ai_key_keep_placeholder()
+						: m.settings_decision_api_key_placeholder()}
 				/>
 				<p class="text-xs text-muted-foreground">{m.settings_decision_api_key_hint()}</p>
 			</div>
@@ -93,28 +183,35 @@
 				<Label for="decision-model">{m.settings_decision_model_label()}</Label>
 				<Input
 					id="decision-model"
-					value={aiAssistant.settings.decisionModel}
-					oninput={(e) => aiAssistant.updateSettings({ decisionModel: e.currentTarget.value })}
-					placeholder="gemini-decision-2"
+					bind:value={model}
+					placeholder={aiAssistant.settings.serverDefaults.decisionModel}
 				/>
 				<p class="text-xs text-muted-foreground">{m.settings_decision_model_hint()}</p>
 			</div>
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
+			<Button type="button" onclick={saveDecisionConfig} disabled={saving || !hasUnsavedChanges}>
+				{#if saving}
+					<LoaderCircle class="mr-2 size-4 animate-spin" />
+				{:else}
+					<Save class="mr-2 size-4" />
+				{/if}
+				{m.common_save()}
+			</Button>
 			<Button
 				type="button"
 				variant="outline"
 				onclick={testDecisionConnection}
-				disabled={testing || !aiAssistant.settings.decisionApiKey.trim()}
+				disabled={testing || !canTest}
 			>
 				{#if testing}
 					<LoaderCircle class="mr-2 size-4 animate-spin" />
 				{/if}
 				{m.settings_decision_test_btn()}
 			</Button>
-			{#if hasConfig}
-				<Button type="button" variant="ghost" onclick={resetDecisionConfig}>
+			{#if hasSavedConfig}
+				<Button type="button" variant="ghost" onclick={resetDecisionConfig} disabled={saving}>
 					<RotateCcw class="mr-2 size-4" />
 					{m.settings_ai_reset_btn()}
 				</Button>

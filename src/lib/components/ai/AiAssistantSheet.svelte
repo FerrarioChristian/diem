@@ -23,7 +23,11 @@
 	let scrollContainer = $state<HTMLDivElement | null>(null);
 	let textareaRef = $state<HTMLTextAreaElement | null>(null);
 
-	const activeModelLabel = $derived(aiAssistant.settings.model || 'gemma-4-12b-it-Q4_K_M');
+	const activeModelLabel = $derived(
+		aiAssistant.settings.llm.useCustom && aiAssistant.settings.llm.model
+			? aiAssistant.settings.llm.model
+			: aiAssistant.settings.serverDefaults.llmModel
+	);
 
 	$effect(() => {
 		const count = aiAssistant.messages.length;
@@ -94,14 +98,14 @@
 				<Badge variant="secondary" class="max-w-56 truncate font-mono text-xs">
 					{activeModelLabel}
 				</Badge>
-				{#if !aiAssistant.settings.mcpToken}
+				{#if !aiAssistant.settings.mcp.hasToken}
 					<Badge variant="outline" class="text-xs">{m.ai_token_missing_badge()}</Badge>
 				{/if}
 			</Sheet.Description>
 		</Sheet.Header>
 
 		<div bind:this={scrollContainer} class="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-			{#if !aiAssistant.settings.mcpToken}
+			{#if !aiAssistant.settings.mcp.hasToken}
 				<Alert.Root>
 					<AlertCircle class="size-4" />
 					<Alert.Title>{m.ai_setup_required_title()}</Alert.Title>

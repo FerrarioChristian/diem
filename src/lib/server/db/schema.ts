@@ -80,6 +80,25 @@ export const apiTokens = pgTable(
 	(t) => [index('api_tokens_user_id_idx').on(t.userId)]
 );
 
+export const userAiSettings = pgTable('user_ai_settings', {
+	userId: uuid('user_id')
+		.primaryKey()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	llmUseCustom: boolean('llm_use_custom').notNull().default(false),
+	llmBaseUrl: text('llm_base_url'),
+	llmModel: text('llm_model'),
+	llmApiKeyEnc: text('llm_api_key_enc'),
+	llmEnableThinking: boolean('llm_enable_thinking').notNull().default(false),
+	mcpUseCustomUrl: boolean('mcp_use_custom_url').notNull().default(false),
+	mcpUrl: text('mcp_url'),
+	mcpTokenEnc: text('mcp_token_enc'),
+	mcpTokenPrefix: text('mcp_token_prefix'),
+	decisionUseCustom: boolean('decision_use_custom').notNull().default(false),
+	decisionModel: text('decision_model'),
+	decisionApiKeyEnc: text('decision_api_key_enc'),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
 export const categories = pgTable(
 	'categories',
 	{
@@ -468,7 +487,8 @@ export const sleepLogs = pgTable(
 
 // --- Drizzle Relations ---
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const usersRelations = relations(users, ({ one, many }) => ({
+	aiSettings: one(userAiSettings),
 	authSessions: many(authSessions),
 	apiTokens: many(apiTokens),
 	categories: many(categories),
@@ -491,6 +511,10 @@ export const authSessionsRelations = relations(authSessions, ({ one }) => ({
 
 export const apiTokensRelations = relations(apiTokens, ({ one }) => ({
 	user: one(users, { fields: [apiTokens.userId], references: [users.id] })
+}));
+
+export const userAiSettingsRelations = relations(userAiSettings, ({ one }) => ({
+	user: one(users, { fields: [userAiSettings.userId], references: [users.id] })
 }));
 
 export const categoriesRelations = relations(categories, ({ one, many }) => ({
@@ -618,6 +642,8 @@ export type NewUser = typeof users.$inferInsert;
 export type AuthSession = typeof authSessions.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
 export type NewApiToken = typeof apiTokens.$inferInsert;
+export type UserAiSettings = typeof userAiSettings.$inferSelect;
+export type NewUserAiSettings = typeof userAiSettings.$inferInsert;
 export type Category = typeof categories.$inferSelect;
 export type NewCategory = typeof categories.$inferInsert;
 export type Activity = typeof activities.$inferSelect;

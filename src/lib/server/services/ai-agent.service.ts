@@ -1,7 +1,12 @@
 import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { validateAiEndpointUrl } from '#lib/domain/ai-url.js';
 import { shouldSendThinkingKwargs, type AiProviderConfig } from '#lib/schemas/ai.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import {
+	getServerAiDefaults,
+	type DecryptedUserAiSettings
+} from '#lib/server/services/ai-settings.service.js';
 import { addDays } from '#lib/utils/date.js';
 
 export interface ResolvedAiConfig {
@@ -13,9 +18,12 @@ export interface ResolvedAiConfig {
 	enableThinking: boolean;
 }
 
-const DEFAULT_LLM_BASE_URL = 'http://192.168.0.3:8080/v1';
-const DEFAULT_LLM_MODEL = 'gemma-4-12b-it-Q4_K_M';
-const DEFAULT_MCP_URL = 'http://127.0.0.1:3001/mcp';
+export class InvalidAiEndpointError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'InvalidAiEndpointError';
+	}
+}
 
 const ASSISTANT_SYSTEM_PROMPT = `You are TimeTrack Assistant, a concise personal productivity agent.
 Rules:
@@ -25,20 +33,62 @@ Rules:
 4. TimeTrack uses an overnight day-cycle: if the user asks to schedule something for "today", "now", "in X minutes", or an upcoming late-night/early-morning hour of the current waking day (e.g., at 00:30 asking for 02:00), pass date="<activeDateStr>" explicitly to plan_tomorrow_item (never omit date, because omitting it defaults to tomorrow).
 5. Reply concisely in the same language the user used.`;
 
-export function resolveAiConfig(override?: AiProviderConfig): ResolvedAiConfig {
-	const envThinking = process.env.AI_ENABLE_THINKING;
-	const defaultThinking = envThinking === 'true' || envThinking === '1';
+function assertSafeEndpoint(url: string, label: string): string {
+	const check = validateAiEndpointUrl(url);
+	if (!check.ok || !check.normalized) {
+		throw new InvalidAiEndpointError(`Invalid ${label}: ${check.error ?? 'URL rejected'}`);
+	}
+	return check.normalized;
+}
+
+/**
+ * Resolves effective System 2 (LLM + MCP) config from persisted user settings,
+ * optional unsaved preview overrides (for Settings health checks), and server defaults.
+ *
+ * Security invariant: server-level secrets (`AI_API_KEY`, `AI_MCP_TOKEN`) are NEVER
+ * forwarded to a user-supplied custom URL (prevents credential exfiltration via SSRF).
+ */
+export function resolveAiConfig(
+	saved?: DecryptedUserAiSettings,
+	override?: AiProviderConfig
+): ResolvedAiConfig {
+	const defaults = getServerAiDefaults();
+
+	const useCustomLlm = override?.useCustom ?? saved?.llmUseCustom ?? false;
+	const rawBaseUrl = useCustomLlm
+		? override?.baseUrl || saved?.llmBaseUrl || defaults.llmBaseUrl
+		: defaults.llmBaseUrl;
+	const baseUrl = assertSafeEndpoint(rawBaseUrl, 'LLM base URL');
+
+	const isCustomLlmHost = baseUrl !== defaults.llmBaseUrl;
+	const model = useCustomLlm
+		? override?.model || saved?.llmModel || defaults.llmModel
+		: defaults.llmModel;
+	const enableThinking = useCustomLlm
+		? (override?.enableThinking ?? saved?.llmEnableThinking ?? defaults.llmEnableThinking)
+		: defaults.llmEnableThinking;
+
+	const userLlmKey = useCustomLlm ? override?.apiKey || saved?.llmApiKey || '' : '';
+	const apiKey =
+		userLlmKey || (!isCustomLlmHost && defaults.llmApiKey ? defaults.llmApiKey : 'local-no-key');
+
+	const useCustomMcpUrl = override?.useCustomMcpUrl ?? saved?.mcpUseCustomUrl ?? false;
+	const rawMcpUrl = useCustomMcpUrl
+		? override?.mcpUrl || saved?.mcpUrl || defaults.mcpUrl
+		: defaults.mcpUrl;
+	const mcpUrl = assertSafeEndpoint(rawMcpUrl, 'MCP URL');
+
+	const isCustomMcpHost = mcpUrl !== defaults.mcpUrl;
+	const userMcpToken = override?.mcpToken || saved?.mcpToken || '';
+	const mcpToken = userMcpToken || (!isCustomMcpHost ? defaults.mcpToken : '');
 
 	return {
-		baseUrl: (override?.baseUrl || process.env.AI_BASE_URL || DEFAULT_LLM_BASE_URL).replace(
-			/\/+$/,
-			''
-		),
-		model: override?.model || process.env.AI_MODEL || DEFAULT_LLM_MODEL,
-		apiKey: override?.apiKey || process.env.AI_API_KEY || 'local-no-key',
-		mcpUrl: (override?.mcpUrl || process.env.AI_MCP_URL || DEFAULT_MCP_URL).replace(/\/+$/, ''),
-		mcpToken: override?.mcpToken || process.env.AI_MCP_TOKEN || '',
-		enableThinking: override?.enableThinking ?? defaultThinking
+		baseUrl,
+		model,
+		apiKey,
+		mcpUrl,
+		mcpToken,
+		enableThinking
 	};
 }
 

@@ -5,6 +5,7 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import KeyRound from '@lucide/svelte/icons/key-round';
+	import Save from '@lucide/svelte/icons/save';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -16,32 +17,79 @@
 
 	interface McpHealthResult {
 		resolved: { mcpUrl: string; hasMcpToken: boolean };
-		mcp: { ok: boolean; toolNames: string[]; error?: string };
+		mcp?: { ok: boolean; toolNames: string[]; error?: string };
 	}
 
 	let testing = $state(false);
+	let saving = $state(false);
 	let mcpHealth = $state<McpHealthResult | null>(null);
 	let showPasteInput = $state(false);
 	let tokenDraft = $state('');
+	let useCustomUrl = $state(false);
+	let mcpUrl = $state('');
 
-	const connectedPrefix = $derived(
-		aiAssistant.settings.mcpToken ? `${aiAssistant.settings.mcpToken.slice(0, 10)}…` : ''
+	$effect(() => {
+		useCustomUrl = aiAssistant.settings.mcp.useCustomUrl;
+		mcpUrl = aiAssistant.settings.mcp.url;
+	});
+
+	const hasUnsavedUrl = $derived(
+		useCustomUrl !== aiAssistant.settings.mcp.useCustomUrl ||
+			mcpUrl.trim() !== aiAssistant.settings.mcp.url
 	);
 
-	function savePastedToken() {
+	async function savePastedToken() {
 		const trimmed = tokenDraft.trim();
 		if (!trimmed) return;
-		aiAssistant.setMcpToken(trimmed);
-		tokenDraft = '';
-		showPasteInput = false;
-		mcpHealth = null;
-		toast.success(m.settings_ai_token_saved_toast());
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'mcp', token: trimmed });
+			tokenDraft = '';
+			showPasteInput = false;
+			mcpHealth = null;
+			toast.success(m.settings_ai_token_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
 	}
 
-	function disconnectToken() {
-		aiAssistant.setMcpToken('');
-		mcpHealth = null;
-		toast.success(m.settings_mcp_token_removed_toast());
+	async function disconnectToken() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'mcp', clearToken: true });
+			mcpHealth = null;
+			toast.success(m.settings_mcp_token_removed_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function saveMcpUrl() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({
+				section: 'mcp',
+				useCustomUrl,
+				url: mcpUrl.trim()
+			});
+			mcpHealth = null;
+			toast.success(m.settings_ai_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function handleCustomUrlToggle(checked: boolean) {
+		useCustomUrl = checked;
+		if (!checked && aiAssistant.settings.mcp.useCustomUrl) {
+			await saveMcpUrl();
+		}
 	}
 
 	async function testMcpConnection() {
@@ -51,7 +99,13 @@
 			const res = await fetch('/api/ai/health', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ config: aiAssistant.getRequestConfig() })
+				body: JSON.stringify({
+					scope: 'mcp',
+					override: {
+						useCustomMcpUrl: useCustomUrl,
+						...(useCustomUrl ? { mcpUrl: mcpUrl.trim() || undefined } : {})
+					}
+				})
 			});
 			const data = (await res.json()) as McpHealthResult & { error?: string };
 			if (!res.ok) {
@@ -59,10 +113,10 @@
 				return;
 			}
 			mcpHealth = data;
-			if (data.mcp.ok) {
+			if (data.mcp?.ok) {
 				toast.success(m.settings_mcp_test_ok_toast());
 			} else {
-				toast.error(data.mcp.error ?? m.settings_ai_test_partial_toast());
+				toast.error(data.mcp?.error ?? m.settings_ai_test_partial_toast());
 			}
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
@@ -80,12 +134,12 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
-			{#if aiAssistant.settings.mcpToken}
+			{#if aiAssistant.settings.mcp.hasToken}
 				<Badge variant="secondary" class="gap-1.5 font-mono text-xs">
 					<CheckCircle2 class="size-3.5 text-emerald-500" />
-					{connectedPrefix}
+					{aiAssistant.settings.mcp.tokenPrefix ?? 'tt_pat_…'}
 				</Badge>
-				<Button type="button" variant="ghost" size="xs" onclick={disconnectToken}>
+				<Button type="button" variant="ghost" size="xs" onclick={disconnectToken} disabled={saving}>
 					<Unlink class="mr-1 size-3.5" />
 					{m.settings_mcp_unlink_btn()}
 				</Button>
@@ -126,9 +180,14 @@
 				data-1p-ignore="true"
 				data-lpignore="true"
 				bind:value={tokenDraft}
-				placeholder="tt_..."
+				placeholder="tt_pat_..."
 			/>
-			<Button type="button" size="sm" onclick={savePastedToken} disabled={!tokenDraft.trim()}>
+			<Button
+				type="button"
+				size="sm"
+				onclick={savePastedToken}
+				disabled={saving || !tokenDraft.trim()}
+			>
 				{m.common_save()}
 			</Button>
 		</div>
@@ -137,31 +196,36 @@
 	<div class="flex items-center justify-between gap-4 pt-1">
 		<div class="space-y-0.5">
 			<Label for="mcp-custom-url-toggle" class="text-xs">{m.settings_mcp_custom_url_label()}</Label>
-			{#if !aiAssistant.settings.useCustomMcpUrl}
+			{#if !useCustomUrl}
 				<p class="text-xs text-muted-foreground">{m.settings_mcp_default_url_hint()}</p>
 			{/if}
 		</div>
 		<Switch
 			id="mcp-custom-url-toggle"
-			checked={aiAssistant.settings.useCustomMcpUrl}
-			onCheckedChange={(checked) => aiAssistant.updateSettings({ useCustomMcpUrl: checked })}
+			checked={useCustomUrl}
+			onCheckedChange={handleCustomUrlToggle}
 		/>
 	</div>
 
-	{#if aiAssistant.settings.useCustomMcpUrl}
-		<div class="space-y-1.5">
-			<Label for="ai-mcp-url">{m.settings_ai_mcp_url_label()}</Label>
-			<Input
-				id="ai-mcp-url"
-				type="url"
-				value={aiAssistant.settings.mcpUrl}
-				oninput={(e) => aiAssistant.updateSettings({ mcpUrl: e.currentTarget.value })}
-				placeholder="http://127.0.0.1:3001/mcp"
-			/>
+	{#if useCustomUrl}
+		<div class="flex items-end gap-2">
+			<div class="flex-1 space-y-1.5">
+				<Label for="ai-mcp-url">{m.settings_ai_mcp_url_label()}</Label>
+				<Input
+					id="ai-mcp-url"
+					type="url"
+					bind:value={mcpUrl}
+					placeholder={aiAssistant.settings.serverDefaults.mcpUrl}
+				/>
+			</div>
+			<Button type="button" size="sm" onclick={saveMcpUrl} disabled={saving || !hasUnsavedUrl}>
+				<Save class="mr-1.5 size-3.5" />
+				{m.common_save()}
+			</Button>
 		</div>
 	{/if}
 
-	{#if mcpHealth}
+	{#if mcpHealth?.mcp}
 		<Alert.Root variant={mcpHealth.mcp.ok ? 'default' : 'destructive'}>
 			{#if mcpHealth.mcp.ok}
 				<CheckCircle2 class="size-4" />

@@ -2,13 +2,16 @@ import { json } from '@sveltejs/kit';
 import { stepCountIs, streamText } from 'ai';
 import type { RequestHandler } from './$types';
 import { AI_WRITE_TOOLS, aiChatRequestSchema, type AiStreamEvent } from '#lib/schemas/ai.js';
+import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
 import {
+	InvalidAiEndpointError,
 	buildAssistantSystemPrompt,
 	connectUserMcpClient,
 	createAiLlmProvider,
 	resolveAiConfig,
 	summarizeMcpToolOutput
 } from '#lib/server/services/ai-agent.service.js';
+import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const user = locals.user;
@@ -31,12 +34,22 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 
-	const config = resolveAiConfig(parsed.data.config);
+	const savedSettings = await getDecryptedUserAiSettings(user.id);
+	let config: ReturnType<typeof resolveAiConfig>;
+	try {
+		config = resolveAiConfig(savedSettings);
+	} catch (err) {
+		if (err instanceof InvalidAiEndpointError) {
+			return json({ error: err.message }, { status: 400 });
+		}
+		throw err;
+	}
+
 	if (!config.mcpToken) {
 		return json(
 			{
 				error:
-					'Missing TimeTrack MCP Personal Access Token. Create one in Settings -> API Tokens and paste it in Settings -> AI Assistant.'
+					'Missing TimeTrack MCP Personal Access Token. Create one in Settings -> AI & MCP Tokens and connect it to the assistant.'
 			},
 			{ status: 400 }
 		);
@@ -48,10 +61,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		mcpClient = await connectUserMcpClient(config.mcpUrl, config.mcpToken);
 		tools = await mcpClient.tools();
 	} catch (err) {
-		const msg = err instanceof Error ? err.message : String(err);
 		return json(
 			{
-				error: `Unable to reach TimeTrack MCP server at ${config.mcpUrl}: ${msg}`
+				error: `Unable to reach TimeTrack MCP server at ${config.mcpUrl}: ${sanitizeUpstreamError(err, 'Connection failed')}`
 			},
 			{ status: 502 }
 		);
@@ -109,11 +121,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							summary
 						});
 					} else if (part.type === 'error') {
-						const errMsg =
-							part.error instanceof Error
-								? part.error.message
-								: String(part.error ?? 'Stream error');
-						emit({ type: 'error', message: errMsg });
+						emit({
+							type: 'error',
+							message: sanitizeUpstreamError(part.error, 'Stream error')
+						});
 					}
 				}
 
@@ -127,8 +138,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					}
 				});
 			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err);
-				emit({ type: 'error', message: msg });
+				emit({ type: 'error', message: sanitizeUpstreamError(err, 'Stream error') });
 			} finally {
 				await mcpClient.close().catch(() => {});
 				controller.close();

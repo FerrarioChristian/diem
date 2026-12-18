@@ -1,6 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aiSuggestFieldsRequestSchema } from '#lib/schemas/ai.js';
+import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 import {
 	DecisionProviderNotConfiguredError,
 	suggestFormFields
@@ -27,13 +29,16 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	}
 
 	try {
-		const result = await suggestFormFields(locals.user.id, parsed.data, parsed.data.config);
+		const savedSettings = await getDecryptedUserAiSettings(locals.user.id);
+		const result = await suggestFormFields(locals.user.id, parsed.data, savedSettings);
 		return json(result);
 	} catch (err) {
 		if (err instanceof DecisionProviderNotConfiguredError) {
 			return json({ error: err.message }, { status: 503 });
 		}
-		const message = err instanceof Error ? err.message : 'Decision model request failed';
-		return json({ error: message }, { status: 502 });
+		return json(
+			{ error: sanitizeUpstreamError(err, 'Decision model request failed') },
+			{ status: 502 }
+		);
 	}
 };

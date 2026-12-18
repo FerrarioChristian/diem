@@ -1195,10 +1195,16 @@
 	"settings_decision_default_summary": "Using server default (GEMINI_API_KEY). Enable to use your own key.",
 	"settings_decision_api_key_label": "Google AI Studio API Key",
 	"settings_decision_api_key_placeholder": "AIza... or AQ...",
-	"settings_decision_api_key_hint": "Saved only in your browser localStorage and forwarded per request.",
+	"settings_decision_api_key_hint": "Encrypted at rest (AES-256-GCM) in your TimeTrack account and never sent back to the browser.",
 	"settings_decision_model_label": "Decision Model ID",
 	"settings_decision_model_hint": "Leave empty to use default (gemini-decision-2).",
 	"settings_decision_test_btn": "Test Decision Model",
 	"settings_decision_test_ok_toast": "Decision model connected",
-	"settings_decision_status_title": "Decision Model"
+	"settings_decision_status_title": "Decision Model",
+	"settings_ai_saved_toast": "AI settings saved",
+	"settings_ai_key_saved_badge": "Key saved",
+	"settings_ai_key_keep_placeholder": "•••••••• (leave empty to keep current key)",
+	"settings_ai_clear_key_btn": "Remove key",
+	"settings_decision_server_default_badge": "Server default active",
+	"settings_decision_key_required_badge": "API key required"
 }

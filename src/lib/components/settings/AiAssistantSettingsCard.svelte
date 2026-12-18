@@ -5,8 +5,11 @@
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import Save from '@lucide/svelte/icons/save';
+	import X from '@lucide/svelte/icons/x';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -17,11 +20,68 @@
 
 	interface LlmHealthResult {
 		resolved: { baseUrl: string; model: string };
-		llm: { ok: boolean; modelsCount?: number; error?: string };
+		llm?: { ok: boolean; modelsCount?: number; error?: string };
 	}
 
+	let useCustom = $state(false);
+	let baseUrl = $state('');
+	let model = $state('');
+	let apiKeyDraft = $state('');
+	let enableThinking = $state(false);
+	let saving = $state(false);
 	let testing = $state(false);
 	let llmHealth = $state<LlmHealthResult | null>(null);
+
+	$effect(() => {
+		const llm = aiAssistant.settings.llm;
+		useCustom = llm.useCustom;
+		baseUrl = llm.baseUrl;
+		model = llm.model;
+		enableThinking = llm.enableThinking;
+	});
+
+	const hasUnsavedChanges = $derived(
+		useCustom !== aiAssistant.settings.llm.useCustom ||
+			baseUrl.trim() !== aiAssistant.settings.llm.baseUrl ||
+			model.trim() !== aiAssistant.settings.llm.model ||
+			enableThinking !== aiAssistant.settings.llm.enableThinking ||
+			apiKeyDraft.trim().length > 0
+	);
+
+	async function saveLlmSettings() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({
+				section: 'llm',
+				useCustom,
+				baseUrl: baseUrl.trim(),
+				model: model.trim(),
+				enableThinking,
+				...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {})
+			});
+			apiKeyDraft = '';
+			llmHealth = null;
+			toast.success(m.settings_ai_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function clearSavedApiKey() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'llm', clearApiKey: true });
+			apiKeyDraft = '';
+			llmHealth = null;
+			toast.success(m.settings_ai_saved_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
+	}
 
 	async function testLlmConnection() {
 		testing = true;
@@ -30,7 +90,20 @@
 			const res = await fetch('/api/ai/health', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ config: aiAssistant.getRequestConfig() })
+				body: JSON.stringify({
+					scope: 'llm',
+					override: {
+						useCustom,
+						...(useCustom
+							? {
+									baseUrl: baseUrl.trim() || undefined,
+									model: model.trim() || undefined,
+									apiKey: apiKeyDraft.trim() || undefined,
+									enableThinking
+								}
+							: {})
+					}
+				})
 			});
 			const data = (await res.json()) as LlmHealthResult & { error?: string };
 			if (!res.ok) {
@@ -38,10 +111,10 @@
 				return;
 			}
 			llmHealth = data;
-			if (data.llm.ok) {
+			if (data.llm?.ok) {
 				toast.success(m.settings_ai_llm_test_ok_toast());
 			} else {
-				toast.error(data.llm.error ?? m.settings_ai_test_partial_toast());
+				toast.error(data.llm?.error ?? m.settings_ai_test_partial_toast());
 			}
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
@@ -50,16 +123,18 @@
 		}
 	}
 
-	function resetLlm() {
-		aiAssistant.updateSettings({
-			useCustomConfig: false,
-			baseUrl: '',
-			model: '',
-			apiKey: '',
-			enableThinking: false
-		});
-		llmHealth = null;
-		toast.success(m.settings_ai_reset_toast());
+	async function resetLlm() {
+		saving = true;
+		try {
+			await aiAssistant.saveSettings({ section: 'llm', reset: true });
+			apiKeyDraft = '';
+			llmHealth = null;
+			toast.success(m.settings_ai_reset_toast());
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
+		} finally {
+			saving = false;
+		}
 	}
 </script>
 
@@ -76,19 +151,13 @@
 			<div class="space-y-0.5">
 				<Label for="ai-custom-toggle">{m.settings_ai_custom_toggle_label()}</Label>
 				<p class="text-xs text-muted-foreground">
-					{aiAssistant.settings.useCustomConfig
-						? m.settings_ai_custom_toggle_desc()
-						: m.settings_ai_default_summary()}
+					{useCustom ? m.settings_ai_custom_toggle_desc() : m.settings_ai_default_summary()}
 				</p>
 			</div>
-			<Switch
-				id="ai-custom-toggle"
-				checked={aiAssistant.settings.useCustomConfig}
-				onCheckedChange={(checked) => aiAssistant.updateSettings({ useCustomConfig: checked })}
-			/>
+			<Switch id="ai-custom-toggle" bind:checked={useCustom} />
 		</div>
 
-		{#if aiAssistant.settings.useCustomConfig}
+		{#if useCustom}
 			<Separator />
 
 			<div class="grid gap-4 sm:grid-cols-2">
@@ -97,9 +166,8 @@
 					<Input
 						id="ai-base-url"
 						type="url"
-						value={aiAssistant.settings.baseUrl}
-						oninput={(e) => aiAssistant.updateSettings({ baseUrl: e.currentTarget.value })}
-						placeholder="http://192.168.0.3:8080/v1"
+						bind:value={baseUrl}
+						placeholder={aiAssistant.settings.serverDefaults.llmBaseUrl}
 					/>
 					<p class="text-xs text-muted-foreground">{m.settings_ai_base_url_hint()}</p>
 				</div>
@@ -108,16 +176,32 @@
 					<Label for="ai-model">{m.settings_ai_model_label()}</Label>
 					<Input
 						id="ai-model"
-						value={aiAssistant.settings.model}
-						oninput={(e) => aiAssistant.updateSettings({ model: e.currentTarget.value })}
-						placeholder="gemma-4-12b-it-Q4_K_M"
+						bind:value={model}
+						placeholder={aiAssistant.settings.serverDefaults.llmModel}
 					/>
 					<p class="text-xs text-muted-foreground">{m.settings_ai_model_hint()}</p>
 				</div>
 			</div>
 
 			<div class="space-y-1.5">
-				<Label for="ai-api-key">{m.settings_ai_api_key_label()}</Label>
+				<div class="flex items-center justify-between gap-2">
+					<Label for="ai-api-key">{m.settings_ai_api_key_label()}</Label>
+					{#if aiAssistant.settings.llm.hasApiKey}
+						<div class="flex items-center gap-1.5">
+							<Badge variant="secondary" class="text-xs">{m.settings_ai_key_saved_badge()}</Badge>
+							<Button
+								type="button"
+								variant="ghost"
+								size="xs"
+								onclick={clearSavedApiKey}
+								disabled={saving}
+							>
+								<X class="mr-1 size-3" />
+								{m.settings_ai_clear_key_btn()}
+							</Button>
+						</div>
+					{/if}
+				</div>
 				<Input
 					id="ai-api-key"
 					name="timetrack-llm-api-key"
@@ -125,9 +209,10 @@
 					autocomplete="new-password"
 					data-1p-ignore="true"
 					data-lpignore="true"
-					value={aiAssistant.settings.apiKey}
-					oninput={(e) => aiAssistant.updateSettings({ apiKey: e.currentTarget.value })}
-					placeholder={m.settings_ai_api_key_placeholder()}
+					bind:value={apiKeyDraft}
+					placeholder={aiAssistant.settings.llm.hasApiKey
+						? m.settings_ai_key_keep_placeholder()
+						: m.settings_ai_api_key_placeholder()}
 				/>
 				<p class="text-xs text-muted-foreground">{m.settings_ai_api_key_hint()}</p>
 			</div>
@@ -137,30 +222,34 @@
 					<Label for="ai-thinking">{m.settings_ai_thinking_label()}</Label>
 					<p class="text-xs text-muted-foreground">{m.settings_ai_thinking_desc()}</p>
 				</div>
-				<Switch
-					id="ai-thinking"
-					checked={aiAssistant.settings.enableThinking}
-					onCheckedChange={(checked) => aiAssistant.updateSettings({ enableThinking: checked })}
-				/>
+				<Switch id="ai-thinking" bind:checked={enableThinking} />
 			</div>
 		{/if}
 
 		<div class="flex flex-wrap items-center gap-2">
+			<Button type="button" onclick={saveLlmSettings} disabled={saving || !hasUnsavedChanges}>
+				{#if saving}
+					<LoaderCircle class="mr-2 size-4 animate-spin" />
+				{:else}
+					<Save class="mr-2 size-4" />
+				{/if}
+				{m.common_save()}
+			</Button>
 			<Button type="button" variant="outline" onclick={testLlmConnection} disabled={testing}>
 				{#if testing}
 					<LoaderCircle class="mr-2 size-4 animate-spin" />
 				{/if}
 				{m.settings_ai_test_llm_btn()}
 			</Button>
-			{#if aiAssistant.settings.useCustomConfig}
-				<Button type="button" variant="ghost" onclick={resetLlm}>
+			{#if aiAssistant.settings.llm.useCustom || useCustom}
+				<Button type="button" variant="ghost" onclick={resetLlm} disabled={saving}>
 					<RotateCcw class="mr-2 size-4" />
 					{m.settings_ai_reset_btn()}
 				</Button>
 			{/if}
 		</div>
 
-		{#if llmHealth}
+		{#if llmHealth?.llm}
 			<Alert.Root variant={llmHealth.llm.ok ? 'default' : 'destructive'}>
 				{#if llmHealth.llm.ok}
 					<CheckCircle2 class="size-4" />

@@ -549,10 +549,14 @@
 						type="button"
 						variant="default"
 						size="sm"
-						onclick={() => {
-							aiAssistant.setMcpToken(createdToken.token);
-							toast.success(m.settings_ai_token_saved_toast());
-							tokenDialogOpen = false;
+						onclick={async () => {
+							try {
+								await aiAssistant.saveSettings({ section: 'mcp', token: createdToken.token });
+								toast.success(m.settings_ai_token_saved_toast());
+								tokenDialogOpen = false;
+							} catch (err) {
+								toast.error(err instanceof Error ? err.message : String(err));
+							}
 						}}
 					>
 						<Sparkles class="mr-1.5 size-3.5" />

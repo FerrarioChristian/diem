@@ -1,21 +1,7 @@
 import { invalidateAll } from '$app/navigation';
-import type { AiStreamEvent } from '#lib/schemas/ai.js';
+import type { AiSettingsPatchInput, AiStreamEvent, UserAiSettingsView } from '#lib/schemas/ai.js';
 
-const isBrowser = typeof window !== 'undefined';
-
-export interface AiClientSettings {
-	useCustomConfig: boolean;
-	useCustomMcpUrl: boolean;
-	useCustomDecisionConfig: boolean;
-	baseUrl: string;
-	model: string;
-	apiKey: string;
-	mcpUrl: string;
-	mcpToken: string;
-	enableThinking: boolean;
-	decisionApiKey: string;
-	decisionModel: string;
-}
+const LEGACY_STORAGE_KEY = 'timetrack.ai.settings.v1';
 
 export interface AiToolCallEntry {
 	toolCallId: string;
@@ -38,51 +24,40 @@ export interface AiChatMessage {
 	};
 }
 
-const STORAGE_KEY = 'timetrack.ai.settings.v1';
-
-export const DEFAULT_AI_CLIENT_SETTINGS: AiClientSettings = {
-	useCustomConfig: false,
-	useCustomMcpUrl: false,
-	useCustomDecisionConfig: false,
-	baseUrl: '',
-	model: '',
-	apiKey: '',
-	mcpUrl: '',
-	mcpToken: '',
-	enableThinking: false,
-	decisionApiKey: '',
-	decisionModel: ''
+export const EMPTY_AI_SETTINGS_VIEW: UserAiSettingsView = {
+	llm: {
+		useCustom: false,
+		baseUrl: '',
+		model: '',
+		enableThinking: false,
+		hasApiKey: false
+	},
+	mcp: {
+		useCustomUrl: false,
+		url: '',
+		hasToken: false,
+		tokenPrefix: null
+	},
+	decision: {
+		useCustom: false,
+		model: '',
+		hasApiKey: false
+	},
+	serverDefaults: {
+		llmBaseUrl: 'http://192.168.0.3:8080/v1',
+		llmModel: 'gemma-4-12b-it-Q4_K_M',
+		mcpUrl: 'http://127.0.0.1:3001/mcp',
+		hasDecisionDefault: false,
+		decisionModel: 'gemini-decision-2'
+	}
 };
 
-function loadInitialSettings(): AiClientSettings {
-	if (!isBrowser) return { ...DEFAULT_AI_CLIENT_SETTINGS };
+function clearLegacyPlaintextStorage() {
+	if (typeof window === 'undefined') return;
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
-		if (!raw) return { ...DEFAULT_AI_CLIENT_SETTINGS };
-		const parsed = JSON.parse(raw) as Partial<AiClientSettings>;
-		const hasCustomLlm = Boolean(parsed.baseUrl || parsed.model || parsed.apiKey);
-		const hasCustomMcp = Boolean(parsed.mcpUrl);
-		const hasCustomDecision = Boolean(parsed.decisionApiKey || parsed.decisionModel);
-		return {
-			useCustomConfig:
-				typeof parsed.useCustomConfig === 'boolean' ? parsed.useCustomConfig : hasCustomLlm,
-			useCustomMcpUrl:
-				typeof parsed.useCustomMcpUrl === 'boolean' ? parsed.useCustomMcpUrl : hasCustomMcp,
-			useCustomDecisionConfig:
-				typeof parsed.useCustomDecisionConfig === 'boolean'
-					? parsed.useCustomDecisionConfig
-					: hasCustomDecision,
-			baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
-			model: typeof parsed.model === 'string' ? parsed.model : '',
-			apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-			mcpUrl: typeof parsed.mcpUrl === 'string' ? parsed.mcpUrl : '',
-			mcpToken: typeof parsed.mcpToken === 'string' ? parsed.mcpToken : '',
-			enableThinking: Boolean(parsed.enableThinking),
-			decisionApiKey: typeof parsed.decisionApiKey === 'string' ? parsed.decisionApiKey : '',
-			decisionModel: typeof parsed.decisionModel === 'string' ? parsed.decisionModel : ''
-		};
+		localStorage.removeItem(LEGACY_STORAGE_KEY);
 	} catch {
-		return { ...DEFAULT_AI_CLIENT_SETTINGS };
+		// Ignore storage access errors
 	}
 }
 
@@ -94,19 +69,18 @@ function makeId(): string {
 
 class AiAssistantStore {
 	sheetOpen = $state(false);
-	settings = $state<AiClientSettings>(loadInitialSettings());
+	settings = $state<UserAiSettingsView>({ ...EMPTY_AI_SETTINGS_VIEW });
 	messages = $state<AiChatMessage[]>([]);
 	isStreaming = $state(false);
 
 	private abortController: AbortController | null = null;
 
-	private persistSettings() {
-		if (!isBrowser) return;
-		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
-		} catch {
-			// Ignore storage quota errors
-		}
+	constructor() {
+		clearLegacyPlaintextStorage();
+	}
+
+	hydrateSettings(view: UserAiSettingsView) {
+		this.settings = view;
 	}
 
 	openSheet() {
@@ -117,18 +91,23 @@ class AiAssistantStore {
 		this.sheetOpen = false;
 	}
 
-	updateSettings(next: Partial<AiClientSettings>) {
-		this.settings = { ...this.settings, ...next };
-		this.persistSettings();
-	}
+	async saveSettings(patch: AiSettingsPatchInput): Promise<UserAiSettingsView> {
+		const res = await fetch('/api/ai/settings', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(patch)
+		});
+		const data = (await res.json().catch(() => null)) as
+			(UserAiSettingsView & { error?: undefined }) | { error?: string } | null;
 
-	setMcpToken(token: string) {
-		this.updateSettings({ mcpToken: token.trim() });
-	}
-
-	resetSettings() {
-		this.settings = { ...DEFAULT_AI_CLIENT_SETTINGS };
-		this.persistSettings();
+		if (!res.ok) {
+			throw new Error(data?.error ?? `HTTP ${res.status}`);
+		}
+		if (!data || !('llm' in data)) {
+			throw new Error('Unexpected response from AI settings endpoint');
+		}
+		this.settings = data;
+		return data;
 	}
 
 	abort() {
@@ -146,28 +125,6 @@ class AiAssistantStore {
 	clearConversation() {
 		this.abort();
 		this.messages = [];
-	}
-
-	getRequestConfig() {
-		return {
-			...(this.settings.useCustomConfig
-				? {
-						baseUrl: this.settings.baseUrl || undefined,
-						model: this.settings.model || undefined,
-						apiKey: this.settings.apiKey || undefined,
-						enableThinking: this.settings.enableThinking
-					}
-				: {}),
-			...(this.settings.useCustomMcpUrl ? { mcpUrl: this.settings.mcpUrl || undefined } : {}),
-			mcpToken: this.settings.mcpToken || undefined
-		};
-	}
-
-	getDecisionRequestConfig() {
-		const apiKey = this.settings.decisionApiKey.trim() || undefined;
-		const model = this.settings.decisionModel.trim() || undefined;
-		if (!apiKey && !model) return undefined;
-		return { apiKey, model };
 	}
 
 	async submitPrompt(rawPrompt: string): Promise<void> {
@@ -214,8 +171,7 @@ class AiAssistantStore {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					messages: historyPayload,
-					config: this.getRequestConfig()
+					messages: historyPayload
 				}),
 				signal: controller.signal
 			});

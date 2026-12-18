@@ -1,40 +1,157 @@
 import { z } from 'zod';
+import { validateAiEndpointUrl } from '#lib/domain/ai-url.js';
 
-const optionalHttpUrlSchema = z
+const optionalSafeHttpUrlSchema = z
 	.string()
 	.trim()
-	.refine(
-		(val) => {
-			if (!val) return true;
-			try {
-				const parsed = new URL(val);
-				return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-			} catch {
-				return false;
-			}
-		},
-		{ message: 'Must be a valid http:// or https:// URL' }
-	)
+	.max(512, 'URL is too long (max 512 characters)')
+	.superRefine((val, ctx) => {
+		if (!val) return;
+		const res = validateAiEndpointUrl(val);
+		if (!res.ok) {
+			ctx.addIssue({
+				code: 'custom',
+				message: res.error ?? 'Invalid URL'
+			});
+		}
+	})
 	.optional()
-	.transform((val) => (val && val.length > 0 ? val : undefined));
+	.transform((val) => {
+		if (!val) return undefined;
+		const res = validateAiEndpointUrl(val);
+		return res.normalized ?? val;
+	});
 
-const optionalTrimmedString = z
-	.string()
-	.trim()
-	.optional()
-	.transform((val) => (val && val.length > 0 ? val : undefined));
+const optionalTrimmedString = (maxLength: number) =>
+	z
+		.string()
+		.trim()
+		.max(maxLength, `Value is too long (max ${maxLength} characters)`)
+		.optional()
+		.transform((val) => (val && val.length > 0 ? val : undefined));
 
 export const aiProviderConfigSchema = z.object({
-	baseUrl: optionalHttpUrlSchema,
-	model: optionalTrimmedString,
-	apiKey: optionalTrimmedString,
-	mcpUrl: optionalHttpUrlSchema,
-	mcpToken: optionalTrimmedString,
+	useCustom: z.boolean().optional(),
+	baseUrl: optionalSafeHttpUrlSchema,
+	model: optionalTrimmedString(120),
+	apiKey: optionalTrimmedString(512),
+	useCustomMcpUrl: z.boolean().optional(),
+	mcpUrl: optionalSafeHttpUrlSchema,
+	mcpToken: optionalTrimmedString(512),
 	enableThinking: z.boolean().optional()
 });
 
 export type AiProviderConfigInput = z.input<typeof aiProviderConfigSchema>;
 export type AiProviderConfig = z.output<typeof aiProviderConfigSchema>;
+
+export const decisionProviderConfigSchema = z.object({
+	useCustom: z.boolean().optional(),
+	apiKey: optionalTrimmedString(512),
+	model: optionalTrimmedString(120)
+});
+
+export type DecisionProviderConfigInput = z.input<typeof decisionProviderConfigSchema>;
+export type DecisionProviderConfig = z.output<typeof decisionProviderConfigSchema>;
+
+const optionalPatchUrlSchema = z
+	.string()
+	.trim()
+	.max(512, 'URL is too long (max 512 characters)')
+	.superRefine((val, ctx) => {
+		if (!val) return;
+		const res = validateAiEndpointUrl(val);
+		if (!res.ok) {
+			ctx.addIssue({
+				code: 'custom',
+				message: res.error ?? 'Invalid URL'
+			});
+		}
+	})
+	.transform((val) => {
+		if (!val) return null;
+		const res = validateAiEndpointUrl(val);
+		return res.normalized ?? val;
+	})
+	.optional();
+
+const optionalPatchTextSchema = (maxLength: number) =>
+	z
+		.string()
+		.trim()
+		.max(maxLength, `Value is too long (max ${maxLength} characters)`)
+		.transform((val) => (val.length > 0 ? val : null))
+		.optional();
+
+const optionalPatchSecretSchema = z
+	.string()
+	.trim()
+	.max(512, 'Value is too long (max 512 characters)')
+	.transform((val) => (val.length > 0 ? val : undefined))
+	.optional();
+
+export const aiSettingsPatchSchema = z.discriminatedUnion('section', [
+	z.object({
+		section: z.literal('llm'),
+		useCustom: z.boolean().optional(),
+		baseUrl: optionalPatchUrlSchema,
+		model: optionalPatchTextSchema(120),
+		apiKey: optionalPatchSecretSchema,
+		clearApiKey: z.boolean().optional(),
+		enableThinking: z.boolean().optional(),
+		reset: z.boolean().optional()
+	}),
+	z.object({
+		section: z.literal('mcp'),
+		useCustomUrl: z.boolean().optional(),
+		url: optionalPatchUrlSchema,
+		token: optionalPatchSecretSchema,
+		clearToken: z.boolean().optional(),
+		reset: z.boolean().optional()
+	}),
+	z.object({
+		section: z.literal('decision'),
+		useCustom: z.boolean().optional(),
+		model: optionalPatchTextSchema(120),
+		apiKey: optionalPatchSecretSchema,
+		clearApiKey: z.boolean().optional(),
+		reset: z.boolean().optional()
+	})
+]);
+
+export type AiSettingsPatchInput = z.input<typeof aiSettingsPatchSchema>;
+export type AiSettingsPatch = z.output<typeof aiSettingsPatchSchema>;
+
+/**
+ * Non-sensitive view of a user's persisted AI settings returned to the browser.
+ * Secrets are never sent back in plaintext after saving.
+ */
+export interface UserAiSettingsView {
+	llm: {
+		useCustom: boolean;
+		baseUrl: string;
+		model: string;
+		enableThinking: boolean;
+		hasApiKey: boolean;
+	};
+	mcp: {
+		useCustomUrl: boolean;
+		url: string;
+		hasToken: boolean;
+		tokenPrefix: string | null;
+	};
+	decision: {
+		useCustom: boolean;
+		model: string;
+		hasApiKey: boolean;
+	};
+	serverDefaults: {
+		llmBaseUrl: string;
+		llmModel: string;
+		mcpUrl: string;
+		hasDecisionDefault: boolean;
+		decisionModel: string;
+	};
+}
 
 export const aiChatMessageSchema = z.object({
 	role: z.enum(['user', 'assistant']),
@@ -42,24 +159,16 @@ export const aiChatMessageSchema = z.object({
 });
 
 export const aiChatRequestSchema = z.object({
-	messages: z.array(aiChatMessageSchema).min(1).max(40),
-	config: aiProviderConfigSchema.optional()
+	messages: z.array(aiChatMessageSchema).min(1).max(40)
 });
 
 export const aiHealthRequestSchema = z.object({
-	config: aiProviderConfigSchema.optional()
+	scope: z.enum(['llm', 'mcp', 'all']).optional().default('all'),
+	override: aiProviderConfigSchema.optional()
 });
-
-export const decisionProviderConfigSchema = z.object({
-	apiKey: optionalTrimmedString,
-	model: optionalTrimmedString
-});
-
-export type DecisionProviderConfigInput = z.input<typeof decisionProviderConfigSchema>;
-export type DecisionProviderConfig = z.output<typeof decisionProviderConfigSchema>;
 
 export const aiDecisionHealthRequestSchema = z.object({
-	config: decisionProviderConfigSchema.optional()
+	override: decisionProviderConfigSchema.optional()
 });
 
 export const aiSuggestFieldsRequestSchema = z.object({
@@ -70,8 +179,7 @@ export const aiSuggestFieldsRequestSchema = z.object({
 		.trim()
 		.max(500)
 		.optional()
-		.transform((val) => (val && val.length > 0 ? val : undefined)),
-	config: decisionProviderConfigSchema.optional()
+		.transform((val) => (val && val.length > 0 ? val : undefined))
 });
 
 export type AiSuggestFieldsRequest = z.output<typeof aiSuggestFieldsRequestSchema>;

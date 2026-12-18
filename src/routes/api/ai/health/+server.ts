@@ -1,7 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aiHealthRequestSchema } from '#lib/schemas/ai.js';
-import { connectUserMcpClient, resolveAiConfig } from '#lib/server/services/ai-agent.service.js';
+import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import {
+	InvalidAiEndpointError,
+	connectUserMcpClient,
+	resolveAiConfig
+} from '#lib/server/services/ai-agent.service.js';
+import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!locals.user) {
@@ -10,9 +16,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 	let rawBody: unknown = {};
 	try {
-		rawBody = await request.json();
+		const text = await request.text();
+		if (text.trim()) rawBody = JSON.parse(text);
 	} catch {
-		// Allow empty body to test server defaults
+		return json({ error: 'Invalid JSON request body' }, { status: 400 });
 	}
 
 	const parsed = aiHealthRequestSchema.safeParse(rawBody);
@@ -23,7 +30,18 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 
-	const config = resolveAiConfig(parsed.data.config);
+	const savedSettings = await getDecryptedUserAiSettings(locals.user.id);
+	let config: ReturnType<typeof resolveAiConfig>;
+	try {
+		config = resolveAiConfig(savedSettings, parsed.data.override);
+	} catch (err) {
+		if (err instanceof InvalidAiEndpointError) {
+			return json({ error: err.message }, { status: 400 });
+		}
+		throw err;
+	}
+
+	const scope = parsed.data.scope;
 
 	const checkLlm = async (): Promise<{ ok: boolean; modelsCount?: number; error?: string }> => {
 		try {
@@ -43,7 +61,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				modelsCount: Array.isArray(data?.data) ? data.data.length : undefined
 			};
 		} catch (err) {
-			return { ok: false, error: err instanceof Error ? err.message : String(err) };
+			return { ok: false, error: sanitizeUpstreamError(err, 'LLM connection failed') };
 		}
 	};
 
@@ -60,14 +78,17 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			return {
 				ok: false,
 				toolNames: [],
-				error: err instanceof Error ? err.message : String(err)
+				error: sanitizeUpstreamError(err, 'MCP connection failed')
 			};
 		} finally {
 			await client?.close().catch(() => {});
 		}
 	};
 
-	const [llm, mcp] = await Promise.all([checkLlm(), checkMcp()]);
+	const [llm, mcp] = await Promise.all([
+		scope === 'mcp' ? Promise.resolve(undefined) : checkLlm(),
+		scope === 'llm' ? Promise.resolve(undefined) : checkMcp()
+	]);
 
 	return json({
 		resolved: {
@@ -78,7 +99,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			hasApiKey: Boolean(config.apiKey && config.apiKey !== 'local-no-key'),
 			hasMcpToken: Boolean(config.mcpToken)
 		},
-		llm,
-		mcp
+		...(llm ? { llm } : {}),
+		...(mcp ? { mcp } : {})
 	});
 };

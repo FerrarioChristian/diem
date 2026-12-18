@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aiDecisionHealthRequestSchema } from '#lib/schemas/ai.js';
+import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 import { checkDecisionProviderHealth } from '#lib/server/services/form-assist.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
@@ -24,6 +25,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 
-	const health = await checkDecisionProviderHealth(parsed.data.config);
+	const savedSettings = await getDecryptedUserAiSettings(locals.user.id);
+	const health = await checkDecisionProviderHealth(savedSettings, parsed.data.override);
 	return json(health);
 };

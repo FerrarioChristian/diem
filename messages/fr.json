@@ -1195,10 +1195,16 @@
 	"settings_decision_default_summary": "Utilise la valeur par défaut du serveur (GEMINI_API_KEY). Activez pour utiliser votre clé.",
 	"settings_decision_api_key_label": "Clé API Google AI Studio",
 	"settings_decision_api_key_placeholder": "AIza... ou AQ...",
-	"settings_decision_api_key_hint": "Enregistrée uniquement dans le localStorage du navigateur.",
+	"settings_decision_api_key_hint": "Chiffrée au repos (AES-256-GCM) dans votre compte TimeTrack et jamais renvoyée au navigateur.",
 	"settings_decision_model_label": "ID du modèle décisionnel",
 	"settings_decision_model_hint": "Laissez vide pour utiliser la valeur par défaut (gemini-decision-2).",
 	"settings_decision_test_btn": "Tester le modèle décisionnel",
 	"settings_decision_test_ok_toast": "Modèle décisionnel connecté",
-	"settings_decision_status_title": "Modèle Décisionnel"
+	"settings_decision_status_title": "Modèle Décisionnel",
+	"settings_ai_saved_toast": "Paramètres IA enregistrés",
+	"settings_ai_key_saved_badge": "Clé enregistrée",
+	"settings_ai_key_keep_placeholder": "•••••••• (laisser vide pour conserver la clé actuelle)",
+	"settings_ai_clear_key_btn": "Supprimer la clé",
+	"settings_decision_server_default_badge": "Défaut serveur actif",
+	"settings_decision_key_required_badge": "Clé API requise"
 }
