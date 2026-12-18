@@ -48,7 +48,11 @@
 		if (togglingFav) return;
 		togglingFav = true;
 		try {
-			const res = await fetch(`/api/activities/${data.activity.id}/favorite`, { method: 'POST' });
+			const res = await fetch(`/api/activities/${data.activity.id}/favorite`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{}'
+			});
 			if (res.ok) {
 				const json = await res.json().catch(() => ({}));
 				toast(

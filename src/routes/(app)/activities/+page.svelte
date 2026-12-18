@@ -102,7 +102,11 @@
 	let selectableActivities = $derived(groupedActivities.flatMap((g) => g.items));
 
 	async function toggleActivityFavorite(activity: ActivitySummaryItem) {
-		const res = await fetch(`/api/activities/${activity.id}/favorite`, { method: 'POST' });
+		const res = await fetch(`/api/activities/${activity.id}/favorite`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: '{}'
+		});
 		if (res.ok) {
 			const json = await res.json().catch(() => ({}));
 			toast(

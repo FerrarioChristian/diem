@@ -48,15 +48,11 @@ export function toastWithUndo(
 	undoToast.register(toastId, executeUndo);
 }
 
-export async function postJson(url: string, body?: unknown): Promise<boolean> {
+export async function postJson(url: string, body: unknown = {}): Promise<boolean> {
 	const res = await fetch(url, {
 		method: 'POST',
-		...(body !== undefined
-			? {
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(body)
-				}
-			: {})
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
 	});
 	return res.ok;
 }

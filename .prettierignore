@@ -6,6 +6,7 @@ bun.lock
 bun.lockb
 
 # Miscellaneous
+/docs-site/
 /static/
 /drizzle/
 /src/lib/components/ui/
