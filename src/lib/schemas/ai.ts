@@ -50,6 +50,44 @@ export const aiHealthRequestSchema = z.object({
 	config: aiProviderConfigSchema.optional()
 });
 
+export const decisionProviderConfigSchema = z.object({
+	apiKey: optionalTrimmedString,
+	model: optionalTrimmedString
+});
+
+export type DecisionProviderConfigInput = z.input<typeof decisionProviderConfigSchema>;
+export type DecisionProviderConfig = z.output<typeof decisionProviderConfigSchema>;
+
+export const aiDecisionHealthRequestSchema = z.object({
+	config: decisionProviderConfigSchema.optional()
+});
+
+export const aiSuggestFieldsRequestSchema = z.object({
+	target: z.enum(['activity', 'routine']).optional().default('activity'),
+	title: z.string().trim().min(2, 'Title must be at least 2 characters').max(120),
+	description: z
+		.string()
+		.trim()
+		.max(500)
+		.optional()
+		.transform((val) => (val && val.length > 0 ? val : undefined)),
+	config: decisionProviderConfigSchema.optional()
+});
+
+export type AiSuggestFieldsRequest = z.output<typeof aiSuggestFieldsRequestSchema>;
+
+export interface AiSuggestFieldsResponse {
+	status: 'suggest' | 'abstain';
+	categoryId: string | null;
+	categoryName: string | null;
+	categoryConfidence: number;
+	focusLevel: 'LOW' | 'MEDIUM' | 'HIGH' | null;
+	focusConfidence: number;
+	estimatedMinutes: number | null;
+	estimatedMinutesConfidence: number;
+	latencyMs: number;
+}
+
 export const AI_WRITE_TOOLS = new Set([
 	'start_timer',
 	'stop_timer',

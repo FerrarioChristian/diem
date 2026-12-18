@@ -21,6 +21,7 @@
 
 	let draft = $state('');
 	let scrollContainer = $state<HTMLDivElement | null>(null);
+	let textareaRef = $state<HTMLTextAreaElement | null>(null);
 
 	const activeModelLabel = $derived(aiAssistant.settings.model || 'gemma-4-12b-it-Q4_K_M');
 
@@ -54,7 +55,14 @@
 </script>
 
 <Sheet.Root bind:open={aiAssistant.sheetOpen}>
-	<Sheet.Content side="right" class="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+	<Sheet.Content
+		side="right"
+		class="flex w-full flex-col gap-0 p-0 sm:max-w-lg"
+		onOpenAutoFocus={(e) => {
+			e.preventDefault();
+			textareaRef?.focus();
+		}}
+	>
 		<Sheet.Header class="border-b px-4 py-3.5 pr-12">
 			<div class="flex items-center justify-between gap-2">
 				<div class="flex min-w-0 items-center gap-2">
@@ -195,6 +203,7 @@
 		<form onsubmit={handleSubmit} class="border-t bg-background p-3">
 			<div class="flex items-end gap-2">
 				<Textarea
+					bind:ref={textareaRef}
 					bind:value={draft}
 					onkeydown={handleKeydown}
 					placeholder={m.ai_input_placeholder()}

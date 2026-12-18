@@ -29,6 +29,7 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import AiAssistantSettingsCard from '#lib/components/settings/AiAssistantSettingsCard.svelte';
+	import DecisionModelSettingsCard from '#lib/components/settings/DecisionModelSettingsCard.svelte';
 	import McpConnectionPanel from '#lib/components/settings/McpConnectionPanel.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
@@ -300,6 +301,8 @@
 		<!-- API & MCP TOKENS + AI ASSISTANT TAB -->
 		<Tabs.Content value="tokens" class="space-y-4">
 			<AiAssistantSettingsCard />
+
+			<DecisionModelSettingsCard />
 
 			<Card.Root>
 				<Card.Header class="flex flex-row flex-wrap items-start justify-between gap-3">

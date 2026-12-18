@@ -6,12 +6,15 @@ const isBrowser = typeof window !== 'undefined';
 export interface AiClientSettings {
 	useCustomConfig: boolean;
 	useCustomMcpUrl: boolean;
+	useCustomDecisionConfig: boolean;
 	baseUrl: string;
 	model: string;
 	apiKey: string;
 	mcpUrl: string;
 	mcpToken: string;
 	enableThinking: boolean;
+	decisionApiKey: string;
+	decisionModel: string;
 }
 
 export interface AiToolCallEntry {
@@ -40,12 +43,15 @@ const STORAGE_KEY = 'timetrack.ai.settings.v1';
 export const DEFAULT_AI_CLIENT_SETTINGS: AiClientSettings = {
 	useCustomConfig: false,
 	useCustomMcpUrl: false,
+	useCustomDecisionConfig: false,
 	baseUrl: '',
 	model: '',
 	apiKey: '',
 	mcpUrl: '',
 	mcpToken: '',
-	enableThinking: false
+	enableThinking: false,
+	decisionApiKey: '',
+	decisionModel: ''
 };
 
 function loadInitialSettings(): AiClientSettings {
@@ -56,17 +62,24 @@ function loadInitialSettings(): AiClientSettings {
 		const parsed = JSON.parse(raw) as Partial<AiClientSettings>;
 		const hasCustomLlm = Boolean(parsed.baseUrl || parsed.model || parsed.apiKey);
 		const hasCustomMcp = Boolean(parsed.mcpUrl);
+		const hasCustomDecision = Boolean(parsed.decisionApiKey || parsed.decisionModel);
 		return {
 			useCustomConfig:
 				typeof parsed.useCustomConfig === 'boolean' ? parsed.useCustomConfig : hasCustomLlm,
 			useCustomMcpUrl:
 				typeof parsed.useCustomMcpUrl === 'boolean' ? parsed.useCustomMcpUrl : hasCustomMcp,
+			useCustomDecisionConfig:
+				typeof parsed.useCustomDecisionConfig === 'boolean'
+					? parsed.useCustomDecisionConfig
+					: hasCustomDecision,
 			baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
 			model: typeof parsed.model === 'string' ? parsed.model : '',
 			apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
 			mcpUrl: typeof parsed.mcpUrl === 'string' ? parsed.mcpUrl : '',
 			mcpToken: typeof parsed.mcpToken === 'string' ? parsed.mcpToken : '',
-			enableThinking: Boolean(parsed.enableThinking)
+			enableThinking: Boolean(parsed.enableThinking),
+			decisionApiKey: typeof parsed.decisionApiKey === 'string' ? parsed.decisionApiKey : '',
+			decisionModel: typeof parsed.decisionModel === 'string' ? parsed.decisionModel : ''
 		};
 	} catch {
 		return { ...DEFAULT_AI_CLIENT_SETTINGS };
@@ -148,6 +161,13 @@ class AiAssistantStore {
 			...(this.settings.useCustomMcpUrl ? { mcpUrl: this.settings.mcpUrl || undefined } : {}),
 			mcpToken: this.settings.mcpToken || undefined
 		};
+	}
+
+	getDecisionRequestConfig() {
+		const apiKey = this.settings.decisionApiKey.trim() || undefined;
+		const model = this.settings.decisionModel.trim() || undefined;
+		if (!apiKey && !model) return undefined;
+		return { apiKey, model };
 	}
 
 	async submitPrompt(rawPrompt: string): Promise<void> {
