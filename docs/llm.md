@@ -18,6 +18,7 @@ AGENTS.md                  <-- The Hub (auto-read by agents, <100 lines)
     ├── ui.md              <-- shadcn-svelte, Svelte 5 Runes, Tailwind v4, LayerChart
     ├── internationalization.md <-- Paraglide JS workflow & adding locales
     ├── domain-and-testing.md <-- Pure domain algorithms, timezones, bun test
+    ├── ai-integration.md  <-- In-app System 1 Decision Models (Form Assist), System 2 Assistant, BYOK settings
     ├── mcp-eval.md        <-- Isolated MCP agent eval harness (`eval/`), profiles, local LLM runner
     └── llm.md             <-- This meta-guide
 ```
@@ -58,6 +59,7 @@ Documentation loses value the moment it disagrees with the codebase. Follow this
 | `shadcn-svelte` components, Tailwind tokens, Sidebar, global stores, or charts       | `docs/ui.md`                                      |
 | Paraglide settings, new locale (`messages/it.json`), or message conventions          | `docs/internationalization.md`                    |
 | Recurrence rules, calendar projection, heatmap, midnight-splitting, or test commands | `docs/domain-and-testing.md`                      |
+| In-app AI Assistant, Decision Model Port/Adapter, Form Assist, or AI BYOK settings   | `docs/ai-integration.md`                          |
 | `eval/` harness, eval profiles/cases, isolated eval DB, or local LLM runner setup    | `docs/mcp-eval.md`                                |
 | New npm/bun scripts, global invariants, or adding a brand-new `docs/*.md` file       | `AGENTS.md` (and `docs/llm.md` if adding a spoke) |
 
