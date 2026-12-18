@@ -81,8 +81,7 @@ async function main(): Promise<void> {
 	}
 
 	const env = loadEvalEnv();
-	const suite: EvalTargetKind =
-		cli.suite === 'decision-model' ? 'decision-model' : 'mcp-agent';
+	const suite: EvalTargetKind = cli.suite === 'decision-model' ? 'decision-model' : 'mcp-agent';
 	const lang: 'it' | 'en' = cli.lang === 'en' ? 'en' : 'it';
 
 	let report: EvalSuiteReport;

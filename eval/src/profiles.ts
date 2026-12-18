@@ -30,7 +30,7 @@ export function loadPromptFile(filename: string): string {
 	return content;
 }
 
-interface ProfileDef extends Omit<AgentProfile, 'systemPrompt'> {}
+type ProfileDef = Omit<AgentProfile, 'systemPrompt'>;
 
 const PROFILE_DEFS: Record<string, ProfileDef> = {
 	'read-concise': {

@@ -1,11 +1,5 @@
 import type { TokenScopeProfile } from './env.js';
-import type {
-	CaseTag,
-	CheckResult,
-	DemoWorldSnapshot,
-	EvalCase,
-	ToolCallTrace
-} from './types.js';
+import type { CaseTag, CheckResult, DemoWorldSnapshot, EvalCase, ToolCallTrace } from './types.js';
 
 export type { CaseTag, CheckResult, DemoWorldSnapshot, EvalCase, ToolCallTrace };
 

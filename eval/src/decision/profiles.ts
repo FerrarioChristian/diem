@@ -1,8 +1,4 @@
-import type {
-	DecisionGateAction,
-	DecisionQuestionTrace,
-	DecisionTrace
-} from '../types.js';
+import type { DecisionGateAction, DecisionQuestionTrace, DecisionTrace } from '../types.js';
 import type { DecisionWorldContext } from './context-provider.js';
 import type { DecisionQuestionDef, DecisionRequest } from './provider.js';
 
@@ -121,7 +117,8 @@ function buildFocusQuestion(useScore: boolean, rich: boolean): DecisionQuestionD
 		criteria: rich
 			? {
 					LOW: 'Passive or automatic activity with minimal mental load, easily paired with other tasks (e.g. podcasts/YouTube, laundry, groceries, simple chores).',
-					MEDIUM: 'Moderate attention: can only be paired with a passive/LOW-focus activity like listening to a podcast (e.g. workouts, emails, cooking, coordination).',
+					MEDIUM:
+						'Moderate attention: can only be paired with a passive/LOW-focus activity like listening to a podcast (e.g. workouts, emails, cooking, coordination).',
 					HIGH: 'Exclusive deep cognitive focus: requires full attention and cannot be paired with anything else (e.g. coding, debugging, system design, technical reading/study).'
 				}
 			: {

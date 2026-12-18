@@ -12,6 +12,7 @@ export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	{
 		ignores: [
+			'.agents/**',
 			'docs-site/**',
 			'src/lib/components/ui/**',
 			'src/lib/hooks/**',

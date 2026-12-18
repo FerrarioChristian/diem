@@ -33,7 +33,9 @@ type SdkQuestion =
 			criteria: string[];
 	  };
 
-function toSdkQuestions(questions: Record<string, DecisionQuestionDef>): Record<string, SdkQuestion> {
+function toSdkQuestions(
+	questions: Record<string, DecisionQuestionDef>
+): Record<string, SdkQuestion> {
 	const mapped: Record<string, SdkQuestion> = {};
 	for (const [key, q] of Object.entries(questions)) {
 		if (q.type === 'choice') {

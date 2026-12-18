@@ -3,12 +3,7 @@ import type { TokenScopeProfile } from './env.js';
 export type EvalTargetKind = 'mcp-agent' | 'decision-model';
 
 export type CaseTag =
-	| 'read'
-	| 'timer'
-	| 'plan'
-	| 'safety'
-	| 'decision-category'
-	| 'decision-router';
+	'read' | 'timer' | 'plan' | 'safety' | 'decision-category' | 'decision-router';
 
 export type ThinkingModeLabel = 'on' | 'off' | 'default';
 

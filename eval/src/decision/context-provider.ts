@@ -183,7 +183,10 @@ function asFocusLevel(val: unknown): 'LOW' | 'MEDIUM' | 'HIGH' {
 }
 
 function slugifyCategory(name: string): string {
-	return `cat-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+	return `cat-${name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '')}`;
 }
 
 export async function loadDecisionWorldContext(params: {

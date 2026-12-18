@@ -1,10 +1,6 @@
 import type { EvalEnv } from '../env.js';
 import type { CaseOutcome, CaseRunRecord, DecisionTrace } from '../types.js';
-import {
-	DECISION_CASES,
-	gradeDecisionCase,
-	type DecisionEvalCase
-} from '../decision/cases.js';
+import { DECISION_CASES, gradeDecisionCase, type DecisionEvalCase } from '../decision/cases.js';
 import {
 	executeLiveMcpAction,
 	loadDecisionWorldContext,
@@ -96,7 +92,7 @@ async function runSingleDecisionCase(params: {
 	let inputTokens = 0;
 	let runtimeError: string | undefined;
 	let decisionTrace: DecisionTrace | undefined;
-	let checks = [{ name: 'no runtime error', passed: true, detail: 'OK' }];
+	let checks: Array<{ name: string; passed: boolean; detail: string }>;
 	let mcpErrorCount = 0;
 	let finalText = '';
 

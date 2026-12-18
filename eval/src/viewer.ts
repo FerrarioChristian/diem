@@ -76,7 +76,9 @@ function getRunIndex(): RunIndexEntry[] {
 	return entries;
 }
 
-function loadRunById(id: string): { report: EvalSuiteReport; summaries: ReturnType<typeof summarizeReport> } | null {
+function loadRunById(
+	id: string
+): { report: EvalSuiteReport; summaries: ReturnType<typeof summarizeReport> } | null {
 	const safeId = path.basename(id);
 	const fullPath = path.join(RESULTS_DIR, `${safeId}.json`);
 	if (!existsSync(fullPath)) return null;
