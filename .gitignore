@@ -30,3 +30,6 @@ project.inlang/cache/
 /eval/results/
 /eval/.venv*
 /eval/**/__pycache__/
+
+# Local server-side AI trace logs
+/.logs/

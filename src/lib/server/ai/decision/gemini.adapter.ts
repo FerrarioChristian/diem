@@ -74,22 +74,33 @@ function normalizeAnswer(
 	questionDef: DecisionQuestion
 ): DecisionQuestionAnswer {
 	if (raw.type === 'choice') {
+		const rawProbs =
+			raw.probabilities && typeof raw.probabilities === 'object'
+				? (raw.probabilities as Record<string, number>)
+				: {};
+		const scores: Record<string, number> = {};
+		for (const [k, v] of Object.entries(rawProbs)) {
+			scores[k] = roundProb(Number(v));
+		}
 		return {
 			id,
 			type: 'choice',
 			selected: String(raw.choice ?? ''),
-			confidence: roundProb(Number(raw.confidence ?? 0))
+			confidence: roundProb(Number(raw.confidence ?? 0)),
+			scores
 		};
 	}
 
 	if (raw.type === 'noul') {
 		const pTrue = roundProb(Number(raw.noul ?? 0));
+		const pFalse = roundProb(1 - pTrue);
 		return {
 			id,
 			type: 'noul',
 			selected: pTrue >= 0.5 ? 'true' : 'false',
-			confidence: roundProb(Number(raw.confidence ?? Math.max(pTrue, 1 - pTrue))),
-			numericValue: pTrue
+			confidence: roundProb(Number(raw.confidence ?? Math.max(pTrue, pFalse))),
+			numericValue: pTrue,
+			scores: { true: pTrue, false: pFalse }
 		};
 	}
 
@@ -99,14 +110,17 @@ function normalizeAnswer(
 			? (raw.probabilities as Record<string, number>)
 			: {};
 	const levelLabels = questionDef.type === 'score' ? questionDef.levelLabels : undefined;
+	const scores: Record<string, number> = {};
 	let bestLabel = '0';
 	let bestProb = -1;
 
 	for (const [idxStr, probVal] of Object.entries(rawProbs)) {
-		const prob = Number(probVal);
+		const prob = roundProb(Number(probVal));
+		const label = levelLabels?.[Number(idxStr)] ?? idxStr;
+		scores[label] = prob;
 		if (prob > bestProb) {
 			bestProb = prob;
-			bestLabel = levelLabels?.[Number(idxStr)] ?? idxStr;
+			bestLabel = label;
 		}
 	}
 
@@ -115,7 +129,8 @@ function normalizeAnswer(
 		type: 'score',
 		selected: bestLabel,
 		confidence: roundProb(Number(raw.confidence ?? Math.max(0, bestProb))),
-		numericValue: roundProb(Number(raw.score ?? 0))
+		numericValue: roundProb(Number(raw.score ?? 0)),
+		scores
 	};
 }
 

@@ -126,6 +126,7 @@ export function createAiLlmProvider(
 		name: 'timetrack-ai',
 		baseURL: config.baseUrl,
 		apiKey: config.apiKey,
+		includeUsage: true,
 		...(sendThinking
 			? {
 					transformRequestBody: (body) => ({

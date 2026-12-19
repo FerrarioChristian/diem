@@ -5,6 +5,7 @@ import type { SessionUser } from '#lib/server/auth/session.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 import {
 	buildIntentRouterQuestionSpec,
+	DEFAULT_INTENT_ROUTER_POLICY,
 	evaluateIntentRouterGate,
 	type IntentRouterActiveTimer,
 	type IntentRouterContext
@@ -16,6 +17,12 @@ import {
 } from '#lib/server/ai/decision/config.js';
 import type { DecisionProvider } from '#lib/server/ai/decision/provider.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import {
+	buildAnswerTraces,
+	createSpanId,
+	createTraceId,
+	recordAiTrace
+} from '#lib/server/ai/telemetry/index.js';
 import type { DecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 import { listActiveRoutineTimers } from '#lib/server/services/routine-timer.service.js';
 import { listActiveSessions } from '#lib/server/services/session.service.js';
@@ -143,6 +150,20 @@ async function loadUserIntentRouterContext(user: SessionUser): Promise<IntentRou
 	};
 }
 
+function buildEntityLabelMap(context: IntentRouterContext): Map<string, string> {
+	const map = new Map<string, string>();
+	for (const act of context.activities) {
+		map.set(`activity:${act.id}`, act.name);
+	}
+	for (const rtn of context.routines) {
+		map.set(`routine:${rtn.id}`, rtn.title);
+	}
+	for (const plan of context.todayPlanItems) {
+		map.set(`plan:${plan.id}`, plan.title);
+	}
+	return map;
+}
+
 /**
  * Application service for the System 1 -> System 2 Confidence-Gated Intent Router.
  * Pure classification + validation (no DB mutations). Always fails open to System 2
@@ -167,42 +188,107 @@ export async function routeNaturalCommand(
 		provider = createResolvedDecisionProvider(resolved);
 	}
 
+	const traceId = createTraceId();
+	const spanId = createSpanId();
+	const startedAtMs = Date.now();
 	const startedAt = performance.now();
 	try {
 		const context = await loadUserIntentRouterContext(user);
 		const spec = buildIntentRouterQuestionSpec(prompt, context);
 		const response = await provider.evaluate(spec);
+		const endedAtMs = Date.now();
 		const decision = evaluateIntentRouterGate({
 			prompt,
 			answers: response.answers,
-			context
+			context,
+			policy: DEFAULT_INTENT_ROUTER_POLICY
 		});
+		const answerTraces = buildAnswerTraces(response.answers, buildEntityLabelMap(context));
 
 		if (decision.outcome === 'execute') {
+			recordAiTrace({
+				kind: 'decision.intent_router',
+				traceId,
+				spanId,
+				startedAtMs,
+				endedAtMs,
+				timestamp: new Date(endedAtMs).toISOString(),
+				userId: user.id,
+				model: response.model,
+				latencyMs: response.latencyMs,
+				prompt,
+				outcome: 'execute',
+				confidence: decision.confidence,
+				action: decision.action,
+				policy: DEFAULT_INTENT_ROUTER_POLICY,
+				answers: answerTraces,
+				inputContext: spec.input
+			});
 			return {
 				outcome: 'execute',
 				action: decision.action,
 				confidence: decision.confidence,
-				latencyMs: response.latencyMs
+				latencyMs: response.latencyMs,
+				traceId,
+				spanId
 			};
 		}
+
+		recordAiTrace({
+			kind: 'decision.intent_router',
+			traceId,
+			spanId,
+			startedAtMs,
+			endedAtMs,
+			timestamp: new Date(endedAtMs).toISOString(),
+			userId: user.id,
+			model: response.model,
+			latencyMs: response.latencyMs,
+			prompt,
+			outcome: 'escalate',
+			reason: decision.reason,
+			confidence: decision.confidence,
+			policy: DEFAULT_INTENT_ROUTER_POLICY,
+			answers: answerTraces,
+			inputContext: spec.input
+		});
 
 		return {
 			outcome: 'escalate',
 			reason: decision.reason,
 			resolvedIntent: decision.resolvedIntent,
 			confidence: decision.confidence,
-			latencyMs: response.latencyMs
+			latencyMs: response.latencyMs,
+			traceId,
+			spanId
 		};
 	} catch (err) {
-		console.warn(
-			'[intent-router] System 1 failed; escalating to System 2:',
-			sanitizeUpstreamError(err, 'Decision model request failed')
-		);
+		const safeError = sanitizeUpstreamError(err, 'Decision model request failed');
+		const endedAtMs = Date.now();
+		const latencyMs = Math.round(performance.now() - startedAt);
+		recordAiTrace({
+			kind: 'decision.intent_router',
+			traceId,
+			spanId,
+			startedAtMs,
+			endedAtMs,
+			timestamp: new Date(endedAtMs).toISOString(),
+			userId: user.id,
+			model: provider.model,
+			latencyMs,
+			prompt,
+			outcome: 'escalate',
+			reason: 'provider_error',
+			policy: DEFAULT_INTENT_ROUTER_POLICY,
+			answers: {},
+			error: safeError
+		});
 		return {
 			outcome: 'escalate',
 			reason: 'provider_error',
-			latencyMs: Math.round(performance.now() - startedAt)
+			latencyMs,
+			traceId,
+			spanId
 		};
 	}
 }

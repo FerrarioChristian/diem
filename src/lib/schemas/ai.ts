@@ -159,8 +159,20 @@ export const aiChatMessageSchema = z.object({
 	content: z.string().trim().min(1).max(16_000)
 });
 
+const w3cTraceIdSchema = z
+	.string()
+	.regex(/^[0-9a-f]{32}$/, 'Invalid traceId')
+	.optional();
+
+const w3cSpanIdSchema = z
+	.string()
+	.regex(/^[0-9a-f]{16}$/, 'Invalid spanId')
+	.optional();
+
 export const aiChatRequestSchema = z.object({
-	messages: z.array(aiChatMessageSchema).min(1).max(40)
+	messages: z.array(aiChatMessageSchema).min(1).max(40),
+	traceId: w3cTraceIdSchema,
+	parentSpanId: w3cSpanIdSchema
 });
 
 export const aiHealthRequestSchema = z.object({
@@ -209,6 +221,8 @@ export type AiRouteCommandResponse =
 			action: IntentRouterAction;
 			confidence: number;
 			latencyMs: number;
+			traceId?: string;
+			spanId?: string;
 	  }
 	| {
 			outcome: 'escalate';
@@ -216,6 +230,8 @@ export type AiRouteCommandResponse =
 			resolvedIntent?: string;
 			confidence?: number;
 			latencyMs: number;
+			traceId?: string;
+			spanId?: string;
 	  };
 
 export const AI_WRITE_TOOLS = new Set([

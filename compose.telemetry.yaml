@@ -1,0 +1,18 @@
+# Optional local AI Observability stack (OpenTelemetry OTLP + Arize Phoenix UI)
+# Start: bun run telemetry:start  -> UI at http://127.0.0.1:6006
+# Stop:  bun run telemetry:stop
+services:
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: timetrack-phoenix
+    ports:
+      - '127.0.0.1:6006:6006'
+    environment:
+      PHOENIX_WORKING_DIR: /phoenix-data
+      PHOENIX_ENABLE_AUTH: 'false'
+    volumes:
+      - phoenix_data:/phoenix-data
+    restart: unless-stopped
+
+volumes:
+  phoenix_data:

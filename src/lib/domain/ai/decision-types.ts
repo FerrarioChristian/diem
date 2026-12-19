@@ -35,6 +35,8 @@ export interface DecisionQuestionAnswer {
 	selected: string;
 	confidence: number;
 	numericValue?: number;
+	/** Full calibrated probability distribution across all options (option key -> [0..1]). */
+	scores?: Record<string, number>;
 }
 
 export interface DecisionQuestionSpec {

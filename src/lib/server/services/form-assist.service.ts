@@ -17,6 +17,12 @@ import {
 } from '#lib/server/ai/decision/config.js';
 import type { DecisionProvider } from '#lib/server/ai/decision/provider.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import {
+	buildAnswerTraces,
+	createSpanId,
+	createTraceId,
+	recordAiTrace
+} from '#lib/server/ai/telemetry/index.js';
 import type { DecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
 export { DecisionProviderNotConfiguredError, resolveDecisionConfig, type ResolvedDecisionConfig };
@@ -71,15 +77,65 @@ export async function suggestFormFields(
 ): Promise<SuggestActivityFieldsResult> {
 	const provider =
 		providerOverride ?? createResolvedDecisionProvider(resolveDecisionConfig(savedSettings));
-	const categoryOptions = await loadUserCategoryOptions(userId);
-	const spec = buildFormAssistQuestionSpec(input, categoryOptions);
-	const response = await provider.evaluate(spec);
-	const decision = applyFormAssistGate(response.answers, categoryOptions);
+	const target: FormAssistTarget = input.target ?? 'activity';
+	const traceId = createTraceId();
+	const spanId = createSpanId();
+	const startedAtMs = Date.now();
+	const startedAt = performance.now();
 
-	return {
-		...decision,
-		latencyMs: response.latencyMs
-	};
+	try {
+		const categoryOptions = await loadUserCategoryOptions(userId);
+		const spec = buildFormAssistQuestionSpec(input, categoryOptions);
+		const response = await provider.evaluate(spec);
+		const endedAtMs = Date.now();
+		const decision = applyFormAssistGate(response.answers, categoryOptions);
+
+		const categoryLabels = new Map(categoryOptions.map((c) => [c.id, c.name]));
+		recordAiTrace({
+			kind: 'decision.form_assist',
+			traceId,
+			spanId,
+			startedAtMs,
+			endedAtMs,
+			timestamp: new Date(endedAtMs).toISOString(),
+			userId,
+			model: response.model,
+			latencyMs: response.latencyMs,
+			target,
+			title: input.title,
+			status: decision.status,
+			suggested: {
+				categoryName: decision.categoryName,
+				focusLevel: decision.focusLevel,
+				estimatedMinutes: decision.estimatedMinutes
+			},
+			answers: buildAnswerTraces(response.answers, categoryLabels)
+		});
+
+		return {
+			...decision,
+			latencyMs: response.latencyMs
+		};
+	} catch (err) {
+		const endedAtMs = Date.now();
+		recordAiTrace({
+			kind: 'decision.form_assist',
+			traceId,
+			spanId,
+			startedAtMs,
+			endedAtMs,
+			timestamp: new Date(endedAtMs).toISOString(),
+			userId,
+			model: provider.model,
+			latencyMs: Math.round(performance.now() - startedAt),
+			target,
+			title: input.title,
+			status: 'error',
+			answers: {},
+			error: sanitizeUpstreamError(err, 'Form assist request failed')
+		});
+		throw err;
+	}
 }
 
 /**

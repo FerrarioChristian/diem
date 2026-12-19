@@ -4,6 +4,12 @@ import type { RequestHandler } from './$types';
 import { AI_WRITE_TOOLS, aiChatRequestSchema, type AiStreamEvent } from '#lib/schemas/ai.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
 import {
+	createSpanId,
+	createTraceId,
+	recordAiTrace,
+	type LlmChatToolTrace
+} from '#lib/server/ai/telemetry/index.js';
+import {
 	InvalidAiEndpointError,
 	buildAssistantSystemPrompt,
 	connectUserMcpClient,
@@ -77,6 +83,14 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	});
 	const encoder = new TextEncoder();
 
+	const traceId = parsed.data.traceId ?? createTraceId();
+	const spanId = createSpanId();
+	const parentSpanId = parsed.data.parentSpanId;
+	const startedAtMs = Date.now();
+	const startedAt = performance.now();
+	const lastUserPrompt =
+		[...parsed.data.messages].reverse().find((msg) => msg.role === 'user')?.content ?? '';
+
 	const stream = new ReadableStream<Uint8Array>({
 		async start(controller) {
 			const emit = (ev: AiStreamEvent) => {
@@ -84,6 +98,12 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			};
 
 			let mutated = false;
+			let assistantText = '';
+			let streamError: string | undefined;
+			let finalUsage = { inputTokens: 0, outputTokens: 0 };
+			const toolTraces: LlmChatToolTrace[] = [];
+			const toolStartPerfById = new Map<string, number>();
+
 			try {
 				const result = streamText({
 					model: provider.chatModel(config.model),
@@ -97,21 +117,44 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 				for await (const part of result.fullStream) {
 					if (part.type === 'text-delta') {
+						assistantText += part.text;
 						emit({ type: 'text-delta', text: part.text });
 					} else if (part.type === 'tool-call') {
+						const inputObj =
+							part.input && typeof part.input === 'object'
+								? (part.input as Record<string, unknown>)
+								: {};
+						const toolStartWallMs = Date.now();
+						toolStartPerfById.set(part.toolCallId, performance.now());
+						toolTraces.push({
+							toolCallId: part.toolCallId,
+							toolName: part.toolName,
+							input: inputObj,
+							isError: false,
+							summary: '',
+							startedAtMs: toolStartWallMs,
+							endedAtMs: toolStartWallMs,
+							durationMs: 0
+						});
 						emit({
 							type: 'tool-call',
 							toolCallId: part.toolCallId,
 							toolName: part.toolName,
-							input:
-								part.input && typeof part.input === 'object'
-									? (part.input as Record<string, unknown>)
-									: {}
+							input: inputObj
 						});
 					} else if (part.type === 'tool-result') {
 						const { isError, summary } = summarizeMcpToolOutput(part.output);
 						if (!isError && AI_WRITE_TOOLS.has(part.toolName)) {
 							mutated = true;
+						}
+						const startPerf = toolStartPerfById.get(part.toolCallId);
+						const traceEntry = toolTraces.find((t) => t.toolCallId === part.toolCallId);
+						if (traceEntry) {
+							traceEntry.isError = isError;
+							traceEntry.summary = summary;
+							traceEntry.endedAtMs = Date.now();
+							traceEntry.durationMs =
+								startPerf !== undefined ? Math.round(performance.now() - startPerf) : 0;
 						}
 						emit({
 							type: 'tool-result',
@@ -121,25 +164,52 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							summary
 						});
 					} else if (part.type === 'error') {
+						const safeMsg = sanitizeUpstreamError(part.error, 'Stream error');
+						streamError = safeMsg;
 						emit({
 							type: 'error',
-							message: sanitizeUpstreamError(part.error, 'Stream error')
+							message: safeMsg
 						});
 					}
 				}
 
 				const usage = await result.totalUsage;
+				finalUsage = {
+					inputTokens: usage?.inputTokens ?? 0,
+					outputTokens: usage?.outputTokens ?? 0
+				};
 				emit({
 					type: 'done',
 					mutated,
-					usage: {
-						inputTokens: usage?.inputTokens ?? 0,
-						outputTokens: usage?.outputTokens ?? 0
-					}
+					usage: finalUsage
 				});
 			} catch (err) {
-				emit({ type: 'error', message: sanitizeUpstreamError(err, 'Stream error') });
+				streamError = sanitizeUpstreamError(err, 'Stream error');
+				emit({ type: 'error', message: streamError });
 			} finally {
+				const endedAtMs = Date.now();
+				recordAiTrace({
+					kind: 'llm.chat',
+					traceId,
+					spanId,
+					...(parentSpanId ? { parentSpanId } : {}),
+					startedAtMs,
+					endedAtMs,
+					timestamp: new Date(endedAtMs).toISOString(),
+					userId: user.id,
+					model: config.model,
+					latencyMs: Math.round(performance.now() - startedAt),
+					baseUrl: config.baseUrl,
+					enableThinking: config.enableThinking,
+					turnCount: parsed.data.messages.length,
+					lastUserPrompt,
+					toolCalls: toolTraces,
+					assistantText:
+						assistantText.length > 2_000 ? `${assistantText.slice(0, 2_000)}…` : assistantText,
+					mutated,
+					usage: finalUsage,
+					...(streamError ? { error: streamError } : {})
+				});
 				await mcpClient.close().catch(() => {});
 				controller.close();
 			}

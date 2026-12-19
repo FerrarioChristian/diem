@@ -40,6 +40,13 @@ src/lib/
     │   │   ├─ config.ts            # Credential resolution (BYOK -> optional server default)
     │   │   ├─ provider.ts          # Vendor-agnostic Port (`DecisionProvider`) + Factory
     │   │   └─ gemini.adapter.ts    # Only file in `src/` importing `@google/genai`
+    │   ├─ telemetry/
+    │   │   ├─ types.ts             # Unified AiTraceEvent union (W3C traceId/spanId) + AiTraceSink Port
+    │   │   ├─ format.ts            # Human-readable label resolution & console formatter
+    │   │   ├─ console.sink.ts      # Concise server terminal trace output
+    │   │   ├─ jsonl.sink.ts        # Append-only .logs/ai-traces.jsonl writer
+    │   │   ├─ otel.sink.ts         # OpenTelemetry OTLP/HTTP JSON sink (Arize Phoenix / Jaeger)
+    │   │   └─ index.ts             # Fail-safe dispatcher & env sink resolver
     │   └─ sanitize-error.ts        # Upstream secret redaction
     └─ services/
         ├─ form-assist.service.ts   # System 1 Form Assist orchestrator
@@ -111,7 +118,19 @@ All AI and MCP configuration lives in **Settings → AI & MCP Tokens** (`src/rou
 
 ---
 
-## 6. Known Pitfalls & Gotchas
+## 6. Server-Side AI Observability (`src/lib/server/ai/telemetry/`)
+
+Every System 1 (`decision.intent_router`, `decision.form_assist`) and System 2 (`llm.chat`) call emits a structured `AiTraceEvent` through the `AiTraceSink` Port (`recordAiTrace`):
+
+- **Zero DB bloat & fail-safe**: Traces stay strictly server-side (never returned to the browser or stored in PostgreSQL) and sink failures are isolated so logging can never break user requests. Secrets (API keys, PATs) are never included; errors pass through `sanitizeUpstreamError`.
+- **Full Decision probability visibility**: `GeminiDecisionAdapter` preserves the full calibrated `scores` distribution per question, and `buildAnswerTraces` resolves opaque entity IDs (`activity:<uuid>`, category UUIDs) to real workspace names for immediate escalation analysis.
+- **End-to-end W3C Distributed Tracing (`System 1 → System 2 → MCP Tools`)**: `route-command` generates W3C 32-hex `traceId` + 16-hex `spanId` and returns them to the client; on escalation, `aiAssistant.submitPrompt()` forwards both into `POST /api/ai/chat`, linking `system1.intent_router`, `system2.llm_chat`, and every nested `mcp.tool.*` child span into a single waterfall trace.
+- **Built-in Sinks (`console`, `file`, `otel`)**: Controlled via `AI_TRACE_SINKS` (`console,file` by default in dev, automatically adding `otel` when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set; `off` in production unless opted in). `OtelTraceSink` exports standard **OTLP/HTTP JSON** with OpenInference/GenAI semantic attributes directly to **Arize Phoenix** (`bun run telemetry:start` → `http://127.0.0.1:6006`, defined in `compose.telemetry.yaml`) or any OTLP collector (Jaeger, Grafana Tempo, Datadog).
+- **CLI Inspector**: Run `bun run ai:traces` (flags: `--last N`, `--kind router|form|chat`, `--only escalations|errors`, `--full`) to inspect recent System 1 probability distributions and System 2 MCP tool chains directly in the terminal.
+
+---
+
+## 7. Known Pitfalls & Gotchas
 
 - **`chat_template_kwargs.enable_thinking`**: Local `llama.cpp` endpoints accept `enable_thinking: false`, whereas hosted OpenAI-compatible APIs reject unknown top-level keys. Always guard with `shouldSendThinkingKwargs(baseUrl)` (`src/lib/schemas/ai.ts`), which only enables it for `localhost` and private LAN hosts.
 - **Decisions API `apiVersion`**: `@google/genai` requires `httpOptions: { apiVersion: 'v1beta' }` when calling `client.decisions.create(...)`.

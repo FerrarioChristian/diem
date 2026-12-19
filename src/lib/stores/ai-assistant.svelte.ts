@@ -163,29 +163,38 @@ class AiAssistantStore {
 				action: routeResult.action,
 				latencyMs: routeResult.latencyMs,
 				originalPrompt: prompt,
-				onEscalateToSystem2: (p) => void this.submitPrompt(p)
+				onEscalateToSystem2: (p) =>
+					void this.submitPrompt(p, {
+						traceId: routeResult.traceId,
+						parentSpanId: routeResult.spanId
+					})
 			});
 			return;
 		}
 
 		const showEscalationBadge =
 			routeResult.reason !== 'decision_unconfigured' && routeResult.reason !== 'provider_error';
-		await this.submitPrompt(
-			prompt,
-			showEscalationBadge
+		await this.submitPrompt(prompt, {
+			traceId: routeResult.traceId,
+			parentSpanId: routeResult.spanId,
+			...(showEscalationBadge
 				? {
 						escalatedFromSystem1: {
 							latencyMs: routeResult.latencyMs,
 							reason: routeResult.reason
 						}
 					}
-				: undefined
-		);
+				: {})
+		});
 	}
 
 	async submitPrompt(
 		rawPrompt: string,
-		opts?: { escalatedFromSystem1?: { latencyMs: number; reason: string } }
+		opts?: {
+			traceId?: string;
+			parentSpanId?: string;
+			escalatedFromSystem1?: { latencyMs: number; reason: string };
+		}
 	): Promise<void> {
 		const prompt = rawPrompt.trim();
 		if (!prompt) return;
@@ -231,7 +240,9 @@ class AiAssistantStore {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					messages: historyPayload
+					messages: historyPayload,
+					...(opts?.traceId ? { traceId: opts.traceId } : {}),
+					...(opts?.parentSpanId ? { parentSpanId: opts.parentSpanId } : {})
 				}),
 				signal: controller.signal
 			});
