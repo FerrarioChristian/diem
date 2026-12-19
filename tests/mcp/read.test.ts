@@ -155,6 +155,40 @@ describe('TimeTrack MCP read tools', () => {
 			expect(backlogPayload.isError).toBeUndefined();
 			expect(Array.isArray(backlogPayload.structuredContent.unfinishedToday)).toBe(true);
 			expect(Array.isArray(backlogPayload.structuredContent.backlogTodos)).toBe(true);
+
+			// Fuzzy search across @demo entities using first activity name (with deliberate slight typo/case)
+			const firstAct = activitiesPayload.structuredContent.activities[0];
+			if (firstAct) {
+				const partialQuery = firstAct.name
+					.slice(0, Math.max(3, firstAct.name.length - 1))
+					.toLowerCase();
+				const searchRes = await rpcCall(clientTransport, 6, 'tools/call', {
+					name: 'search_items',
+					arguments: { query: partialQuery }
+				});
+				const searchPayload = searchRes.result as {
+					isError?: boolean;
+					structuredContent: {
+						matches: Array<{ kind: string; id: string; title: string; score: number }>;
+					};
+				};
+				expect(searchPayload.isError).toBeUndefined();
+				expect(searchPayload.structuredContent.matches.some((m) => m.id === firstAct.id)).toBe(
+					true
+				);
+			}
+
+			const activeTimersRes = await rpcCall(clientTransport, 7, 'tools/call', {
+				name: 'get_active_timers',
+				arguments: {}
+			});
+			const activeTimersPayload = activeTimersRes.result as {
+				isError?: boolean;
+				structuredContent: { activeSessions: unknown[]; activeRoutineTimers: unknown[] };
+			};
+			expect(activeTimersPayload.isError).toBeUndefined();
+			expect(Array.isArray(activeTimersPayload.structuredContent.activeSessions)).toBe(true);
+			expect(Array.isArray(activeTimersPayload.structuredContent.activeRoutineTimers)).toBe(true);
 		} finally {
 			await clientTransport.close();
 			await server.close();
@@ -179,7 +213,7 @@ describe('TimeTrack MCP read tools', () => {
 			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
 			const tools = (listRes.result as { tools: Array<{ name: string }> }).tools;
 			expect(tools.some((t) => t.name === 'get_today_agenda')).toBe(false);
-			expect(tools.some((t) => t.name === 'plan_tomorrow_item')).toBe(true);
+			expect(tools.some((t) => t.name === 'plan_item')).toBe(true);
 
 			const callRes = await rpcCall(clientTransport, 2, 'tools/call', {
 				name: 'get_today_agenda',

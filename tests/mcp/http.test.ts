@@ -82,9 +82,11 @@ describe('TimeTrack MCP Streamable HTTP handler', () => {
 
 			expect(readRes.status).toBe(200);
 			const readText = await readRes.text();
+			expect(readText).toContain('search_items');
 			expect(readText).toContain('get_today_agenda');
+			expect(readText).toContain('get_active_timers');
 			expect(readText).not.toContain('start_timer');
-			expect(readText).not.toContain('plan_tomorrow_item');
+			expect(readText).not.toContain('plan_item');
 
 			const fullRes = await handleMcpHttpRequest(
 				new Request('http://127.0.0.1:3001/mcp', {
@@ -101,9 +103,12 @@ describe('TimeTrack MCP Streamable HTTP handler', () => {
 
 			expect(fullRes.status).toBe(200);
 			const fullText = await fullRes.text();
+			expect(fullText).toContain('search_items');
 			expect(fullText).toContain('get_today_agenda');
 			expect(fullText).toContain('start_timer');
-			expect(fullText).toContain('plan_tomorrow_item');
+			expect(fullText).toContain('plan_item');
+			expect(fullText).toContain('create_todo');
+			expect(fullText).toContain('complete_item');
 		} finally {
 			await db.delete(apiTokens).where(eq(apiTokens.id, readToken.id));
 			await db.delete(apiTokens).where(eq(apiTokens.id, fullToken.id));

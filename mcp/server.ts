@@ -2,20 +2,39 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { resolveMcpAuthFromEnv } from './auth.js';
-import { registerReadTools } from './tools/read.js';
+import { registerGetActiveTimersTool, registerReadTools } from './tools/read.js';
 import { registerTimerTools } from './tools/timer.js';
 import { registerPlanningTools } from './tools/planning.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
+const TIMETRACK_INSTRUCTIONS = [
+	'TimeTrack domain model:',
+	'- ACTIVITY: a project/category of work (container for todos and time sessions).',
+	'- TODO: an actionable task belonging to an ACTIVITY (unscheduled in backlog, or planned on a date).',
+	'- ROUTINE: a recurring habit with its own timer and completion log.',
+	'- PLAN_ITEM: a time-blocked WORK_TARGET, EVENT, or PERSONAL item on a specific date.',
+	'',
+	'Tool usage rules:',
+	'1. Never invent or guess placeholder UUIDs (e.g. 00000000-...).',
+	'2. When the user names any item (to start a timer, reschedule, or complete it), call `search_items` first to resolve its exact `kind` and `id`.',
+	'3. Before stopping a timer, call `get_active_timers` (or `get_today_agenda`) to get the active timer `kind` and `targetId`.',
+	'4. For full day reviews or evening planning, use `get_today_agenda`, `get_tomorrow_plan`, and `get_backlog`.'
+].join('\n');
+
 export function createTimeTrackMcpServer(
 	getAuth: () => ValidatedApiToken,
 	scopes?: readonly string[]
 ): McpServer {
-	const server = new McpServer({
-		name: 'timetrack',
-		version: '0.1.0'
-	});
+	const server = new McpServer(
+		{
+			name: 'timetrack',
+			version: '0.2.0'
+		},
+		{
+			instructions: TIMETRACK_INSTRUCTIONS
+		}
+	);
 
 	const resolvedScopes = scopes ?? getAuth().scopes;
 
@@ -23,6 +42,9 @@ export function createTimeTrackMcpServer(
 		registerReadTools(server, getAuth);
 		registerResources(server, getAuth);
 		registerPrompts(server, getAuth);
+	}
+	if (resolvedScopes.includes('read') || resolvedScopes.includes('timer')) {
+		registerGetActiveTimersTool(server, getAuth);
 	}
 	if (resolvedScopes.includes('timer')) {
 		registerTimerTools(server, getAuth);

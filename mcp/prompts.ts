@@ -39,7 +39,7 @@ function registerEveningPlanningPrompt(server: McpServer): void {
 								'1. Call `get_today_agenda`, `get_backlog`, and `get_tomorrow_plan`.',
 								'2. Review any unfinished items from today and open backlog todos.',
 								'3. Propose a realistic schedule for tomorrow that respects waking capacity, avoids time overlaps, and balances HIGH / MEDIUM / LOW focus.',
-								'4. Present the proposed changes clearly and WAIT for my confirmation before calling `plan_tomorrow_item` or `reschedule_item`.'
+								'4. Present the proposed changes clearly and WAIT for my confirmation before calling `plan_item` or `reschedule_item`.'
 							]
 								.filter(Boolean)
 								.join('\n')
@@ -87,9 +87,9 @@ function registerFocusSessionPrompt(server: McpServer, getAuth: () => ValidatedA
 							type: 'text' as const,
 							text: [
 								`I want to start a focus session on "${activity}"${pomoText}.`,
-								'1. Call `get_activities` to find the exact activityId and any open todos for it.',
-								'2. Call `get_today_agenda` to check if another timer is already running.',
-								'3. If there is no conflict, call `start_timer` (kind: "ACTIVITY") and summarize what I should focus on.'
+								'1. Call `search_items` to find the exact activity/todo UUID and check if there are open todos for it.',
+								'2. Call `get_active_timers` to check if another timer is already running.',
+								'3. If there is no conflict, call `start_timer` with the resolved `kind` and `targetId`, and summarize what I should focus on.'
 							].join('\n')
 						}
 					}

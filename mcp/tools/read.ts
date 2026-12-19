@@ -1,17 +1,30 @@
 import { z } from 'zod';
+import { and, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { db } from '#lib/server/db/index.js';
+import {
+	activities,
+	activityTodos,
+	categories,
+	dailyPlanItems,
+	routines
+} from '#lib/server/db/schema.js';
+import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { addDays } from '#lib/utils/date.js';
 import { getTodayCommandCenter, type TodayAgendaItem } from '#lib/server/services/today.service.js';
 import { listActivitiesWithSummary } from '#lib/server/services/activity.service.js';
 import {
 	computeElapsedFromTimer,
 	listActiveRoutineTimers
 } from '#lib/server/services/routine-timer.service.js';
+import { listActiveSessions } from '#lib/server/services/session.service.js';
 import {
 	getTomorrowPlannerData,
 	type TomorrowPlanItem
 } from '#lib/server/services/tomorrow.service.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
-import { requireScope } from '../auth.js';
+import { hasScope, requireScope } from '../auth.js';
+import { fuzzyScoreItem } from '../fuzzy.js';
 
 const READ_ONLY_ANNOTATIONS = {
 	readOnlyHint: true,
@@ -82,10 +95,338 @@ const TodayAgendaOutputSchema = z.object({
 });
 
 export function registerReadTools(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	registerSearchItemsTool(server, getAuth);
 	registerGetTodayAgendaTool(server, getAuth);
 	registerGetActivitiesTool(server, getAuth);
 	registerGetTomorrowPlanTool(server, getAuth);
 	registerGetBacklogTool(server, getAuth);
+}
+
+const SearchKindSchema = z.enum(['ACTIVITY', 'ROUTINE', 'TODO', 'PLAN_ITEM']);
+
+const SearchItemsOutputSchema = z.object({
+	query: z.string(),
+	matches: z.array(
+		z.object({
+			kind: SearchKindSchema,
+			id: z.string(),
+			title: z.string(),
+			subtitle: z.string().optional(),
+			plannedDate: z.string().optional(),
+			startTime: z.string().optional(),
+			focusLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+			score: z.number()
+		})
+	)
+});
+
+function registerSearchItemsTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	server.registerTool(
+		'search_items',
+		{
+			title: 'Search TimeTrack Items',
+			description:
+				'Fuzzy, accent-insensitive search across ALL TimeTrack entities: ACTIVITY, ROUTINE, open TODO (backlog or scheduled), and upcoming PLAN_ITEM (yesterday..+14 days). Call this FIRST whenever the user mentions any item by name (to start a timer, reschedule, or complete it) so you get the exact kind and pure UUID.',
+			inputSchema: z.object({
+				query: z
+					.string()
+					.trim()
+					.min(1)
+					.describe('Name, keyword, or partial phrase to search for (handles typos and accents).'),
+				types: z
+					.array(SearchKindSchema)
+					.optional()
+					.describe('Optional filter to restrict results to specific kinds.'),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(25)
+					.optional()
+					.describe('Maximum number of matches to return (default: 10).')
+			}),
+			outputSchema: SearchItemsOutputSchema,
+			annotations: READ_ONLY_ANNOTATIONS
+		},
+		async ({ query, types, limit }) => {
+			const guard = requireScope(getAuth, 'read');
+			if (!guard.ok) return guard.errorResult;
+			const { auth } = guard;
+
+			const allowedTypes = new Set(
+				types && types.length > 0 ? types : (['ACTIVITY', 'ROUTINE', 'TODO', 'PLAN_ITEM'] as const)
+			);
+			const maxResults = limit ?? 10;
+
+			const { activeDateStr } = resolveActiveDay(
+				new Date(),
+				auth.user.timezone,
+				auth.user.wakeTime,
+				auth.user.bedTime
+			);
+			const minDate = addDays(activeDateStr, -1);
+			const maxDate = addDays(activeDateStr, 14);
+
+			const [actRows, routineRows, todoRows, planRows] = await Promise.all([
+				allowedTypes.has('ACTIVITY')
+					? db
+							.select({
+								id: activities.id,
+								name: activities.name,
+								description: activities.description,
+								focusLevel: activities.focusLevel,
+								categoryName: categories.name
+							})
+							.from(activities)
+							.leftJoin(categories, eq(activities.categoryId, categories.id))
+							.where(and(eq(activities.userId, auth.user.id), isNull(activities.archivedAt)))
+					: Promise.resolve([]),
+				allowedTypes.has('ROUTINE')
+					? db
+							.select({
+								id: routines.id,
+								name: routines.name,
+								description: routines.description,
+								focusLevel: routines.focusLevel,
+								preferredTime: routines.preferredTime,
+								categoryName: categories.name
+							})
+							.from(routines)
+							.leftJoin(categories, eq(routines.categoryId, categories.id))
+							.where(and(eq(routines.userId, auth.user.id), isNull(routines.archivedAt)))
+					: Promise.resolve([]),
+				allowedTypes.has('TODO')
+					? db
+							.select({
+								id: activityTodos.id,
+								title: activityTodos.title,
+								notes: activityTodos.notes,
+								plannedDate: activityTodos.plannedDate,
+								preferredTime: activityTodos.preferredTime,
+								focusLevelOverride: activityTodos.focusLevelOverride,
+								activityName: activities.name,
+								activityFocusLevel: activities.focusLevel
+							})
+							.from(activityTodos)
+							.innerJoin(activities, eq(activityTodos.activityId, activities.id))
+							.where(and(eq(activityTodos.userId, auth.user.id), ne(activityTodos.status, 'DONE')))
+					: Promise.resolve([]),
+				allowedTypes.has('PLAN_ITEM')
+					? db
+							.select({
+								id: dailyPlanItems.id,
+								title: dailyPlanItems.title,
+								notes: dailyPlanItems.notes,
+								itemType: dailyPlanItems.itemType,
+								date: dailyPlanItems.date,
+								startTime: dailyPlanItems.startTime
+							})
+							.from(dailyPlanItems)
+							.where(
+								and(
+									eq(dailyPlanItems.userId, auth.user.id),
+									eq(dailyPlanItems.completed, false),
+									gte(dailyPlanItems.date, minDate),
+									lte(dailyPlanItems.date, maxDate)
+								)
+							)
+					: Promise.resolve([])
+			]);
+
+			const candidates: Array<{
+				kind: 'ACTIVITY' | 'ROUTINE' | 'TODO' | 'PLAN_ITEM';
+				id: string;
+				title: string;
+				subtitle?: string;
+				plannedDate?: string;
+				startTime?: string;
+				focusLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
+				score: number;
+			}> = [];
+
+			for (const a of actRows) {
+				const score = fuzzyScoreItem(query, a.name, [a.categoryName, a.description]);
+				if (score >= 0.35) {
+					candidates.push({
+						kind: 'ACTIVITY',
+						id: a.id,
+						title: a.name,
+						...(a.categoryName ? { subtitle: a.categoryName } : {}),
+						focusLevel: a.focusLevel,
+						score
+					});
+				}
+			}
+
+			for (const r of routineRows) {
+				const score = fuzzyScoreItem(query, r.name, [r.categoryName, r.description]);
+				if (score >= 0.35) {
+					candidates.push({
+						kind: 'ROUTINE',
+						id: r.id,
+						title: r.name,
+						...(r.categoryName ? { subtitle: r.categoryName } : {}),
+						...(r.preferredTime ? { startTime: r.preferredTime } : {}),
+						focusLevel: r.focusLevel,
+						score
+					});
+				}
+			}
+
+			for (const t of todoRows) {
+				const score = fuzzyScoreItem(query, t.title, [t.activityName, t.notes]);
+				if (score >= 0.35) {
+					candidates.push({
+						kind: 'TODO',
+						id: t.id,
+						title: t.title,
+						subtitle: `Activity: ${t.activityName}`,
+						...(t.plannedDate ? { plannedDate: t.plannedDate } : {}),
+						...(t.preferredTime ? { startTime: t.preferredTime } : {}),
+						focusLevel: t.focusLevelOverride ?? t.activityFocusLevel,
+						score
+					});
+				}
+			}
+
+			for (const p of planRows) {
+				const score = fuzzyScoreItem(query, p.title, [p.itemType, p.notes]);
+				if (score >= 0.35) {
+					candidates.push({
+						kind: 'PLAN_ITEM',
+						id: p.id,
+						title: p.title,
+						subtitle: p.itemType,
+						plannedDate: p.date,
+						...(p.startTime ? { startTime: p.startTime } : {}),
+						score
+					});
+				}
+			}
+
+			candidates.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+			const matches = candidates.slice(0, maxResults);
+
+			const lines =
+				matches.length === 0
+					? [
+							`No matches found for "${query}". Try a shorter keyword or call get_activities / get_today_agenda.`
+						]
+					: [
+							`Search results for "${query}" (${matches.length}):`,
+							...matches.map((m) => {
+								const sub = m.subtitle ? ` [${m.subtitle}]` : '';
+								const when = m.plannedDate
+									? `, date: ${m.plannedDate}${m.startTime ? ` ${m.startTime}` : ''}`
+									: m.startTime
+										? `, time: ${m.startTime}`
+										: '';
+								return `- [${m.kind}] ${m.title}${sub} (kind: ${m.kind}, id: ${m.id}${when}) — score: ${m.score}`;
+							})
+						];
+
+			return {
+				content: [{ type: 'text', text: lines.join('\n') }],
+				structuredContent: { query, matches }
+			};
+		}
+	);
+}
+
+const ActiveTimersOutputSchema = z.object({
+	activeSessions: z.array(ActiveSessionSchema),
+	activeRoutineTimers: z.array(ActiveRoutineTimerSchema)
+});
+
+/**
+ * Lightweight active-timer lookup. Registered for both `read` and `timer` scopes
+ * so a timer-only agent can inspect running timers before calling `stop_timer`.
+ */
+export function registerGetActiveTimersTool(
+	server: McpServer,
+	getAuth: () => ValidatedApiToken
+): void {
+	server.registerTool(
+		'get_active_timers',
+		{
+			title: 'Get Active Timers',
+			description:
+				'Lists all currently running TimeTrack timers (activities, todos, plan items, and routines) with exact kind and targetId ready for stop_timer. Call this before stop_timer.',
+			inputSchema: z.object({}),
+			outputSchema: ActiveTimersOutputSchema,
+			annotations: READ_ONLY_ANNOTATIONS
+		},
+		async () => {
+			const auth = getAuth();
+			if (!hasScope(auth, 'read') && !hasScope(auth, 'timer')) {
+				return {
+					isError: true,
+					content: [{ type: 'text', text: 'Forbidden: token lacks the "read" or "timer" scope.' }]
+				};
+			}
+
+			const [sessions, routineTimers] = await Promise.all([
+				listActiveSessions(auth.user.id),
+				listActiveRoutineTimers(auth.user.id)
+			]);
+
+			const structured = {
+				activeSessions: sessions.map((s) => ({
+					id: s.id,
+					...(s.activityId !== null ? { activityId: s.activityId } : {}),
+					...(s.planItemId !== null ? { planItemId: s.planItemId } : {}),
+					activityName: s.activityName,
+					...(s.todoTitle !== null ? { todoTitle: s.todoTitle } : {}),
+					focusLevel: s.focusLevel,
+					startAt: s.startAt
+				})),
+				activeRoutineTimers: routineTimers.map((rt) => ({
+					routineId: rt.routineId,
+					routineName: rt.routineName,
+					sessionGroup: rt.sessionGroup,
+					mode: rt.mode,
+					elapsedMinutes: Math.round(
+						computeElapsedFromTimer({
+							accumulatedSeconds: rt.accumulatedSeconds,
+							segmentStartedAt: rt.segmentStartedAt ? new Date(rt.segmentStartedAt) : null
+						}) / 60
+					),
+					isPaused: rt.segmentStartedAt === null
+				}))
+			};
+
+			const lines: string[] = [];
+			if (structured.activeSessions.length === 0 && structured.activeRoutineTimers.length === 0) {
+				lines.push('No active timers running right now.');
+			} else {
+				if (structured.activeSessions.length > 0) {
+					lines.push('Active timers:');
+					for (const s of structured.activeSessions) {
+						const todoPart = s.todoTitle ? ` (${s.todoTitle})` : '';
+						const kind = s.planItemId ? 'PLAN_ITEM' : 'ACTIVITY';
+						const targetId = s.planItemId ?? s.activityId ?? s.id;
+						lines.push(
+							`- ${s.activityName}${todoPart} (kind: ${kind}, targetId: ${targetId}, sessionId: ${s.id}) [${s.focusLevel}] since ${s.startAt}`
+						);
+					}
+				}
+				if (structured.activeRoutineTimers.length > 0) {
+					lines.push('Active routine timers:');
+					for (const rt of structured.activeRoutineTimers) {
+						const state = rt.isPaused ? 'paused' : 'running';
+						lines.push(
+							`- ${rt.routineName} [${rt.sessionGroup}] (kind: ROUTINE, targetId: ${rt.routineId}, ${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
+						);
+					}
+				}
+			}
+
+			return {
+				content: [{ type: 'text', text: lines.join('\n') }],
+				structuredContent: structured
+			};
+		}
+	);
 }
 
 type TodayAgendaOutput = z.infer<typeof TodayAgendaOutputSchema>;

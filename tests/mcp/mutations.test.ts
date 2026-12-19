@@ -2,7 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server';
 import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { activitySessions, dailyPlanItems, routines, users } from '#lib/server/db/schema.js';
+import {
+	activitySessions,
+	activityTodos,
+	dailyPlanItems,
+	routines,
+	users
+} from '#lib/server/db/schema.js';
 import { listActivitiesWithSummary } from '#lib/server/services/activity.service.js';
 import { DEMO_USERNAME } from '#lib/server/services/demo-seeder.service.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
@@ -73,10 +79,12 @@ describe('TimeTrack MCP mutation tools', () => {
 				(t) => t.name
 			);
 			expect(toolNames).toEqual([
+				'search_items',
 				'get_today_agenda',
 				'get_activities',
 				'get_tomorrow_plan',
-				'get_backlog'
+				'get_backlog',
+				'get_active_timers'
 			]);
 
 			const timerRes = await rpcCall(clientTransport, 2, 'tools/call', {
@@ -86,7 +94,7 @@ describe('TimeTrack MCP mutation tools', () => {
 			expect(timerRes.error).toBeDefined();
 
 			const planRes = await rpcCall(clientTransport, 3, 'tools/call', {
-				name: 'plan_tomorrow_item',
+				name: 'plan_item',
 				arguments: { itemType: 'EVENT', title: 'Should fail' }
 			});
 			expect(planRes.error).toBeDefined();
@@ -112,11 +120,14 @@ describe('TimeTrack MCP mutation tools', () => {
 		let createdPlanId: string | null = null;
 		let createdSessionId: string | null = null;
 		let createdPlanSessionId: string | null = null;
+		let createdTodoId: string | null = null;
+		let createdTodoSessionId: string | null = null;
+		let createdManualSessionId: string | null = null;
 
 		try {
 			// 0. Reject WORK_TARGET with a nonexistent / placeholder activityId
 			const fakeActRes = await rpcCall(clientTransport, 10, 'tools/call', {
-				name: 'plan_tomorrow_item',
+				name: 'plan_item',
 				arguments: {
 					itemType: 'WORK_TARGET',
 					activityId: '00000000-0000-0000-0000-000000000000',
@@ -132,7 +143,7 @@ describe('TimeTrack MCP mutation tools', () => {
 
 			// 1. Plan an EVENT for tomorrow, reschedule it, then start/stop a PLAN_ITEM timer on it
 			const planRes = await rpcCall(clientTransport, 1, 'tools/call', {
-				name: 'plan_tomorrow_item',
+				name: 'plan_item',
 				arguments: {
 					itemType: 'EVENT',
 					title: 'MCP Test Event',
@@ -189,7 +200,18 @@ describe('TimeTrack MCP mutation tools', () => {
 			expect(stopPlanResult.isError).toBeUndefined();
 			expect(stopPlanResult.structuredContent.sessionId).toBe(createdPlanSessionId ?? undefined);
 
-			// 2. Start & stop timer on an inactive @demo activity
+			const completePlanRes = await rpcCall(clientTransport, 12, 'tools/call', {
+				name: 'complete_item',
+				arguments: { kind: 'PLAN_ITEM', id: createdPlanId }
+			});
+			const completePlanResult = completePlanRes.result as {
+				isError?: boolean;
+				structuredContent: { alreadyCompleted?: boolean };
+			};
+			expect(completePlanResult.isError).toBeUndefined();
+			expect(completePlanResult.structuredContent.alreadyCompleted).toBe(false);
+
+			// 2. Start & stop timer on an inactive @demo activity, plus TODO lifecycle + manual session
 			const activities = await listActivitiesWithSummary(demoUser.id, demoUser.timezone);
 			const inactive = activities.find(
 				(a) => a.activeSessionStartAt === null && a.archivedAt === null
@@ -224,6 +246,63 @@ describe('TimeTrack MCP mutation tools', () => {
 				};
 				expect(stopResult.isError).toBeUndefined();
 				expect(stopResult.structuredContent.sessionId).toBe(createdSessionId ?? undefined);
+
+				// Create TODO -> start_timer(kind: TODO) -> stop_timer(kind: TODO) -> complete_item(kind: TODO)
+				const todoRes = await rpcCall(clientTransport, 13, 'tools/call', {
+					name: 'create_todo',
+					arguments: {
+						activityId: inactive.id,
+						title: 'MCP Test Todo',
+						estimatedMinutes: 20
+					}
+				});
+				const todoResult = todoRes.result as {
+					isError?: boolean;
+					structuredContent: { id: string };
+				};
+				expect(todoResult.isError).toBeUndefined();
+				createdTodoId = todoResult.structuredContent.id;
+
+				const startTodoRes = await rpcCall(clientTransport, 14, 'tools/call', {
+					name: 'start_timer',
+					arguments: { kind: 'TODO', targetId: createdTodoId }
+				});
+				const startTodoResult = startTodoRes.result as {
+					isError?: boolean;
+					structuredContent: { sessionId?: string; todoId?: string };
+				};
+				expect(startTodoResult.isError).toBeUndefined();
+				createdTodoSessionId = startTodoResult.structuredContent.sessionId ?? null;
+				expect(startTodoResult.structuredContent.todoId).toBe(createdTodoId);
+
+				const stopTodoRes = await rpcCall(clientTransport, 15, 'tools/call', {
+					name: 'stop_timer',
+					arguments: { kind: 'TODO', targetId: createdTodoId }
+				});
+				expect((stopTodoRes.result as { isError?: boolean }).isError).toBeUndefined();
+
+				const completeTodoRes = await rpcCall(clientTransport, 16, 'tools/call', {
+					name: 'complete_item',
+					arguments: { kind: 'TODO', id: createdTodoId }
+				});
+				expect((completeTodoRes.result as { isError?: boolean }).isError).toBeUndefined();
+
+				// Log manual session
+				const manualRes = await rpcCall(clientTransport, 17, 'tools/call', {
+					name: 'log_manual_session',
+					arguments: {
+						activityId: inactive.id,
+						startTime: '09:00',
+						durationMinutes: 25,
+						notes: 'MCP manual test'
+					}
+				});
+				const manualResult = manualRes.result as {
+					isError?: boolean;
+					structuredContent: { sessionId: string };
+				};
+				expect(manualResult.isError).toBeUndefined();
+				createdManualSessionId = manualResult.structuredContent.sessionId;
 			}
 
 			// 3. Start -> pause -> discard a ROUTINE timer on @demo (non-destructive)
@@ -252,27 +331,27 @@ describe('TimeTrack MCP mutation tools', () => {
 				expect((discardRt.result as { isError?: boolean }).isError).toBeUndefined();
 			}
 		} finally {
-			if (createdPlanSessionId) {
+			for (const sid of [
+				createdPlanSessionId,
+				createdSessionId,
+				createdTodoSessionId,
+				createdManualSessionId
+			]) {
+				if (sid) {
+					await db
+						.delete(activitySessions)
+						.where(and(eq(activitySessions.id, sid), eq(activitySessions.userId, demoUser.id)));
+				}
+			}
+			if (createdTodoId) {
 				await db
-					.delete(activitySessions)
-					.where(
-						and(
-							eq(activitySessions.id, createdPlanSessionId),
-							eq(activitySessions.userId, demoUser.id)
-						)
-					);
+					.delete(activityTodos)
+					.where(and(eq(activityTodos.id, createdTodoId), eq(activityTodos.userId, demoUser.id)));
 			}
 			if (createdPlanId) {
 				await db
 					.delete(dailyPlanItems)
 					.where(and(eq(dailyPlanItems.id, createdPlanId), eq(dailyPlanItems.userId, demoUser.id)));
-			}
-			if (createdSessionId) {
-				await db
-					.delete(activitySessions)
-					.where(
-						and(eq(activitySessions.id, createdSessionId), eq(activitySessions.userId, demoUser.id))
-					);
 			}
 			await clientTransport.close();
 			await server.close();

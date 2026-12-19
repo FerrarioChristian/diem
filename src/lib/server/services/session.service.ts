@@ -239,6 +239,34 @@ export async function startActivitySession(
 	});
 }
 
+export async function startTodoSession(
+	userId: string,
+	todoId: string,
+	opts?: {
+		stopActivityIds?: string[];
+		pomodoroMinutes?: number | null;
+	}
+): Promise<
+	| { ok: true; sessionId: string; activityId: string; todoId: string }
+	| { ok: false; error: 'NOT_FOUND' | 'ALREADY_ACTIVE' }
+> {
+	const [todo] = await db
+		.select({ id: activityTodos.id, activityId: activityTodos.activityId })
+		.from(activityTodos)
+		.where(and(eq(activityTodos.id, todoId), eq(activityTodos.userId, userId)))
+		.limit(1);
+
+	if (!todo) return { ok: false, error: 'NOT_FOUND' };
+
+	const res = await startActivitySession(userId, todo.activityId, {
+		todoId: todo.id,
+		stopActivityIds: opts?.stopActivityIds,
+		pomodoroMinutes: opts?.pomodoroMinutes
+	});
+	if (!res.ok) return res;
+	return { ok: true, sessionId: res.sessionId, activityId: todo.activityId, todoId: todo.id };
+}
+
 export async function startPlanItemSession(
 	userId: string,
 	planItemId: string,
@@ -398,7 +426,12 @@ export async function stopActivitySession(
 			.where(
 				and(
 					eq(activitySessions.userId, userId),
-					or(eq(activitySessions.activityId, targetId), eq(activitySessions.planItemId, targetId)),
+					or(
+						eq(activitySessions.activityId, targetId),
+						eq(activitySessions.planItemId, targetId),
+						eq(activitySessions.todoId, targetId),
+						eq(activitySessions.id, targetId)
+					),
 					isNull(activitySessions.endAt)
 				)
 			)

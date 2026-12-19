@@ -2,27 +2,37 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { db } from '#lib/server/db/index.js';
-import { activities, activityTodos, dailyPlanItems } from '#lib/server/db/schema.js';
+import { activities, activityTodos, dailyPlanItems, routines } from '#lib/server/db/schema.js';
 import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
+import { sleepLogSchema } from '#lib/schemas/sleep.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
-import { createPlanItem, reschedulePlanItem } from '#lib/server/services/calendar.service.js';
-import { rescheduleTodo } from '#lib/server/services/todo.service.js';
+import {
+	createPlanItem,
+	reschedulePlanItem,
+	togglePlanItem
+} from '#lib/server/services/calendar.service.js';
+import { completeRoutine, postponeRoutine } from '#lib/server/services/routine.service.js';
+import { upsertSleepLog } from '#lib/server/services/sleep.service.js';
+import { createTodo, rescheduleTodo, toggleTodoStatus } from '#lib/server/services/todo.service.js';
 import { addDays, diffDays } from '#lib/utils/date.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { requireScope } from '../auth.js';
 
 export function registerPlanningTools(server: McpServer, getAuth: () => ValidatedApiToken): void {
-	registerPlanTomorrowItemTool(server, getAuth);
+	registerPlanItemTool(server, getAuth);
+	registerCreateTodoTool(server, getAuth);
 	registerRescheduleItemTool(server, getAuth);
+	registerCompleteItemTool(server, getAuth);
+	registerLogSleepTool(server, getAuth);
 }
 
-function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
 	server.registerTool(
-		'plan_tomorrow_item',
+		'plan_item',
 		{
-			title: 'Plan Tomorrow Item',
+			title: 'Plan Daily Item',
 			description:
-				'Adds a WORK_TARGET block (requires a real activityId from get_activities and plannedMinutes), EVENT, or PERSONAL item to tomorrow (or a date within 0..14 days from today). Never invent placeholder UUIDs.',
+				'Adds a WORK_TARGET block (requires a real activityId from search_items/get_activities and plannedMinutes), EVENT, or PERSONAL item to a day (defaults to tomorrow; allowed range: today..+14 days). Never invent placeholder UUIDs.',
 			inputSchema: z.object({
 				itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL']),
 				date: z
@@ -42,7 +52,9 @@ function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => Validate
 					.string()
 					.uuid()
 					.optional()
-					.describe('Activity UUID (required for WORK_TARGET; call get_activities first).'),
+					.describe(
+						'Activity UUID (required for WORK_TARGET; call search_items or get_activities first).'
+					),
 				plannedMinutes: z
 					.number()
 					.int()
@@ -132,7 +144,7 @@ function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => Validate
 						content: [
 							{
 								type: 'text',
-								text: `Activity "${activityId ?? ''}" not found. Call get_activities first to resolve a real activityId (do not use placeholder UUIDs).`
+								text: `Activity "${activityId ?? ''}" not found. Call search_items or get_activities first to resolve a real activityId (do not use placeholder UUIDs).`
 							}
 						]
 					};
@@ -159,31 +171,129 @@ function registerPlanTomorrowItemTool(server: McpServer, getAuth: () => Validate
 	);
 }
 
+function registerCreateTodoTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	server.registerTool(
+		'create_todo',
+		{
+			title: 'Create Todo',
+			description:
+				'Creates a new open TODO under an existing TimeTrack ACTIVITY (either unscheduled in the backlog, or planned on a date). Call search_items or get_activities first to resolve the activityId.',
+			inputSchema: z.object({
+				activityId: z.string().uuid().describe('UUID of the parent TimeTrack activity.'),
+				title: z.string().trim().min(1).max(180).describe('Todo title.'),
+				estimatedMinutes: z
+					.number()
+					.int()
+					.min(1)
+					.max(720)
+					.optional()
+					.describe('Optional estimated duration in minutes (1-720).'),
+				plannedDate: z
+					.string()
+					.regex(/^\d{4}-\d{2}-\d{2}$/)
+					.optional()
+					.describe('Optional planned date YYYY-MM-DD (omit to keep in unscheduled backlog).'),
+				timeSlot: z
+					.enum(['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE'])
+					.optional()
+					.describe('Optional time slot (default: FLEXIBLE).'),
+				preferredTime: z
+					.string()
+					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+					.optional()
+					.describe('Optional preferred start time in HH:MM 24h format.'),
+				notes: z.string().trim().max(1000).optional()
+			}),
+			outputSchema: z.object({
+				id: z.string(),
+				activityId: z.string(),
+				title: z.string(),
+				plannedDate: z.string().optional()
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				idempotentHint: false,
+				openWorldHint: false
+			}
+		},
+		async ({
+			activityId,
+			title,
+			estimatedMinutes,
+			plannedDate,
+			timeSlot,
+			preferredTime,
+			notes
+		}) => {
+			const guard = requireScope(getAuth, 'plan');
+			if (!guard.ok) return guard.errorResult;
+			const { auth } = guard;
+
+			const res = await createTodo(auth.user.id, activityId, {
+				title,
+				estimatedMinutes: estimatedMinutes ?? null,
+				plannedDate: plannedDate ?? null,
+				timeSlot: timeSlot ?? 'FLEXIBLE',
+				preferredTime: preferredTime ?? null,
+				notes: notes ?? null
+			});
+
+			if (!res.ok) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: `Activity "${activityId}" not found. Call search_items or get_activities first to resolve a valid activityId.`
+						}
+					]
+				};
+			}
+
+			return {
+				content: [
+					{
+						type: 'text',
+						text: `Created TODO "${title}" (id: ${res.id})${plannedDate ? ` planned for ${plannedDate}` : ' in backlog'}.`
+					}
+				],
+				structuredContent: {
+					id: res.id,
+					activityId,
+					title,
+					...(plannedDate ? { plannedDate } : {})
+				}
+			};
+		}
+	);
+}
+
 function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
 	server.registerTool(
 		'reschedule_item',
 		{
-			title: 'Reschedule Plan Item or Todo',
+			title: 'Reschedule Plan Item, Todo, or Routine',
 			description:
-				'Moves an existing daily plan item or todo to a new date and/or start time, returning the previous schedule so changes can be undone. To find a TODO or PLAN_ITEM UUID, check get_backlog (unscheduled todos), get_today_agenda (today), and get_tomorrow_plan (items already scheduled for tomorrow).',
+				'Moves an existing PLAN_ITEM, TODO, or ROUTINE (postpones routine until date) to a new date and/or start time, returning the previous schedule for undo. Call search_items first to locate the exact kind and pure UUID (or check get_today_agenda, get_tomorrow_plan, and get_backlog).',
 			inputSchema: z.object({
-				kind: z.enum(['PLAN_ITEM', 'TODO']),
+				kind: z.enum(['PLAN_ITEM', 'TODO', 'ROUTINE']),
 				id: z
 					.string()
 					.uuid()
 					.describe(
-						'UUID of the plan item or todo to reschedule (check get_backlog, get_today_agenda, and get_tomorrow_plan to locate it).'
+						'Pure UUID of the plan item, todo, or routine to reschedule (call search_items first).'
 					),
 				date: z
 					.string()
 					.regex(/^\d{4}-\d{2}-\d{2}$/)
 					.optional()
-					.describe('New date in YYYY-MM-DD format.'),
+					.describe('New date in YYYY-MM-DD format (required for ROUTINE).'),
 				startTime: z
 					.string()
 					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 					.optional()
-					.describe('New start time in HH:MM 24h format.'),
+					.describe('New start time in HH:MM 24h format (PLAN_ITEM or TODO).'),
 				plannedMinutes: z
 					.number()
 					.int()
@@ -193,7 +303,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					.describe('Optional updated duration in minutes (PLAN_ITEM only).')
 			}),
 			outputSchema: z.object({
-				kind: z.enum(['PLAN_ITEM', 'TODO']),
+				kind: z.enum(['PLAN_ITEM', 'TODO', 'ROUTINE']),
 				id: z.string(),
 				previousDate: z.string().optional(),
 				previousTime: z.string().optional(),
@@ -212,6 +322,52 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 			if (!guard.ok) return guard.errorResult;
 			const { auth } = guard;
 
+			if (kind === 'ROUTINE') {
+				if (!date) {
+					return {
+						isError: true,
+						content: [
+							{
+								type: 'text',
+								text: 'Validation error: "date" (YYYY-MM-DD) is required when rescheduling/postponing a ROUTINE.'
+							}
+						]
+					};
+				}
+
+				const [existingRoutine] = await db
+					.select({ postponedUntil: routines.postponedUntil })
+					.from(routines)
+					.where(and(eq(routines.id, id), eq(routines.userId, auth.user.id)))
+					.limit(1);
+
+				if (!existingRoutine) {
+					return {
+						isError: true,
+						content: [{ type: 'text', text: `Routine "${id}" not found. Call search_items first.` }]
+					};
+				}
+
+				await postponeRoutine(auth.user.id, id, date);
+
+				return {
+					content: [
+						{
+							type: 'text',
+							text: `Postponed ROUTINE ${id} until ${date}.`
+						}
+					],
+					structuredContent: {
+						kind,
+						id,
+						...(existingRoutine.postponedUntil
+							? { previousDate: existingRoutine.postponedUntil }
+							: {}),
+						newDate: date
+					}
+				};
+			}
+
 			if (kind === 'PLAN_ITEM') {
 				const [existing] = await db
 					.select({ date: dailyPlanItems.date, startTime: dailyPlanItems.startTime })
@@ -222,7 +378,9 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				if (!existing) {
 					return {
 						isError: true,
-						content: [{ type: 'text', text: `Plan item "${id}" not found.` }]
+						content: [
+							{ type: 'text', text: `Plan item "${id}" not found. Call search_items first.` }
+						]
 					};
 				}
 
@@ -268,7 +426,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 			if (!existingTodo) {
 				return {
 					isError: true,
-					content: [{ type: 'text', text: `Todo "${id}" not found.` }]
+					content: [{ type: 'text', text: `Todo "${id}" not found. Call search_items first.` }]
 				};
 			}
 
@@ -306,6 +464,249 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					}
 				],
 				structuredContent: structured
+			};
+		}
+	);
+}
+
+function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	server.registerTool(
+		'complete_item',
+		{
+			title: 'Complete Todo, Plan Item, or Routine',
+			description:
+				'Marks an existing TODO, PLAN_ITEM, or ROUTINE as completed without requiring a running timer. Call search_items or get_today_agenda first to resolve the exact kind and pure UUID.',
+			inputSchema: z.object({
+				kind: z.enum(['TODO', 'PLAN_ITEM', 'ROUTINE']),
+				id: z.string().uuid().describe('Pure UUID of the todo, plan item, or routine to complete.'),
+				notes: z
+					.string()
+					.trim()
+					.max(1000)
+					.optional()
+					.describe('Optional completion notes (used for ROUTINE).')
+			}),
+			outputSchema: z.object({
+				kind: z.enum(['TODO', 'PLAN_ITEM', 'ROUTINE']),
+				id: z.string(),
+				alreadyCompleted: z.boolean().optional(),
+				completionId: z.string().optional()
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				idempotentHint: true,
+				openWorldHint: false
+			}
+		},
+		async ({ kind, id, notes }) => {
+			const guard = requireScope(getAuth, 'plan');
+			if (!guard.ok) return guard.errorResult;
+			const { auth } = guard;
+
+			if (kind === 'TODO') {
+				const [existing] = await db
+					.select({
+						id: activityTodos.id,
+						status: activityTodos.status,
+						title: activityTodos.title
+					})
+					.from(activityTodos)
+					.where(and(eq(activityTodos.id, id), eq(activityTodos.userId, auth.user.id)))
+					.limit(1);
+
+				if (!existing) {
+					return {
+						isError: true,
+						content: [{ type: 'text', text: `Todo "${id}" not found. Call search_items first.` }]
+					};
+				}
+
+				if (existing.status === 'DONE') {
+					return {
+						content: [{ type: 'text', text: `TODO "${existing.title}" (${id}) was already DONE.` }],
+						structuredContent: { kind, id, alreadyCompleted: true }
+					};
+				}
+
+				await toggleTodoStatus(auth.user.id, id);
+				return {
+					content: [{ type: 'text', text: `Marked TODO "${existing.title}" (${id}) as DONE.` }],
+					structuredContent: { kind, id, alreadyCompleted: false }
+				};
+			}
+
+			if (kind === 'PLAN_ITEM') {
+				const [existing] = await db
+					.select({
+						id: dailyPlanItems.id,
+						completed: dailyPlanItems.completed,
+						title: dailyPlanItems.title
+					})
+					.from(dailyPlanItems)
+					.where(and(eq(dailyPlanItems.id, id), eq(dailyPlanItems.userId, auth.user.id)))
+					.limit(1);
+
+				if (!existing) {
+					return {
+						isError: true,
+						content: [
+							{ type: 'text', text: `Plan item "${id}" not found. Call search_items first.` }
+						]
+					};
+				}
+
+				if (existing.completed) {
+					return {
+						content: [
+							{ type: 'text', text: `PLAN_ITEM "${existing.title}" (${id}) was already completed.` }
+						],
+						structuredContent: { kind, id, alreadyCompleted: true }
+					};
+				}
+
+				await togglePlanItem(auth.user.id, id);
+				return {
+					content: [
+						{ type: 'text', text: `Marked PLAN_ITEM "${existing.title}" (${id}) as completed.` }
+					],
+					structuredContent: { kind, id, alreadyCompleted: false }
+				};
+			}
+
+			const { activeDateStr } = resolveActiveDay(
+				new Date(),
+				auth.user.timezone,
+				auth.user.wakeTime,
+				auth.user.bedTime
+			);
+			const res = await completeRoutine(auth.user.id, auth.user.timezone, {
+				routineId: id,
+				...(notes !== undefined ? { notes } : {}),
+				activeDateStr
+			});
+
+			if (!res.ok) {
+				return {
+					isError: true,
+					content: [{ type: 'text', text: `Routine "${id}" not found. Call search_items first.` }]
+				};
+			}
+
+			return {
+				content: [
+					{ type: 'text', text: `Completed ROUTINE ${id} (completion ${res.completionId}).` }
+				],
+				structuredContent: { kind, id, completionId: res.completionId }
+			};
+		}
+	);
+}
+
+function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	server.registerTool(
+		'log_sleep',
+		{
+			title: 'Log Sleep',
+			description:
+				'Logs or updates sleep duration and wake time for today (or a date within the last 7 days), automatically recalculating the daily waking time budget.',
+			inputSchema: z.object({
+				durationMinutes: z
+					.number()
+					.int()
+					.min(15)
+					.max(1440)
+					.describe('Total sleep duration in minutes (e.g. 450 for 7h30m).'),
+				date: z
+					.string()
+					.regex(/^\d{4}-\d{2}-\d{2}$/)
+					.optional()
+					.describe('Date YYYY-MM-DD (defaults to today; allowed range: -7 days..today).'),
+				wakeTime: z
+					.string()
+					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+					.optional()
+					.describe('Optional wake-up time in HH:MM 24h format.'),
+				quality: z
+					.number()
+					.int()
+					.min(1)
+					.max(5)
+					.optional()
+					.describe('Optional sleep quality score from 1 (poor) to 5 (great).'),
+				notes: z.string().trim().max(500).optional()
+			}),
+			outputSchema: z.object({
+				id: z.string(),
+				date: z.string(),
+				durationMinutes: z.number()
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				idempotentHint: true,
+				openWorldHint: false
+			}
+		},
+		async ({ durationMinutes, date, wakeTime, quality, notes }) => {
+			const guard = requireScope(getAuth, 'plan');
+			if (!guard.ok) return guard.errorResult;
+			const { auth } = guard;
+
+			const { activeDateStr } = resolveActiveDay(
+				new Date(),
+				auth.user.timezone,
+				auth.user.wakeTime,
+				auth.user.bedTime
+			);
+			const targetDate = date ?? activeDateStr;
+			const delta = diffDays(activeDateStr, targetDate);
+			if (delta < -7 || delta > 0) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: `Date "${targetDate}" is outside the allowed sleep log window (-7 days to ${activeDateStr}).`
+						}
+					]
+				};
+			}
+
+			const parsed = sleepLogSchema.safeParse({
+				date: targetDate,
+				durationMinutes,
+				wakeTime,
+				quality,
+				notes
+			});
+
+			if (!parsed.success) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: `Validation error: ${parsed.error.issues[0]?.message ?? 'Invalid sleep log'}`
+						}
+					]
+				};
+			}
+
+			const res = await upsertSleepLog(auth.user.id, auth.user.timezone, parsed.data);
+
+			return {
+				content: [
+					{
+						type: 'text',
+						text: `Logged sleep for ${targetDate}: ${durationMinutes}m${wakeTime ? ` (woke at ${wakeTime})` : ''}.`
+					}
+				],
+				structuredContent: {
+					id: res.id,
+					date: targetDate,
+					durationMinutes
+				}
 			};
 		}
 	);

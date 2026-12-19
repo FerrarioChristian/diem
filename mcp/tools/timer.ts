@@ -4,10 +4,13 @@ import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 import { completeRoutine } from '#lib/server/services/routine.service.js';
 import { mutateRoutineTimer } from '#lib/server/services/routine-timer.service.js';
 import {
+	addManualSession,
 	startActivitySession,
 	startPlanItemSession,
+	startTodoSession,
 	stopActivitySession
 } from '#lib/server/services/session.service.js';
+import { diffDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { requireScope } from '../auth.js';
 
@@ -18,11 +21,12 @@ const TIMER_MUTATION_ANNOTATIONS = {
 	openWorldHint: false
 } as const;
 
-const TimerKindSchema = z.enum(['ACTIVITY', 'PLAN_ITEM', 'ROUTINE']);
+const TimerKindSchema = z.enum(['ACTIVITY', 'TODO', 'PLAN_ITEM', 'ROUTINE']);
 
 export function registerTimerTools(server: McpServer, getAuth: () => ValidatedApiToken): void {
 	registerStartTimerTool(server, getAuth);
 	registerStopTimerTool(server, getAuth);
+	registerLogManualSessionTool(server, getAuth);
 }
 
 function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
@@ -31,25 +35,25 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 		{
 			title: 'Start Timer',
 			description:
-				'Starts a live timer for an ACTIVITY (optionally linked to a todo), a daily PLAN_ITEM (work block / event / personal), or a ROUTINE. Always call get_activities or get_today_agenda first to get real UUIDs; never invent placeholder UUIDs.',
+				'Starts a live timer for any TimeTrack item: ACTIVITY, TODO, PLAN_ITEM (work block / event / personal), or ROUTINE. Always call search_items first when the user names an item so you get its exact kind and pure UUID; never invent placeholder UUIDs.',
 			inputSchema: z.object({
-				kind: TimerKindSchema.describe('Entity type to time: ACTIVITY, PLAN_ITEM, or ROUTINE.'),
+				kind: TimerKindSchema.describe('Item type to time: ACTIVITY, TODO, PLAN_ITEM, or ROUTINE.'),
 				targetId: z
 					.string()
 					.uuid()
-					.describe('UUID of the activity, daily plan item, or routine to start.'),
+					.describe('Pure UUID of the activity, todo, daily plan item, or routine to start.'),
 				todoId: z
 					.string()
 					.uuid()
 					.optional()
-					.describe('Optional UUID of an open todo (ACTIVITY only).'),
+					.describe('Optional UUID of an open todo (only needed when kind is ACTIVITY).'),
 				pomodoroMinutes: z
 					.number()
 					.int()
 					.min(1)
 					.max(240)
 					.optional()
-					.describe('Optional Pomodoro countdown in minutes (ACTIVITY or PLAN_ITEM).'),
+					.describe('Optional Pomodoro countdown in minutes (ACTIVITY, TODO, or PLAN_ITEM).'),
 				mode: z
 					.enum(['stopwatch', 'countdown'])
 					.optional()
@@ -59,6 +63,7 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 				kind: TimerKindSchema,
 				targetId: z.string(),
 				sessionId: z.string().optional(),
+				activityId: z.string().optional(),
 				todoId: z.string().optional(),
 				mode: z.enum(['stopwatch', 'countdown']).optional()
 			}),
@@ -81,7 +86,7 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 						content: [
 							{
 								type: 'text',
-								text: 'Routine not found. Call get_today_agenda to inspect valid routine IDs.'
+								text: 'Routine not found. Call search_items first to resolve a valid ROUTINE UUID.'
 							}
 						]
 					};
@@ -101,6 +106,37 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 				};
 			}
 
+			if (kind === 'TODO') {
+				const res = await startTodoSession(auth.user.id, targetId, {
+					...(pomodoroMinutes !== undefined ? { pomodoroMinutes } : {})
+				});
+				if (!res.ok) {
+					const hint =
+						res.error === 'NOT_FOUND'
+							? 'Todo not found. Call search_items first to resolve a valid TODO UUID.'
+							: 'A timer is already running for this todo’s parent activity. Call get_active_timers and stop_timer first.';
+					return {
+						isError: true,
+						content: [{ type: 'text', text: hint }]
+					};
+				}
+				return {
+					content: [
+						{
+							type: 'text',
+							text: `Todo timer started (session ${res.sessionId}) for todo ${res.todoId} (activity ${res.activityId}).`
+						}
+					],
+					structuredContent: {
+						kind,
+						targetId,
+						sessionId: res.sessionId,
+						activityId: res.activityId,
+						todoId: res.todoId
+					}
+				};
+			}
+
 			if (kind === 'PLAN_ITEM') {
 				const res = await startPlanItemSession(auth.user.id, targetId, {
 					...(pomodoroMinutes !== undefined ? { pomodoroMinutes } : {})
@@ -108,8 +144,8 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 				if (!res.ok) {
 					const hint =
 						res.error === 'NOT_FOUND'
-							? 'Plan item not found. Call get_today_agenda to inspect valid plan item IDs.'
-							: 'A timer is already running for this plan item. Call stop_timer first.';
+							? 'Plan item not found. Call search_items or get_today_agenda to resolve a valid PLAN_ITEM UUID.'
+							: 'A timer is already running for this plan item. Call get_active_timers and stop_timer first.';
 					return {
 						isError: true,
 						content: [{ type: 'text', text: hint }]
@@ -138,8 +174,8 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 			if (!res.ok) {
 				const hint =
 					res.error === 'NOT_FOUND'
-						? 'Activity not found. Call get_activities first to resolve a valid activityId.'
-						: 'A timer is already running for this activity. Call stop_timer first if you want to stop it.';
+						? 'Activity not found. Call search_items or get_activities first to resolve a valid ACTIVITY UUID.'
+						: 'A timer is already running for this activity. Call get_active_timers and stop_timer first.';
 				return {
 					isError: true,
 					content: [{ type: 'text', text: hint }]
@@ -157,6 +193,7 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 					kind,
 					targetId,
 					sessionId: res.sessionId,
+					activityId: targetId,
 					...(res.todoId !== null ? { todoId: res.todoId } : {})
 				}
 			};
@@ -170,15 +207,15 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 		{
 			title: 'Stop Timer',
 			description:
-				'Stops a running timer for an ACTIVITY, PLAN_ITEM, or ROUTINE. For ROUTINE, defaults to completing the routine (or can pause/discard). Call get_today_agenda to see active timers.',
+				'Stops a running timer for an ACTIVITY, TODO, PLAN_ITEM, or ROUTINE. Always call get_active_timers (or get_today_agenda) first to get the active kind and targetId. For ROUTINE, defaults to completing the routine (or can pause/discard).',
 			inputSchema: z.object({
 				kind: TimerKindSchema.describe(
-					'Entity type of the running timer: ACTIVITY, PLAN_ITEM, or ROUTINE.'
+					'Entity type of the running timer: ACTIVITY, TODO, PLAN_ITEM, or ROUTINE.'
 				),
 				targetId: z
 					.string()
 					.uuid()
-					.describe('UUID of the active activityId, planItemId, or routineId.'),
+					.describe('UUID of the active activityId, todoId, planItemId, sessionId, or routineId.'),
 				notes: z
 					.string()
 					.max(1000)
@@ -187,7 +224,7 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 				markTodoDone: z
 					.boolean()
 					.optional()
-					.describe('If linked to a todo, mark the todo as DONE (ACTIVITY only, default: false).'),
+					.describe('If linked to a todo, mark the todo as DONE (ACTIVITY/TODO, default: false).'),
 				markPlanItemDone: z
 					.boolean()
 					.optional()
@@ -222,7 +259,7 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 						const hint =
 							res.error === 'NOT_FOUND'
 								? 'Routine not found.'
-								: 'No active routine timer found for this routineId.';
+								: 'No active routine timer found for this routineId. Call get_active_timers first.';
 						return {
 							isError: true,
 							content: [{ type: 'text', text: hint }]
@@ -291,7 +328,7 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 					content: [
 						{
 							type: 'text',
-							text: 'No active timer found for this targetId. Call get_today_agenda to inspect activeSessions.'
+							text: 'No active timer found for this targetId. Call get_active_timers to inspect running timers.'
 						}
 					]
 				};
@@ -310,6 +347,115 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 					sessionId: res.sessionId,
 					markedTodoDone: todoDone,
 					markedPlanItemDone: planDone
+				}
+			};
+		}
+	);
+}
+
+function registerLogManualSessionTool(server: McpServer, getAuth: () => ValidatedApiToken): void {
+	server.registerTool(
+		'log_manual_session',
+		{
+			title: 'Log Manual Session',
+			description:
+				'Logs an already-completed offline work session for an ACTIVITY (within the last 7 days up to today). Call search_items or get_activities first to resolve a real activityId.',
+			inputSchema: z.object({
+				activityId: z.string().uuid().describe('UUID of the TimeTrack activity.'),
+				date: z
+					.string()
+					.regex(/^\d{4}-\d{2}-\d{2}$/)
+					.optional()
+					.describe(
+						'Session date in YYYY-MM-DD (defaults to today; allowed range: -7 days..today).'
+					),
+				startTime: z
+					.string()
+					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+					.describe('Local start time in HH:MM 24h format.'),
+				durationMinutes: z
+					.number()
+					.int()
+					.min(1)
+					.max(720)
+					.describe('Duration of the session in minutes (1-720).'),
+				todoId: z
+					.string()
+					.uuid()
+					.optional()
+					.describe('Optional todo UUID linked to this activity.'),
+				notes: z.string().trim().max(1000).optional()
+			}),
+			outputSchema: z.object({
+				sessionId: z.string(),
+				activityId: z.string(),
+				date: z.string(),
+				startTime: z.string(),
+				durationMinutes: z.number()
+			}),
+			annotations: TIMER_MUTATION_ANNOTATIONS
+		},
+		async ({ activityId, date, startTime, durationMinutes, todoId, notes }) => {
+			const guard = requireScope(getAuth, 'timer');
+			if (!guard.ok) return guard.errorResult;
+			const { auth } = guard;
+
+			const { activeDateStr } = resolveActiveDay(
+				new Date(),
+				auth.user.timezone,
+				auth.user.wakeTime,
+				auth.user.bedTime
+			);
+			const targetDate = date ?? activeDateStr;
+			const delta = diffDays(activeDateStr, targetDate);
+			if (delta < -7 || delta > 0) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: `Date "${targetDate}" is outside the allowed manual session window (-7 days to ${activeDateStr}).`
+						}
+					]
+				};
+			}
+
+			const [hh, mm] = startTime.split(':').map(Number);
+			const startAt = zonedDateTimeToUtc(targetDate, hh, mm, 0, auth.user.timezone);
+			const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+
+			const res = await addManualSession(auth.user.id, {
+				activityId,
+				startAt,
+				endAt,
+				...(todoId ? { todoId } : {}),
+				...(notes !== undefined ? { notes } : {})
+			});
+
+			if (!res.ok) {
+				const hint =
+					res.error === 'NOT_FOUND'
+						? 'Activity not found. Call search_items or get_activities first to resolve a valid activityId.'
+						: 'Invalid session time range.';
+				return {
+					isError: true,
+					content: [{ type: 'text', text: hint }]
+				};
+			}
+
+			return {
+				content: [
+					{
+						type: 'text',
+						text: `Logged manual session (id: ${res.sessionId}) of ${durationMinutes}m on ${targetDate} at ${startTime}.`
+					}
+				],
+				structuredContent: {
+					sessionId: res.sessionId,
+					activityId,
+					date: targetDate,
+					startTime,
+					durationMinutes
 				}
 			};
 		}
