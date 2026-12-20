@@ -1,27 +1,27 @@
 services:
   db:
     image: postgres:17-alpine
-    container_name: timetrack-ts-db
+    container_name: diem-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-timetrack}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-timetrack}
     volumes:
-      - timetrack-ts-pgdata:/var/lib/postgresql/data
+      - diem-pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-timetrack} -d ${POSTGRES_DB:-timetrack}"]
       interval: 5s
       timeout: 5s
       retries: 10
     networks:
-      - timetrack-ts-network
+      - diem-network
 
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: timetrack-ts-app
+    container_name: diem-app
     restart: unless-stopped
     depends_on:
       db:
@@ -35,11 +35,11 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-timetrack}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-timetrack}
       SEED_DEMO_ON_START: ${SEED_DEMO_ON_START:-false}
     networks:
-      - timetrack-ts-network
+      - diem-network
 
 volumes:
-  timetrack-ts-pgdata:
+  diem-pgdata:
 
 networks:
-  timetrack-ts-network:
+  diem-network:
     driver: bridge
