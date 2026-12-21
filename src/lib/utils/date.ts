@@ -3,9 +3,20 @@
  * to avoid UTC midnight off-by-one bugs.
  */
 
+export function resolveSafeTimeZone(timeZone: string | null | undefined): string {
+	if (!timeZone) return 'Europe/Rome';
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone });
+		return timeZone;
+	} catch {
+		return 'Europe/Rome';
+	}
+}
+
 export function toLocalDateString(date: Date, timeZone: string = 'Europe/Rome'): string {
+	const safeTz = resolveSafeTimeZone(timeZone);
 	const parts = new Intl.DateTimeFormat('en-CA', {
-		timeZone,
+		timeZone: safeTz,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit'
@@ -115,8 +126,9 @@ export function zonedDateTimeToUtc(
 	timeZone: string = 'Europe/Rome'
 ): Date {
 	const [year, month, day] = dateStr.split('-').map(Number);
+	const safeTz = resolveSafeTimeZone(timeZone);
 	const formatter = new Intl.DateTimeFormat('en-US', {
-		timeZone,
+		timeZone: safeTz,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit',
