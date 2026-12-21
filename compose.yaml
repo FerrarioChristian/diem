@@ -3,7 +3,7 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-timetrack}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -31,6 +31,9 @@ services:
       PORT: 3000
       ORIGIN: ${ORIGIN:-http://localhost:3000}
       DATABASE_URL: postgres://${POSTGRES_USER:-timetrack}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-timetrack}
+      # Required in production to save encrypted AI API keys / MCP tokens in Settings.
+      # Generate with: openssl rand -hex 32
+      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:-}
       # Currently unused: the demo account is seeded lazily on POST /login?/demo
       SEED_DEMO_ON_START: ${SEED_DEMO_ON_START:-true}
 
