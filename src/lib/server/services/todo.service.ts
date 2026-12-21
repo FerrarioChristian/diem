@@ -28,6 +28,7 @@ export interface ActivityTodoView {
 	allowOverlap: boolean;
 	focusLevel: FocusLevel;
 	focusLevelOverride: FocusLevel | null;
+	sortOrder?: number;
 	trackedSeconds: number;
 	completedAt: string | null;
 	createdAt: string;
@@ -64,6 +65,7 @@ export async function listTodosForActivity(
 				preferredTime: activityTodos.preferredTime,
 				allowOverlap: activityTodos.allowOverlap,
 				focusLevelOverride: activityTodos.focusLevelOverride,
+				sortOrder: activityTodos.sortOrder,
 				completedAt: activityTodos.completedAt,
 				createdAt: activityTodos.createdAt
 			})
@@ -119,6 +121,7 @@ export async function listTodosForActivity(
 		allowOverlap: t.allowOverlap,
 		focusLevel: t.focusLevelOverride ?? t.activityFocus,
 		focusLevelOverride: t.focusLevelOverride,
+		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
@@ -192,6 +195,7 @@ export async function listPlannedTodosForRange(params: {
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
 			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
 			completedAt: activityTodos.completedAt,
 			createdAt: activityTodos.createdAt
 		})
@@ -243,6 +247,7 @@ export async function listPlannedTodosForRange(params: {
 		allowOverlap: t.allowOverlap,
 		focusLevel: t.focusLevelOverride ?? t.activityFocus,
 		focusLevelOverride: t.focusLevelOverride,
+		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
@@ -273,6 +278,7 @@ export async function listCompletedTodosInRange(
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
 			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
 			completedAt: activityTodos.completedAt,
 			createdAt: activityTodos.createdAt
 		})
@@ -328,6 +334,7 @@ export async function listCompletedTodosInRange(
 		allowOverlap: t.allowOverlap,
 		focusLevel: t.focusLevelOverride ?? t.activityFocus,
 		focusLevelOverride: t.focusLevelOverride,
+		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
@@ -483,6 +490,7 @@ export async function listUnscheduledOpenTodos(userId: string): Promise<Activity
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
 			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
 			completedAt: activityTodos.completedAt,
 			createdAt: activityTodos.createdAt
 		})
@@ -593,6 +601,7 @@ export async function getTodoDetails(
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
 			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
 			completedAt: activityTodos.completedAt,
 			createdAt: activityTodos.createdAt
 		})

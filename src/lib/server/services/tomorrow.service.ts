@@ -339,7 +339,7 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			isAfterMidnight: time ? isAfterMidnightInDayCycle(time, rollover) : false,
 			timeSlot: t.timeSlot,
 			allowOverlap: t.allowOverlap,
-			sortOrder: idx,
+			sortOrder: t.sortOrder ?? idx,
 			title: t.title,
 			subtitle: t.activityName,
 			categoryId: activityCategoryMap.get(t.activityId) ?? null,
