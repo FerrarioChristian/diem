@@ -54,8 +54,9 @@ function resolveRuntimeKey(keyOverride?: string): Buffer {
 		);
 	}
 
-	const devSeed = process.env.DATABASE_URL || 'timetrack-local-dev-ai-settings-key';
-	return createHash('sha256').update(`timetrack-dev:${devSeed}`, 'utf8').digest();
+	return createHash('sha256')
+		.update('timetrack-dev:timetrack-local-dev-ai-settings-key', 'utf8')
+		.digest();
 }
 
 /**

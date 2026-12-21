@@ -1,7 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { userAiSettings, type UserAiSettings } from '#lib/server/db/schema.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto/secrets.js';
+import {
+	MissingEncryptionKeyError,
+	SecretDecryptionError,
+	decryptSecret,
+	encryptSecret
+} from '#lib/server/crypto/secrets.js';
 import type { AiSettingsPatch, UserAiSettingsView } from '#lib/schemas/ai.js';
 
 export const DEFAULT_LLM_BASE_URL = 'http://192.168.0.3:8080/v1';
@@ -54,8 +59,27 @@ function safeDecrypt(encrypted: string | null | undefined): string | null {
 	try {
 		return decryptSecret(encrypted);
 	} catch (err) {
+		if (err instanceof MissingEncryptionKeyError) {
+			throw err;
+		}
 		console.error('[ai-settings] Failed to decrypt stored secret:', err);
 		return null;
+	}
+}
+
+function canDecryptSecret(encrypted: string | null | undefined): boolean {
+	if (!encrypted) return true;
+	try {
+		decryptSecret(encrypted);
+		return true;
+	} catch (err) {
+		if (err instanceof MissingEncryptionKeyError) {
+			throw err;
+		}
+		if (err instanceof SecretDecryptionError) {
+			return false;
+		}
+		return false;
 	}
 }
 
@@ -71,18 +95,21 @@ function rowToView(row: UserAiSettings | undefined): UserAiSettingsView {
 			baseUrl: row?.llmBaseUrl ?? '',
 			model: row?.llmModel ?? '',
 			enableThinking: row?.llmEnableThinking ?? false,
-			hasApiKey: Boolean(row?.llmApiKeyEnc)
+			hasApiKey: Boolean(row?.llmApiKeyEnc),
+			decryptionFailed: row?.llmApiKeyEnc ? !canDecryptSecret(row.llmApiKeyEnc) : false
 		},
 		mcp: {
 			useCustomUrl: row?.mcpUseCustomUrl ?? false,
 			url: row?.mcpUrl ?? '',
 			hasToken: Boolean(row?.mcpTokenEnc),
-			tokenPrefix: row?.mcpTokenPrefix ?? null
+			tokenPrefix: row?.mcpTokenPrefix ?? null,
+			decryptionFailed: row?.mcpTokenEnc ? !canDecryptSecret(row.mcpTokenEnc) : false
 		},
 		decision: {
 			useCustom: row?.decisionUseCustom ?? false,
 			model: row?.decisionModel ?? '',
-			hasApiKey: Boolean(row?.decisionApiKeyEnc)
+			hasApiKey: Boolean(row?.decisionApiKeyEnc),
+			decryptionFailed: row?.decisionApiKeyEnc ? !canDecryptSecret(row.decisionApiKeyEnc) : false
 		},
 		serverDefaults: {
 			llmBaseUrl: defaults.llmBaseUrl,

@@ -133,17 +133,20 @@ export interface UserAiSettingsView {
 		model: string;
 		enableThinking: boolean;
 		hasApiKey: boolean;
+		decryptionFailed?: boolean;
 	};
 	mcp: {
 		useCustomUrl: boolean;
 		url: string;
 		hasToken: boolean;
 		tokenPrefix: string | null;
+		decryptionFailed?: boolean;
 	};
 	decision: {
 		useCustom: boolean;
 		model: string;
 		hasApiKey: boolean;
+		decryptionFailed?: boolean;
 	};
 	serverDefaults: {
 		llmBaseUrl: string;
