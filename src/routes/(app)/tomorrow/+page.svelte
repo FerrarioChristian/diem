@@ -36,7 +36,7 @@
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import { getFocusMeta, type FocusLevel } from '#lib/utils/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/utils/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/utils/schedule-actions.js';
 	import {
 		computeAdjacentSwapSchedule,
@@ -506,7 +506,7 @@
 
 		let ok = false;
 		if (target.kind === 'ROUTINE' && target.routineId) {
-			ok = await postJson(`/api/routines/${target.routineId}/estimate`, {
+			ok = await patchJson(`/api/routines/${target.routineId}/estimate`, {
 				estimatedMinutes: Math.min(360, mins)
 			});
 		} else if (target.kind === 'TODO' && target.todoId) {

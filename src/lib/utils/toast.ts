@@ -48,13 +48,25 @@ export function toastWithUndo(
 	undoToast.register(toastId, executeUndo);
 }
 
-export async function postJson(url: string, body: unknown = {}): Promise<boolean> {
+async function sendJson(
+	method: 'POST' | 'PATCH',
+	url: string,
+	body: unknown = {}
+): Promise<boolean> {
 	const res = await fetch(url, {
-		method: 'POST',
+		method,
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
 	});
 	return res.ok;
+}
+
+export function postJson(url: string, body: unknown = {}): Promise<boolean> {
+	return sendJson('POST', url, body);
+}
+
+export function patchJson(url: string, body: unknown = {}): Promise<boolean> {
+	return sendJson('PATCH', url, body);
 }
 
 export async function postFormAction(

@@ -23,7 +23,7 @@
 	} from '#lib/components/calendar/calendar-dnd.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/utils/toast.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -285,7 +285,7 @@
 
 		let ok = false;
 		if (target.kind === 'ROUTINE' && target.rawRoutine) {
-			ok = await postJson(`/api/routines/${target.rawRoutine.routineId}/estimate`, {
+			ok = await patchJson(`/api/routines/${target.rawRoutine.routineId}/estimate`, {
 				estimatedMinutes: Math.min(360, mins)
 			});
 		} else if (target.kind === 'TODO' && target.rawTodo) {
