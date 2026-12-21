@@ -50,6 +50,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					config.apiKey && config.apiKey !== 'local-no-key'
 						? { Authorization: `Bearer ${config.apiKey}` }
 						: undefined,
+				redirect: 'error',
 				signal: AbortSignal.timeout(4000)
 			});
 			if (!res.ok) {

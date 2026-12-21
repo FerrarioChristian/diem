@@ -48,8 +48,18 @@ describe('validateAiEndpointUrl (SSRF & URL guard)', () => {
 		expect(validateAiEndpointUrl('http://metadata.google.internal/computeMetadata/v1/').ok).toBe(
 			false
 		);
+		expect(validateAiEndpointUrl('http://metadata.google.internal./computeMetadata/v1/').ok).toBe(
+			false
+		);
+		expect(validateAiEndpointUrl('http://100.100.100.200/latest/meta-data/').ok).toBe(false);
+		expect(validateAiEndpointUrl('http://[::ffff:0.0.0.0]:8080/v1').ok).toBe(false);
+		expect(validateAiEndpointUrl('http://[::169.254.169.254]/latest/meta-data/').ok).toBe(false);
+		expect(validateAiEndpointUrl('http://[64:ff9b::169.254.169.254]/latest/meta-data/').ok).toBe(
+			false
+		);
 		expect(validateAiEndpointUrl('http://0.0.0.0:8080/v1').ok).toBe(false);
 		expect(validateAiEndpointUrl('http://[fe80::1]:8080/v1').ok).toBe(false);
+		expect(validateAiEndpointUrl('http://[fe8::1]:8080/v1').ok).toBe(false);
 	});
 });
 

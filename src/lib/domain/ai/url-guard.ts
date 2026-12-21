@@ -13,6 +13,9 @@ const BLOCKED_HOSTNAMES = new Set([
 	'0.0.0.0',
 	'::',
 	'[::]',
+	'::ffff:0:0',
+	'::ffff:0.0.0.0',
+	'100.100.100.200',
 	'metadata.google.internal',
 	'metadata.goog',
 	'instance-data',
@@ -20,17 +23,29 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 function normalizeHost(hostname: string): string {
-	return hostname.toLowerCase().replace(/^\[|\]$/g, '');
+	return hostname
+		.toLowerCase()
+		.replace(/^\[|\]$/g, '')
+		.replace(/\.+$/, '');
 }
 
 function isLinkLocalOrMetadataHost(host: string): boolean {
 	if (BLOCKED_HOSTNAMES.has(host)) return true;
 	// IPv4 link-local (169.254.0.0/16) — includes AWS/GCP/Azure metadata 169.254.169.254
 	if (host.startsWith('169.254.')) return true;
-	// IPv4-mapped IPv6 link-local (::ffff:169.254.x.x or ::ffff:a9fe:xxxx)
-	if (host.startsWith('::ffff:169.254.') || host.startsWith('::ffff:a9fe:')) return true;
+	// IPv4-mapped, IPv4-compatible, and NAT64 IPv6 link-local addresses
+	if (
+		host.startsWith('::ffff:169.254.') ||
+		host.startsWith('::ffff:a9fe:') ||
+		host.startsWith('::169.254.') ||
+		host.startsWith('::a9fe:') ||
+		host.startsWith('64:ff9b::169.254.') ||
+		host.startsWith('64:ff9b::a9fe:')
+	) {
+		return true;
+	}
 	// IPv6 link-local (fe80::/10) and AWS IPv6 IMDS (fd00:ec2::254)
-	if (/^fe[89ab][0-9a-f]:/.test(host) || host === 'fd00:ec2::254') return true;
+	if (/^fe[89ab][0-9a-f]{0,2}:/.test(host) || host === 'fd00:ec2::254') return true;
 	return false;
 }
 
