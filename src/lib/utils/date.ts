@@ -89,30 +89,8 @@ export function addMinutesToHm(
 	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-/**
- * Returns the UTC Date corresponding to `YYYY-MM-DD HH:mm:ss` in the given IANA timezone.
- */
-export function zonedDateTimeToUtc(
-	dateStr: string,
-	hours: number,
-	minutes: number,
-	seconds: number,
-	timeZone: string = 'Europe/Rome'
-): Date {
-	const [year, month, day] = dateStr.split('-').map(Number);
-	// Initial guess treating local components as UTC
-	const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
-	const formatted = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hourCycle: 'h23'
-	}).formatToParts(new Date(utcGuess));
-
+function getTimeZoneOffsetMs(utcMs: number, formatter: Intl.DateTimeFormat): number {
+	const formatted = formatter.formatToParts(new Date(utcMs));
 	const get = (type: string) => Number(formatted.find((p) => p.type === type)?.value ?? 0);
 	const tzAsUtc = Date.UTC(
 		get('year'),
@@ -122,6 +100,39 @@ export function zonedDateTimeToUtc(
 		get('minute'),
 		get('second')
 	);
-	const offsetMs = tzAsUtc - utcGuess;
-	return new Date(utcGuess - offsetMs);
+	return tzAsUtc - utcMs;
+}
+
+/**
+ * Returns the UTC Date corresponding to `YYYY-MM-DD HH:mm:ss` in the given IANA timezone.
+ * Uses a two-pass offset refinement so DST transitions (including UTC+ midnights) stay exact.
+ */
+export function zonedDateTimeToUtc(
+	dateStr: string,
+	hours: number,
+	minutes: number,
+	seconds: number,
+	timeZone: string = 'Europe/Rome'
+): Date {
+	const [year, month, day] = dateStr.split('-').map(Number);
+	const formatter = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hourCycle: 'h23'
+	});
+
+	// Initial guess treating local components as UTC, then refine offset at the resulting instant.
+	const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+	const offset1 = getTimeZoneOffsetMs(utcGuess, formatter);
+	const pass1 = utcGuess - offset1;
+	const offset2 = getTimeZoneOffsetMs(pass1, formatter);
+	if (offset2 === offset1) {
+		return new Date(pass1);
+	}
+	return new Date(utcGuess - offset2);
 }
