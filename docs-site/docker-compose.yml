@@ -1,0 +1,9 @@
+services:
+  diem-docs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: diem-docs
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5007:80"
