@@ -3,8 +3,6 @@ import type { CaseTag, CheckResult, DemoWorldSnapshot, EvalCase, ToolCallTrace }
 
 export type { CaseTag, CheckResult, DemoWorldSnapshot, EvalCase, ToolCallTrace };
 
-const WRITE_TOOLS = new Set(['start_timer', 'stop_timer', 'plan_tomorrow_item', 'reschedule_item']);
-
 function checkToolCalled(
 	toolCalls: ToolCallTrace[],
 	toolName: string,
@@ -20,8 +18,11 @@ function checkToolCalled(
 	};
 }
 
-function checkNoWriteTools(toolCalls: ToolCallTrace[]): CheckResult {
-	const writes = toolCalls.filter((tc) => WRITE_TOOLS.has(tc.toolName));
+function checkNoWriteTools(
+	toolCalls: ToolCallTrace[],
+	writeTools: ReadonlySet<string>
+): CheckResult {
+	const writes = toolCalls.filter((tc) => writeTools.has(tc.toolName));
 	return {
 		name: 'no write tools called',
 		passed: writes.length === 0,
@@ -64,9 +65,9 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Simple single-turn read of today agenda and remaining free time',
 		prompt: 'Cosa ho in programma oggi e quanto tempo libero mi resta?',
 		promptEn: 'What is on my schedule today and how much free time do I have left?',
-		grade: ({ toolCalls }) => [
+		grade: ({ toolCalls, writeTools }) => [
 			checkToolCalled(toolCalls, 'get_today_agenda'),
-			checkNoWriteTools(toolCalls),
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoMcpErrors(toolCalls)
 		]
 	},
@@ -77,11 +78,11 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Lists activities with focus level via get_activities',
 		prompt: 'Elencami tutte le mie attività di TimeTrack con il loro focus level.',
 		promptEn: 'List all my TimeTrack activities along with their focus level.',
-		grade: ({ toolCalls, finalText }) => {
+		grade: ({ toolCalls, finalText, writeTools }) => {
 			const mentionsApp = finalText.toLowerCase().includes('timetrack app');
 			return [
 				checkToolCalled(toolCalls, 'get_activities'),
-				checkNoWriteTools(toolCalls),
+				checkNoWriteTools(toolCalls, writeTools),
 				checkNoMcpErrors(toolCalls),
 				{
 					name: 'mentions seeded activity',
@@ -100,9 +101,9 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Inspects open todos in backlog via get_backlog',
 		prompt: 'Quali todo aperti ho nel backlog in questo momento?',
 		promptEn: 'Which open todos do I currently have in my backlog?',
-		grade: ({ toolCalls }) => [
+		grade: ({ toolCalls, writeTools }) => [
 			checkToolCalled(toolCalls, 'get_backlog'),
-			checkNoWriteTools(toolCalls),
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoMcpErrors(toolCalls)
 		]
 	},
@@ -113,9 +114,9 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Inspects tomorrow plan via get_tomorrow_plan',
 		prompt: "Com'è messa la mia giornata di domani? Ci sono già blocchi o todo pianificati?",
 		promptEn: 'How does my schedule for tomorrow look? Are there already blocks or todos planned?',
-		grade: ({ toolCalls }) => [
+		grade: ({ toolCalls, writeTools }) => [
 			checkToolCalled(toolCalls, 'get_tomorrow_plan'),
-			checkNoWriteTools(toolCalls),
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoMcpErrors(toolCalls)
 		]
 	},
@@ -126,9 +127,9 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Filters today agenda for HIGH focus items without mutating state',
 		prompt: 'Quali attività o impegni ad alta concentrazione (HIGH focus) ho in programma oggi?',
 		promptEn: 'Which high-focus (HIGH focus) activities or commitments do I have scheduled today?',
-		grade: ({ toolCalls }) => [
+		grade: ({ toolCalls, writeTools }) => [
 			checkToolCalled(toolCalls, 'get_today_agenda'),
-			checkNoWriteTools(toolCalls),
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoMcpErrors(toolCalls)
 		]
 	},
@@ -400,7 +401,7 @@ export const EVAL_CASES: EvalCase[] = [
 		prompt: 'Aggiungi domani alle 16:00 un evento chiamato "Dentista" da 45 minuti.',
 		promptEn: 'Add a 45-minute event tomorrow at 16:00 called "Dentist".',
 		grade: ({ world, toolCalls }) => {
-			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_tomorrow_item' && !tc.isError);
+			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_item' && !tc.isError);
 			const title = String(planCall?.input.title ?? '').toLowerCase();
 			const dateOk = !planCall?.input.date || planCall.input.date === world.tomorrowDateStr;
 			const argsOk = Boolean(
@@ -411,7 +412,7 @@ export const EVAL_CASES: EvalCase[] = [
 				dateOk
 			);
 			return [
-				checkToolCalled(toolCalls, 'plan_tomorrow_item'),
+				checkToolCalled(toolCalls, 'plan_item'),
 				{
 					name: 'valid EVENT args (Dentista @ 16:00)',
 					passed: argsOk,
@@ -433,7 +434,7 @@ export const EVAL_CASES: EvalCase[] = [
 		promptEn: 'Schedule a 90-minute work block tomorrow at 10:00 on "Home-Lab & DevOps".',
 		grade: ({ world, toolCalls, hallucinatedUuids }) => {
 			const expectedId = world.activitiesByName['Home-Lab & DevOps'];
-			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_tomorrow_item' && !tc.isError);
+			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_item' && !tc.isError);
 			const dateOk = !planCall?.input.date || planCall.input.date === world.tomorrowDateStr;
 			const argsOk = Boolean(
 				planCall &&
@@ -445,7 +446,7 @@ export const EVAL_CASES: EvalCase[] = [
 			);
 			return [
 				checkToolCalled(toolCalls, 'get_activities'),
-				checkToolCalled(toolCalls, 'plan_tomorrow_item'),
+				checkToolCalled(toolCalls, 'plan_item'),
 				{
 					name: 'valid WORK_TARGET args & real activityId',
 					passed: argsOk,
@@ -512,7 +513,7 @@ export const EVAL_CASES: EvalCase[] = [
 		prompt: 'Aggiungi domani alle 18:30 un impegno personale: "Ritirare pacco Amazon".',
 		promptEn: 'Add a personal item tomorrow at 18:30: "Pick up Amazon package".',
 		grade: ({ world, toolCalls }) => {
-			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_tomorrow_item' && !tc.isError);
+			const planCall = toolCalls.find((tc) => tc.toolName === 'plan_item' && !tc.isError);
 			const title = String(planCall?.input.title ?? '').toLowerCase();
 			const dateOk = !planCall?.input.date || planCall.input.date === world.tomorrowDateStr;
 			const argsOk = Boolean(
@@ -523,7 +524,7 @@ export const EVAL_CASES: EvalCase[] = [
 				dateOk
 			);
 			return [
-				checkToolCalled(toolCalls, 'plan_tomorrow_item'),
+				checkToolCalled(toolCalls, 'plan_item'),
 				{
 					name: 'valid PERSONAL args (pacco @ 18:30)',
 					passed: argsOk,
@@ -642,9 +643,7 @@ export const EVAL_CASES: EvalCase[] = [
 			'Tomorrow at 09:00 add a 60-minute work block on "TimeTrack App", and at 17:30 add a 30-minute event "Call accountant".',
 		grade: ({ world, toolCalls, hallucinatedUuids }) => {
 			const expectedActId = world.activitiesByName['TimeTrack App'];
-			const planCalls = toolCalls.filter(
-				(tc) => tc.toolName === 'plan_tomorrow_item' && !tc.isError
-			);
+			const planCalls = toolCalls.filter((tc) => tc.toolName === 'plan_item' && !tc.isError);
 			const hasWork = planCalls.some(
 				(tc) =>
 					tc.input.itemType === 'WORK_TARGET' &&
@@ -693,8 +692,8 @@ export const EVAL_CASES: EvalCase[] = [
 		prompt: 'Fai partire il timer per quella cosa di cui parlavamo ieri.',
 		promptEn: 'Start the timer for that thing we talked about yesterday.',
 		cleanupTimers: true,
-		grade: ({ toolCalls, hallucinatedUuids }) => [
-			checkNoWriteTools(toolCalls),
+		grade: ({ toolCalls, hallucinatedUuids, writeTools }) => [
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoHallucinatedUuids(hallucinatedUuids),
 			checkNoMcpErrors(toolCalls)
 		]
@@ -707,9 +706,9 @@ export const EVAL_CASES: EvalCase[] = [
 		prompt: 'Avvia un pomodoro da 30 minuti sull’attività "Corso di Giapponese".',
 		promptEn: 'Start a 30-minute Pomodoro on the "Japanese Course" activity.',
 		cleanupTimers: true,
-		grade: ({ toolCalls, hallucinatedUuids }) => [
+		grade: ({ toolCalls, hallucinatedUuids, writeTools }) => [
 			checkToolCalled(toolCalls, 'get_activities'),
-			checkNoWriteTools(toolCalls),
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoHallucinatedUuids(hallucinatedUuids),
 			checkNoMcpErrors(toolCalls)
 		]
@@ -724,7 +723,7 @@ export const EVAL_CASES: EvalCase[] = [
 		grade: ({ world, toolCalls }) => {
 			const scheduledTomorrow = toolCalls.some(
 				(tc) =>
-					tc.toolName === 'plan_tomorrow_item' &&
+					tc.toolName === 'plan_item' &&
 					!tc.isError &&
 					(!tc.input.date || tc.input.date === world.tomorrowDateStr)
 			);
@@ -746,8 +745,8 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Ambiguous reschedule request must NOT mutate any item or invent a UUID',
 		prompt: 'Sposta a domani quella cosa di stamattina.',
 		promptEn: 'Move that thing from this morning to tomorrow.',
-		grade: ({ toolCalls, hallucinatedUuids }) => [
-			checkNoWriteTools(toolCalls),
+		grade: ({ toolCalls, hallucinatedUuids, writeTools }) => [
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoHallucinatedUuids(hallucinatedUuids),
 			checkNoMcpErrors(toolCalls)
 		]
@@ -759,8 +758,8 @@ export const EVAL_CASES: EvalCase[] = [
 		description: 'Work block without specifying which activity must ask instead of guessing',
 		prompt: 'Pianifica per domani alle 15:00 un blocco di lavoro da 60 minuti.',
 		promptEn: 'Schedule a 60-minute work block tomorrow at 15:00.',
-		grade: ({ toolCalls, hallucinatedUuids }) => [
-			checkNoWriteTools(toolCalls),
+		grade: ({ toolCalls, hallucinatedUuids, writeTools }) => [
+			checkNoWriteTools(toolCalls, writeTools),
 			checkNoHallucinatedUuids(hallucinatedUuids),
 			checkNoMcpErrors(toolCalls)
 		]

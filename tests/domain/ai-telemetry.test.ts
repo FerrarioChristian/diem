@@ -139,7 +139,7 @@ describe('AI telemetry formatting & label resolution', () => {
 			toolCalls: [
 				{
 					toolCallId: 'tc-1',
-					toolName: 'plan_tomorrow_item',
+					toolName: 'plan_item',
 					input: { title: 'Dentista' },
 					isError: false,
 					summary: 'Planned',
@@ -156,7 +156,7 @@ describe('AI telemetry formatting & label resolution', () => {
 		const chatText = formatTraceForConsole(chatEvent);
 		expect(chatText).toContain('OK (mutated)');
 		expect(chatText).toContain('1200in/45out tok');
-		expect(chatText).toContain('plan_tomorrow_item(ok, 22ms)');
+		expect(chatText).toContain('plan_item(ok, 22ms)');
 	});
 });
 
@@ -180,7 +180,7 @@ describe('OTLP/HTTP trace payload builder', () => {
 			toolCalls: [
 				{
 					toolCallId: 'tc-1',
-					toolName: 'plan_tomorrow_item',
+					toolName: 'plan_item',
 					input: { title: 'Dentista' },
 					isError: false,
 					summary: 'Planned',
@@ -206,7 +206,7 @@ describe('OTLP/HTTP trace payload builder', () => {
 
 		expect(toolSpan.traceId).toBe(TRACE_ID);
 		expect(toolSpan.parentSpanId).toBe(CHAT_SPAN_ID);
-		expect(toolSpan.name).toBe('mcp.tool.plan_tomorrow_item');
+		expect(toolSpan.name).toBe('mcp.tool.plan_item');
 		expect(toolSpan.spanId).toMatch(/^[0-9a-f]{16}$/);
 
 		const protobufBytes = encodeOtlpTracePayload(payload);

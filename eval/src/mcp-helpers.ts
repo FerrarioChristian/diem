@@ -3,7 +3,18 @@ import type { ToolSet } from 'ai';
 import type { DemoWorldSnapshot, ToolCallTrace } from './cases.js';
 
 const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const WRITE_TOOLS = new Set(['start_timer', 'stop_timer', 'plan_tomorrow_item', 'reschedule_item']);
+
+export async function loadToolsWithWriteSet(client: MCPClient): Promise<{
+	tools: ToolSet;
+	writeTools: Set<string>;
+}> {
+	const toolDefs = await client.listTools();
+	const tools = client.toolsFromDefinitions(toolDefs) as ToolSet;
+	const writeTools = new Set(
+		toolDefs.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)
+	);
+	return { tools, writeTools };
+}
 
 export async function connectEvalMcp(mcpUrl: string, token: string): Promise<MCPClient> {
 	return createMCPClient({
@@ -226,12 +237,15 @@ export function extractUuids(value: unknown): string[] {
 	return [...new Set(matches.map((m) => m.toLowerCase()))];
 }
 
-export function detectHallucinatedUuids(toolCalls: ToolCallTrace[]): string[] {
+export function detectHallucinatedUuids(
+	toolCalls: ToolCallTrace[],
+	writeTools: ReadonlySet<string>
+): string[] {
 	const seenFromReads = new Set<string>();
 	const hallucinated = new Set<string>();
 
 	for (const tc of toolCalls) {
-		if (WRITE_TOOLS.has(tc.toolName)) {
+		if (writeTools.has(tc.toolName)) {
 			for (const uuid of extractUuids(tc.input)) {
 				if (!seenFromReads.has(uuid)) {
 					hallucinated.add(uuid);

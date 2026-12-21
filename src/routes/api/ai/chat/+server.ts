@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { stepCountIs, streamText } from 'ai';
 import type { RequestHandler } from './$types';
-import { AI_WRITE_TOOLS, aiChatRequestSchema, type AiStreamEvent } from '#lib/schemas/ai.js';
+import { aiChatRequestSchema, type AiStreamEvent } from '#lib/schemas/ai.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
 import {
 	createSpanId,
@@ -61,12 +61,18 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 
-	let mcpClient: Awaited<ReturnType<typeof connectUserMcpClient>>;
-	let tools: Awaited<ReturnType<typeof mcpClient.tools>>;
+	let mcpClient: Awaited<ReturnType<typeof connectUserMcpClient>> | undefined;
+	let tools: ReturnType<NonNullable<typeof mcpClient>['toolsFromDefinitions']>;
+	let writeTools: Set<string>;
 	try {
 		mcpClient = await connectUserMcpClient(config.mcpUrl, config.mcpToken);
-		tools = await mcpClient.tools();
+		const toolDefs = await mcpClient.listTools();
+		tools = mcpClient.toolsFromDefinitions(toolDefs);
+		writeTools = new Set(
+			toolDefs.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)
+		);
 	} catch (err) {
+		await mcpClient?.close().catch(() => {});
 		return json(
 			{
 				error: `Unable to reach TimeTrack MCP server at ${config.mcpUrl}: ${sanitizeUpstreamError(err, 'Connection failed')}`
@@ -144,7 +150,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 						});
 					} else if (part.type === 'tool-result') {
 						const { isError, summary } = summarizeMcpToolOutput(part.output);
-						if (!isError && AI_WRITE_TOOLS.has(part.toolName)) {
+						if (!isError && writeTools.has(part.toolName)) {
 							mutated = true;
 						}
 						const startPerf = toolStartPerfById.get(part.toolCallId);

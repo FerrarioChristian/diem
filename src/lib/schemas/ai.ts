@@ -234,13 +234,6 @@ export type AiRouteCommandResponse =
 			spanId?: string;
 	  };
 
-export const AI_WRITE_TOOLS = new Set([
-	'start_timer',
-	'stop_timer',
-	'plan_tomorrow_item',
-	'reschedule_item'
-]);
-
 /**
  * Only send llama.cpp-specific `chat_template_kwargs.enable_thinking` to local / private LAN
  * hosts. Strict hosted APIs (OpenAI, OpenRouter, etc.) reject unknown top-level request keys.

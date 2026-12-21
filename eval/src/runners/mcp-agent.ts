@@ -11,6 +11,7 @@ import {
 	executeDirectMcpTool,
 	fetchDemoWorldSnapshot,
 	filterToolSet,
+	loadToolsWithWriteSet,
 	parseMcpToolOutput
 } from '../mcp-helpers.js';
 import type {
@@ -199,9 +200,12 @@ async function runSingleMcpCase(params: {
 	let contextBreakdown: ContextBreakdown | undefined;
 	let runtimeError: string | undefined;
 
+	let writeTools = new Set<string>();
+
 	try {
-		const rawTools = await client.tools();
-		const tools = filterToolSet(rawTools, profile.allowedTools);
+		const loaded = await loadToolsWithWriteSet(client);
+		writeTools = loaded.writeTools;
+		const tools = filterToolSet(loaded.tools, profile.allowedTools);
 		const maxSteps = maxStepsOverride ?? profile.maxSteps ?? 6;
 		const temperature = temperatureOverride ?? profile.temperature ?? 0;
 
@@ -293,12 +297,12 @@ async function runSingleMcpCase(params: {
 	}
 
 	const latencyMs = Math.round(performance.now() - startedAt);
-	const hallucinatedUuids = detectHallucinatedUuids(toolCalls);
+	const hallucinatedUuids = detectHallucinatedUuids(toolCalls, writeTools);
 	const mcpErrorCount = toolCalls.filter((tc) => tc.isError).length;
 
 	const checks = runtimeError
 		? [{ name: 'no runtime error', passed: false, detail: runtimeError }]
-		: evalCase.grade({ world, toolCalls, finalText, hallucinatedUuids });
+		: evalCase.grade({ world, toolCalls, finalText, hallucinatedUuids, writeTools });
 
 	const passed = !runtimeError && checks.every((c) => c.passed);
 

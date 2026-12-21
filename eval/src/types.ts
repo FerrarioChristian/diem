@@ -132,5 +132,6 @@ export interface EvalCase {
 		toolCalls: ToolCallTrace[];
 		finalText: string;
 		hallucinatedUuids: string[];
+		writeTools: ReadonlySet<string>;
 	}) => CheckResult[];
 }
