@@ -125,6 +125,37 @@ async function stopConflictingTimers(
 	}
 }
 
+async function closeOrphanedOpenSessions(
+	tx: Tx,
+	userId: string,
+	target: { activityId?: string | null; planItemId?: string | null },
+	now: Date
+): Promise<void> {
+	const matchers = [];
+	if (target.activityId) matchers.push(eq(activitySessions.activityId, target.activityId));
+	if (target.planItemId) matchers.push(eq(activitySessions.planItemId, target.planItemId));
+	if (matchers.length === 0) return;
+
+	const openRows = await tx
+		.select({ id: activitySessions.id, startAt: activitySessions.startAt })
+		.from(activitySessions)
+		.where(
+			and(
+				eq(activitySessions.userId, userId),
+				isNull(activitySessions.endAt),
+				matchers.length === 1 ? matchers[0] : or(...matchers)
+			)
+		);
+
+	for (const seg of openRows) {
+		const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+		await tx
+			.update(activitySessions)
+			.set({ endAt })
+			.where(and(eq(activitySessions.id, seg.id), eq(activitySessions.userId, userId)));
+	}
+}
+
 export async function listActiveSessions(userId: string): Promise<ActiveSessionView[]> {
 	const rows = await db
 		.select({
@@ -278,6 +309,8 @@ export async function startActivitySession(
 
 		if (existing) return { ok: false, error: 'ALREADY_ACTIVE' };
 
+		await closeOrphanedOpenSessions(tx, userId, { activityId }, now);
+
 		let resolvedTodoId: string | null = null;
 		if (opts?.newTodoTitle && opts.newTodoTitle.trim().length > 0) {
 			const [createdTodo] = await tx
@@ -416,6 +449,13 @@ export async function startPlanItemSession(
 			.limit(1);
 
 		if (existing) return { ok: false, error: 'ALREADY_ACTIVE' };
+
+		await closeOrphanedOpenSessions(
+			tx,
+			userId,
+			{ activityId: planItem.activityId, planItemId },
+			now
+		);
 
 		const pomoMins =
 			opts?.pomodoroMinutes && opts.pomodoroMinutes > 0 ? Math.round(opts.pomodoroMinutes) : null;
