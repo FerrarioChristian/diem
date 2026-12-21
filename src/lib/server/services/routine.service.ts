@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
-	activeRoutineTimers,
+	activeTimers,
 	activities,
 	activitySessions,
 	categories,
@@ -1104,14 +1104,19 @@ export async function completeRoutine(
 
 		const [activeTimer] = await tx
 			.select({
-				id: activeRoutineTimers.id,
-				accumulatedSeconds: activeRoutineTimers.accumulatedSeconds,
-				segmentStartedAt: activeRoutineTimers.segmentStartedAt
+				id: activeTimers.id,
+				accumulatedSeconds: activeTimers.accumulatedSeconds,
+				segmentStartedAt: activeTimers.segmentStartedAt
 			})
-			.from(activeRoutineTimers)
+			.from(activeTimers)
 			.where(
-				and(eq(activeRoutineTimers.routineId, routine.id), eq(activeRoutineTimers.userId, userId))
+				and(
+					eq(activeTimers.targetType, 'ROUTINE'),
+					eq(activeTimers.routineId, routine.id),
+					eq(activeTimers.userId, userId)
+				)
 			)
+			.for('update')
 			.limit(1);
 
 		const evaluation = evaluateRoutine(routine, todayStr);
@@ -1127,10 +1132,8 @@ export async function completeRoutine(
 
 		if (activeTimer) {
 			await tx
-				.delete(activeRoutineTimers)
-				.where(
-					and(eq(activeRoutineTimers.id, activeTimer.id), eq(activeRoutineTimers.userId, userId))
-				);
+				.delete(activeTimers)
+				.where(and(eq(activeTimers.id, activeTimer.id), eq(activeTimers.userId, userId)));
 		}
 
 		let linkedActivitySessionId: string | null = null;

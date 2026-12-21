@@ -1,13 +1,16 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { computeElapsedSeconds } from '#lib/domain/timer.js';
 import { db } from '#lib/server/db/index.js';
 import {
+	activeTimers,
 	activities,
 	activitySessions,
 	activityTodos,
 	categories,
 	dailyPlanItems,
-	type FocusLevel
+	type FocusLevel,
+	type TimerMode
 } from '#lib/server/db/schema.js';
 
 export interface ActiveSessionOpenTodo {
@@ -19,6 +22,7 @@ export interface ActiveSessionOpenTodo {
 
 export interface ActiveSessionView {
 	id: string;
+	activeSessionId: string | null;
 	activityId: string | null;
 	planItemId: string | null;
 	activityName: string;
@@ -28,6 +32,10 @@ export interface ActiveSessionView {
 	todoId: string | null;
 	todoTitle: string | null;
 	openTodos: ActiveSessionOpenTodo[];
+	mode: TimerMode;
+	targetSeconds: number | null;
+	accumulatedSeconds: number;
+	segmentStartedAt: string | null;
 	startAt: string;
 	pomodoroDurationMinutes: number | null;
 	pomodoroEndAt: string | null;
@@ -35,12 +43,95 @@ export interface ActiveSessionView {
 
 const planCategories = alias(categories, 'plan_categories');
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function stopConflictingTimers(
+	tx: Tx,
+	userId: string,
+	targetIds: string[],
+	now: Date
+): Promise<void> {
+	if (targetIds.length === 0) return;
+
+	const conflictingTimers = await tx
+		.select({
+			id: activeTimers.id,
+			activeSessionId: activeTimers.activeSessionId,
+			todoId: activeTimers.todoId
+		})
+		.from(activeTimers)
+		.where(
+			and(
+				eq(activeTimers.userId, userId),
+				inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM']),
+				or(
+					inArray(activeTimers.activityId, targetIds),
+					inArray(activeTimers.planItemId, targetIds),
+					inArray(activeTimers.id, targetIds)
+				)
+			)
+		);
+
+	const sessionIdsToClose = conflictingTimers
+		.map((t) => t.activeSessionId)
+		.filter((id): id is string => id !== null);
+
+	if (sessionIdsToClose.length > 0) {
+		const openSegs = await tx
+			.select({ id: activitySessions.id, startAt: activitySessions.startAt })
+			.from(activitySessions)
+			.where(
+				and(
+					eq(activitySessions.userId, userId),
+					inArray(activitySessions.id, sessionIdsToClose),
+					isNull(activitySessions.endAt)
+				)
+			);
+		for (const seg of openSegs) {
+			const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+			await tx
+				.update(activitySessions)
+				.set({ endAt })
+				.where(and(eq(activitySessions.id, seg.id), eq(activitySessions.userId, userId)));
+		}
+	}
+
+	const todoIdsToReset = conflictingTimers
+		.map((t) => t.todoId)
+		.filter((id): id is string => id !== null);
+	if (todoIdsToReset.length > 0) {
+		await tx
+			.update(activityTodos)
+			.set({ status: 'OPEN' })
+			.where(
+				and(
+					eq(activityTodos.userId, userId),
+					inArray(activityTodos.id, todoIdsToReset),
+					eq(activityTodos.status, 'IN_PROGRESS')
+				)
+			);
+	}
+
+	if (conflictingTimers.length > 0) {
+		await tx.delete(activeTimers).where(
+			and(
+				eq(activeTimers.userId, userId),
+				inArray(
+					activeTimers.id,
+					conflictingTimers.map((t) => t.id)
+				)
+			)
+		);
+	}
+}
+
 export async function listActiveSessions(userId: string): Promise<ActiveSessionView[]> {
 	const rows = await db
 		.select({
-			id: activitySessions.id,
-			activityId: activitySessions.activityId,
-			planItemId: activitySessions.planItemId,
+			id: activeTimers.id,
+			activeSessionId: activeTimers.activeSessionId,
+			activityId: activeTimers.activityId,
+			planItemId: activeTimers.planItemId,
 			activityName: activities.name,
 			activityFocus: activities.focusLevel,
 			categoryName: categories.name,
@@ -49,21 +140,28 @@ export async function listActiveSessions(userId: string): Promise<ActiveSessionV
 			planType: dailyPlanItems.itemType,
 			planCategoryName: planCategories.name,
 			planCategoryColor: planCategories.color,
-			todoId: activitySessions.todoId,
+			todoId: activeTimers.todoId,
 			todoTitle: activityTodos.title,
 			todoFocusOverride: activityTodos.focusLevelOverride,
-			startAt: activitySessions.startAt,
-			pomodoroDurationMinutes: activitySessions.pomodoroDurationMinutes,
-			pomodoroEndAt: activitySessions.pomodoroEndAt
+			mode: activeTimers.mode,
+			targetSeconds: activeTimers.targetSeconds,
+			accumulatedSeconds: activeTimers.accumulatedSeconds,
+			segmentStartedAt: activeTimers.segmentStartedAt,
+			createdAt: activeTimers.createdAt
 		})
-		.from(activitySessions)
-		.leftJoin(activities, eq(activitySessions.activityId, activities.id))
+		.from(activeTimers)
+		.leftJoin(activities, eq(activeTimers.activityId, activities.id))
 		.leftJoin(categories, eq(activities.categoryId, categories.id))
-		.leftJoin(dailyPlanItems, eq(activitySessions.planItemId, dailyPlanItems.id))
+		.leftJoin(dailyPlanItems, eq(activeTimers.planItemId, dailyPlanItems.id))
 		.leftJoin(planCategories, eq(dailyPlanItems.categoryId, planCategories.id))
-		.leftJoin(activityTodos, eq(activitySessions.todoId, activityTodos.id))
-		.where(and(eq(activitySessions.userId, userId), isNull(activitySessions.endAt)))
-		.orderBy(desc(activitySessions.startAt));
+		.leftJoin(activityTodos, eq(activeTimers.todoId, activityTodos.id))
+		.where(
+			and(
+				eq(activeTimers.userId, userId),
+				inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM'])
+			)
+		)
+		.orderBy(desc(activeTimers.createdAt));
 
 	const activityIds = [
 		...new Set(rows.map((r) => r.activityId).filter((id): id is string => id !== null))
@@ -107,8 +205,21 @@ export async function listActiveSessions(userId: string): Promise<ActiveSessionV
 			? [...rawTodos.filter((t) => t.id === r.todoId), ...rawTodos.filter((t) => t.id !== r.todoId)]
 			: rawTodos;
 
+		const isCountdown = r.mode === 'countdown' && r.targetSeconds !== null && r.targetSeconds > 0;
+		const pomodoroDurationMinutes = isCountdown
+			? Math.max(1, Math.round(r.targetSeconds! / 60))
+			: null;
+		const pomodoroEndAt =
+			isCountdown && r.segmentStartedAt
+				? new Date(
+						r.segmentStartedAt.getTime() +
+							Math.max(0, r.targetSeconds! - r.accumulatedSeconds) * 1000
+					).toISOString()
+				: null;
+
 		return {
 			id: r.id,
+			activeSessionId: r.activeSessionId,
 			activityId: r.activityId,
 			planItemId: r.planItemId,
 			activityName: r.activityName ?? r.planTitle ?? 'Event',
@@ -121,9 +232,13 @@ export async function listActiveSessions(userId: string): Promise<ActiveSessionV
 			todoId: r.todoId,
 			todoTitle: r.todoTitle ?? null,
 			openTodos,
-			startAt: r.startAt.toISOString(),
-			pomodoroDurationMinutes: r.pomodoroDurationMinutes ?? null,
-			pomodoroEndAt: r.pomodoroEndAt ? r.pomodoroEndAt.toISOString() : null
+			mode: r.mode,
+			targetSeconds: r.targetSeconds,
+			accumulatedSeconds: r.accumulatedSeconds,
+			segmentStartedAt: r.segmentStartedAt ? r.segmentStartedAt.toISOString() : null,
+			startAt: (r.segmentStartedAt ?? r.createdAt).toISOString(),
+			pomodoroDurationMinutes,
+			pomodoroEndAt
 		};
 	});
 }
@@ -152,30 +267,13 @@ export async function startActivitySession(
 
 		// Stop any conflicting sessions requested by user in soft-conflict resolution
 		const toStop = (opts?.stopActivityIds ?? []).filter((id) => id !== activityId);
-		if (toStop.length > 0) {
-			const now = new Date();
-			await tx
-				.update(activitySessions)
-				.set({ endAt: now })
-				.where(
-					and(
-						eq(activitySessions.userId, userId),
-						inArray(activitySessions.activityId, toStop),
-						isNull(activitySessions.endAt)
-					)
-				);
-		}
+		const now = new Date();
+		await stopConflictingTimers(tx, userId, toStop, now);
 
 		const [existing] = await tx
-			.select({ id: activitySessions.id })
-			.from(activitySessions)
-			.where(
-				and(
-					eq(activitySessions.userId, userId),
-					eq(activitySessions.activityId, activityId),
-					isNull(activitySessions.endAt)
-				)
-			)
+			.select({ id: activeTimers.id })
+			.from(activeTimers)
+			.where(and(eq(activeTimers.userId, userId), eq(activeTimers.activityId, activityId)))
 			.limit(1);
 
 		if (existing) return { ok: false, error: 'ALREADY_ACTIVE' };
@@ -229,11 +327,22 @@ export async function startActivitySession(
 				activityId,
 				todoId: resolvedTodoId,
 				startAt: startedAt,
-				endAt: null,
-				pomodoroDurationMinutes: pomoMins,
-				pomodoroEndAt: pomoMins ? new Date(startedAt.getTime() + pomoMins * 60_000) : null
+				endAt: null
 			})
 			.returning({ id: activitySessions.id });
+
+		await tx.insert(activeTimers).values({
+			userId,
+			targetType: 'ACTIVITY',
+			activityId,
+			todoId: resolvedTodoId,
+			mode: pomoMins ? 'countdown' : 'stopwatch',
+			targetSeconds: pomoMins ? pomoMins * 60 : null,
+			accumulatedSeconds: 0,
+			segmentStartedAt: startedAt,
+			activeSessionId: created.id,
+			updatedAt: startedAt
+		});
 
 		return { ok: true, sessionId: created.id, todoId: resolvedTodoId };
 	});
@@ -287,42 +396,29 @@ export async function startPlanItemSession(
 
 		if (!planItem) return { ok: false, error: 'NOT_FOUND' };
 
-		const toStop = (opts?.stopActivityIds ?? []).filter((id) => id !== planItemId);
-		if (toStop.length > 0) {
-			const now = new Date();
-			await tx
-				.update(activitySessions)
-				.set({ endAt: now })
-				.where(
-					and(
-						eq(activitySessions.userId, userId),
-						or(
-							inArray(activitySessions.activityId, toStop),
-							inArray(activitySessions.planItemId, toStop)
-						),
-						isNull(activitySessions.endAt)
-					)
-				);
-		}
+		const toStop = (opts?.stopActivityIds ?? []).filter(
+			(id) => id !== planItemId && id !== planItem.activityId
+		);
+		const now = new Date();
+		await stopConflictingTimers(tx, userId, toStop, now);
+
+		const existingConditions = planItem.activityId
+			? or(
+					eq(activeTimers.planItemId, planItemId),
+					eq(activeTimers.activityId, planItem.activityId)
+				)
+			: eq(activeTimers.planItemId, planItemId);
 
 		const [existing] = await tx
-			.select({ id: activitySessions.id })
-			.from(activitySessions)
-			.where(
-				and(
-					eq(activitySessions.userId, userId),
-					eq(activitySessions.planItemId, planItemId),
-					isNull(activitySessions.endAt)
-				)
-			)
+			.select({ id: activeTimers.id })
+			.from(activeTimers)
+			.where(and(eq(activeTimers.userId, userId), existingConditions))
 			.limit(1);
 
 		if (existing) return { ok: false, error: 'ALREADY_ACTIVE' };
 
-		const now = new Date();
 		const pomoMins =
 			opts?.pomodoroMinutes && opts.pomodoroMinutes > 0 ? Math.round(opts.pomodoroMinutes) : null;
-		const pomoEndAt = pomoMins ? new Date(now.getTime() + pomoMins * 60_000) : null;
 
 		const [created] = await tx
 			.insert(activitySessions)
@@ -332,72 +428,229 @@ export async function startPlanItemSession(
 				planItemId,
 				todoId: null,
 				startAt: now,
-				pomodoroDurationMinutes: pomoMins,
-				pomodoroEndAt: pomoEndAt
+				endAt: null
 			})
 			.returning({ id: activitySessions.id });
+
+		await tx.insert(activeTimers).values({
+			userId,
+			targetType: 'PLAN_ITEM',
+			activityId: planItem.activityId ?? null,
+			planItemId,
+			todoId: null,
+			mode: pomoMins ? 'countdown' : 'stopwatch',
+			targetSeconds: pomoMins ? pomoMins * 60 : null,
+			accumulatedSeconds: 0,
+			segmentStartedAt: now,
+			activeSessionId: created.id,
+			updatedAt: now
+		});
 
 		return { ok: true, sessionId: created.id, todoId: null };
 	});
 }
 
-/** Updates, extends, or clears the Pomodoro countdown attached to a live activity or event session. */
+/** Pauses an active Activity / Todo / Plan-Item timer by closing its current session segment. */
+export async function pauseSessionTimer(
+	userId: string,
+	targetId: string
+): Promise<{ ok: true } | { ok: false; error: 'NOT_ACTIVE' }> {
+	return db.transaction(async (tx) => {
+		const [timer] = await tx
+			.select()
+			.from(activeTimers)
+			.where(
+				and(
+					eq(activeTimers.userId, userId),
+					inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM']),
+					or(
+						eq(activeTimers.id, targetId),
+						eq(activeTimers.activityId, targetId),
+						eq(activeTimers.planItemId, targetId),
+						eq(activeTimers.todoId, targetId),
+						eq(activeTimers.activeSessionId, targetId)
+					)
+				)
+			)
+			.for('update')
+			.limit(1);
+
+		if (!timer) return { ok: false, error: 'NOT_ACTIVE' };
+		if (!timer.segmentStartedAt) return { ok: true };
+
+		const now = new Date();
+		const totalElapsed = computeElapsedSeconds(
+			timer.accumulatedSeconds,
+			timer.segmentStartedAt.getTime(),
+			now.getTime()
+		);
+
+		if (timer.activeSessionId) {
+			const [seg] = await tx
+				.select({ id: activitySessions.id, startAt: activitySessions.startAt })
+				.from(activitySessions)
+				.where(
+					and(
+						eq(activitySessions.id, timer.activeSessionId),
+						eq(activitySessions.userId, userId),
+						isNull(activitySessions.endAt)
+					)
+				)
+				.limit(1);
+			if (seg) {
+				const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+				await tx
+					.update(activitySessions)
+					.set({ endAt })
+					.where(and(eq(activitySessions.id, seg.id), eq(activitySessions.userId, userId)));
+			}
+		}
+
+		await tx
+			.update(activeTimers)
+			.set({
+				accumulatedSeconds: totalElapsed,
+				segmentStartedAt: null,
+				activeSessionId: null,
+				updatedAt: now
+			})
+			.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
+		return { ok: true };
+	});
+}
+
+/** Resumes a paused Activity / Todo / Plan-Item timer by opening a new session segment. */
+export async function resumeSessionTimer(
+	userId: string,
+	targetId: string
+): Promise<{ ok: true; sessionId: string | null } | { ok: false; error: 'NOT_ACTIVE' }> {
+	return db.transaction(async (tx) => {
+		const [timer] = await tx
+			.select()
+			.from(activeTimers)
+			.where(
+				and(
+					eq(activeTimers.userId, userId),
+					inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM']),
+					or(
+						eq(activeTimers.id, targetId),
+						eq(activeTimers.activityId, targetId),
+						eq(activeTimers.planItemId, targetId),
+						eq(activeTimers.todoId, targetId),
+						eq(activeTimers.activeSessionId, targetId)
+					)
+				)
+			)
+			.for('update')
+			.limit(1);
+
+		if (!timer) return { ok: false, error: 'NOT_ACTIVE' };
+		if (timer.segmentStartedAt) return { ok: true, sessionId: timer.activeSessionId };
+
+		const now = new Date();
+		const [created] = await tx
+			.insert(activitySessions)
+			.values({
+				userId,
+				activityId: timer.activityId,
+				planItemId: timer.planItemId,
+				todoId: timer.todoId,
+				startAt: now,
+				endAt: null
+			})
+			.returning({ id: activitySessions.id });
+
+		const restartCountdown =
+			timer.mode === 'countdown' &&
+			timer.targetSeconds !== null &&
+			timer.accumulatedSeconds >= timer.targetSeconds;
+
+		await tx
+			.update(activeTimers)
+			.set({
+				accumulatedSeconds: restartCountdown ? 0 : timer.accumulatedSeconds,
+				segmentStartedAt: now,
+				activeSessionId: created.id,
+				updatedAt: now
+			})
+			.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
+		return { ok: true, sessionId: created.id };
+	});
+}
+
+/** Updates, extends, or clears the countdown attached to a live (running or paused) session timer. */
 export async function updateSessionPomodoro(
 	userId: string,
 	targetId: string,
 	input: { durationMinutes?: number; extendMinutes?: number; clear?: boolean }
 ): Promise<{ ok: true } | { ok: false; error: 'NOT_ACTIVE' }> {
-	const [active] = await db
-		.select({
-			id: activitySessions.id,
-			pomodoroDurationMinutes: activitySessions.pomodoroDurationMinutes,
-			pomodoroEndAt: activitySessions.pomodoroEndAt
-		})
-		.from(activitySessions)
-		.where(
-			and(
-				eq(activitySessions.userId, userId),
-				or(eq(activitySessions.activityId, targetId), eq(activitySessions.planItemId, targetId)),
-				isNull(activitySessions.endAt)
+	return db.transaction(async (tx) => {
+		const [timer] = await tx
+			.select()
+			.from(activeTimers)
+			.where(
+				and(
+					eq(activeTimers.userId, userId),
+					inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM']),
+					or(
+						eq(activeTimers.id, targetId),
+						eq(activeTimers.activityId, targetId),
+						eq(activeTimers.planItemId, targetId),
+						eq(activeTimers.activeSessionId, targetId)
+					)
+				)
 			)
-		)
-		.limit(1);
+			.for('update')
+			.limit(1);
 
-	if (!active) return { ok: false, error: 'NOT_ACTIVE' };
+		if (!timer) return { ok: false, error: 'NOT_ACTIVE' };
 
-	const nowMs = Date.now();
-	if (input.clear) {
-		await db
-			.update(activitySessions)
-			.set({ pomodoroDurationMinutes: null, pomodoroEndAt: null })
-			.where(and(eq(activitySessions.id, active.id), eq(activitySessions.userId, userId)));
+		const now = new Date();
+		const currentElapsed = computeElapsedSeconds(
+			timer.accumulatedSeconds,
+			timer.segmentStartedAt ? timer.segmentStartedAt.getTime() : null,
+			now.getTime()
+		);
+
+		if (input.clear) {
+			await tx
+				.update(activeTimers)
+				.set({ mode: 'stopwatch', targetSeconds: null, updatedAt: now })
+				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+			return { ok: true };
+		}
+
+		if (input.extendMinutes && input.extendMinutes > 0) {
+			const extraSec = Math.round(input.extendMinutes) * 60;
+			const baseTarget =
+				timer.mode === 'countdown' && timer.targetSeconds !== null
+					? Math.max(currentElapsed, timer.targetSeconds)
+					: currentElapsed;
+			await tx
+				.update(activeTimers)
+				.set({
+					mode: 'countdown',
+					targetSeconds: baseTarget + extraSec,
+					updatedAt: now
+				})
+				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+			return { ok: true };
+		}
+
+		const mins = Math.max(1, Math.round(input.durationMinutes ?? 25));
+		await tx
+			.update(activeTimers)
+			.set({
+				mode: 'countdown',
+				targetSeconds: currentElapsed + mins * 60,
+				updatedAt: now
+			})
+			.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
 		return { ok: true };
-	}
-
-	if (input.extendMinutes && input.extendMinutes > 0) {
-		const extra = Math.round(input.extendMinutes);
-		const baseEndMs = active.pomodoroEndAt
-			? Math.max(nowMs, active.pomodoroEndAt.getTime())
-			: nowMs;
-		const nextEndAt = new Date(baseEndMs + extra * 60_000);
-		const nextDuration = (active.pomodoroDurationMinutes ?? 25) + extra;
-		await db
-			.update(activitySessions)
-			.set({ pomodoroDurationMinutes: nextDuration, pomodoroEndAt: nextEndAt })
-			.where(and(eq(activitySessions.id, active.id), eq(activitySessions.userId, userId)));
-		return { ok: true };
-	}
-
-	const mins = Math.max(1, Math.round(input.durationMinutes ?? 25));
-	await db
-		.update(activitySessions)
-		.set({
-			pomodoroDurationMinutes: mins,
-			pomodoroEndAt: new Date(nowMs + mins * 60_000)
-		})
-		.where(and(eq(activitySessions.id, active.id), eq(activitySessions.userId, userId)));
-
-	return { ok: true };
+	});
 }
 
 export async function stopActivitySession(
@@ -414,84 +667,123 @@ export async function stopActivitySession(
 	}
 ): Promise<{ ok: true; sessionId: string } | { ok: false; error: 'NOT_ACTIVE' }> {
 	return db.transaction(async (tx) => {
-		const [active] = await tx
-			.select({
-				id: activitySessions.id,
-				activityId: activitySessions.activityId,
-				startAt: activitySessions.startAt,
-				todoId: activitySessions.todoId,
-				planItemId: activitySessions.planItemId
-			})
-			.from(activitySessions)
+		const [timer] = await tx
+			.select()
+			.from(activeTimers)
 			.where(
 				and(
-					eq(activitySessions.userId, userId),
+					eq(activeTimers.userId, userId),
+					inArray(activeTimers.targetType, ['ACTIVITY', 'PLAN_ITEM']),
 					or(
-						eq(activitySessions.activityId, targetId),
-						eq(activitySessions.planItemId, targetId),
-						eq(activitySessions.todoId, targetId),
-						eq(activitySessions.id, targetId)
-					),
-					isNull(activitySessions.endAt)
+						eq(activeTimers.id, targetId),
+						eq(activeTimers.activityId, targetId),
+						eq(activeTimers.planItemId, targetId),
+						eq(activeTimers.todoId, targetId),
+						eq(activeTimers.activeSessionId, targetId)
+					)
 				)
 			)
+			.for('update')
 			.limit(1);
 
-		if (!active) return { ok: false, error: 'NOT_ACTIVE' };
+		if (!timer) return { ok: false, error: 'NOT_ACTIVE' };
 
 		const now = new Date();
-		const endAt = now.getTime() < active.startAt.getTime() ? active.startAt : now;
+		let closedSessionId = timer.activeSessionId ?? timer.id;
 
-		await tx
-			.update(activitySessions)
-			.set({
-				endAt,
-				...(opts?.notes !== undefined ? { notes: opts.notes?.trim() || null } : {})
-			})
-			.where(and(eq(activitySessions.id, active.id), eq(activitySessions.userId, userId)));
+		if (timer.activeSessionId) {
+			const [seg] = await tx
+				.select({ id: activitySessions.id, startAt: activitySessions.startAt })
+				.from(activitySessions)
+				.where(
+					and(
+						eq(activitySessions.id, timer.activeSessionId),
+						eq(activitySessions.userId, userId),
+						isNull(activitySessions.endAt)
+					)
+				)
+				.limit(1);
 
-		const todoIdsToComplete = new Set<string>(opts?.completedTodoIds ?? []);
-		if (active.todoId && opts?.markTodoDone) {
-			todoIdsToComplete.add(active.todoId);
+			if (seg) {
+				const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+				await tx
+					.update(activitySessions)
+					.set({
+						endAt,
+						...(opts?.notes !== undefined ? { notes: opts.notes?.trim() || null } : {})
+					})
+					.where(and(eq(activitySessions.id, seg.id), eq(activitySessions.userId, userId)));
+				closedSessionId = seg.id;
+			}
+		} else if (opts?.notes && opts.notes.trim().length > 0) {
+			const cond = timer.planItemId
+				? eq(activitySessions.planItemId, timer.planItemId)
+				: timer.activityId
+					? eq(activitySessions.activityId, timer.activityId)
+					: null;
+			if (cond) {
+				const [latestSeg] = await tx
+					.select({ id: activitySessions.id })
+					.from(activitySessions)
+					.where(and(eq(activitySessions.userId, userId), cond))
+					.orderBy(desc(activitySessions.startAt))
+					.limit(1);
+				if (latestSeg) {
+					await tx
+						.update(activitySessions)
+						.set({ notes: opts.notes.trim() })
+						.where(and(eq(activitySessions.id, latestSeg.id), eq(activitySessions.userId, userId)));
+					closedSessionId = latestSeg.id;
+				}
+			}
 		}
 
-		if (active.activityId && todoIdsToComplete.size > 0) {
+		await tx
+			.delete(activeTimers)
+			.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
+		const todoIdsToComplete = new Set<string>(opts?.completedTodoIds ?? []);
+		if (timer.todoId && opts?.markTodoDone) {
+			todoIdsToComplete.add(timer.todoId);
+		}
+
+		if (timer.activityId && todoIdsToComplete.size > 0) {
 			await tx
 				.update(activityTodos)
 				.set({ status: 'DONE', completedAt: now })
 				.where(
 					and(
 						eq(activityTodos.userId, userId),
-						eq(activityTodos.activityId, active.activityId),
+						eq(activityTodos.activityId, timer.activityId),
 						inArray(activityTodos.id, [...todoIdsToComplete])
 					)
 				);
 		}
 
-		if (active.todoId && !todoIdsToComplete.has(active.todoId)) {
+		if (timer.todoId && !todoIdsToComplete.has(timer.todoId)) {
 			await tx
 				.update(activityTodos)
 				.set({ status: 'OPEN' })
 				.where(
 					and(
-						eq(activityTodos.id, active.todoId),
+						eq(activityTodos.id, timer.todoId),
 						eq(activityTodos.userId, userId),
 						eq(activityTodos.status, 'IN_PROGRESS')
 					)
 				);
 		}
 
-		if (active.planItemId && opts?.markPlanItemDone) {
+		if (timer.planItemId && opts?.markPlanItemDone) {
 			await tx
 				.update(dailyPlanItems)
 				.set({ completed: true })
-				.where(and(eq(dailyPlanItems.id, active.planItemId), eq(dailyPlanItems.userId, userId)));
+				.where(and(eq(dailyPlanItems.id, timer.planItemId), eq(dailyPlanItems.userId, userId)));
 		}
 
-		if (active.activityId && opts?.nextTodoTitle && opts.nextTodoTitle.trim().length > 0) {
+		if (timer.activityId && opts?.nextTodoTitle && opts.nextTodoTitle.trim().length > 0) {
 			await tx.insert(activityTodos).values({
 				userId,
-				activityId: active.activityId,
+				activityId: timer.activityId,
 				title: opts.nextTodoTitle.trim(),
 				plannedDate: opts.nextTodoPlannedDate?.trim() || null,
 				estimatedMinutes: opts.nextTodoEstimatedMinutes ?? null,
@@ -499,7 +791,7 @@ export async function stopActivitySession(
 			});
 		}
 
-		return { ok: true, sessionId: active.id };
+		return { ok: true, sessionId: closedSessionId };
 	});
 }
 

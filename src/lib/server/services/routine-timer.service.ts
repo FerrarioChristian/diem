@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { computeElapsedSeconds } from '#lib/domain/timer.js';
 import { db } from '#lib/server/db/index.js';
 import {
-	activeRoutineTimers,
+	activeTimers,
 	activities,
 	categories,
 	routineChecklistItems,
@@ -47,17 +48,18 @@ export function computeElapsedFromTimer(
 	row: { accumulatedSeconds: number; segmentStartedAt: Date | null },
 	nowMs = Date.now()
 ): number {
-	const live = row.segmentStartedAt
-		? Math.max(0, Math.floor((nowMs - row.segmentStartedAt.getTime()) / 1000))
-		: 0;
-	return row.accumulatedSeconds + live;
+	return computeElapsedSeconds(
+		row.accumulatedSeconds,
+		row.segmentStartedAt ? row.segmentStartedAt.getTime() : null,
+		nowMs
+	);
 }
 
 export async function listActiveRoutineTimers(userId: string): Promise<ActiveRoutineTimerView[]> {
 	const rows = await db
 		.select({
-			id: activeRoutineTimers.id,
-			routineId: activeRoutineTimers.routineId,
+			id: activeTimers.id,
+			routineId: activeTimers.routineId,
 			routineName: routines.name,
 			description: routines.description,
 			focusLevel: routines.focusLevel,
@@ -66,21 +68,21 @@ export async function listActiveRoutineTimers(userId: string): Promise<ActiveRou
 			activityId: routines.activityId,
 			activityName: activities.name,
 			activityCategoryId: activities.categoryId,
-			mode: activeRoutineTimers.mode,
-			targetSeconds: activeRoutineTimers.targetSeconds,
-			accumulatedSeconds: activeRoutineTimers.accumulatedSeconds,
-			segmentStartedAt: activeRoutineTimers.segmentStartedAt,
-			checkedItemIds: activeRoutineTimers.checkedItemIds
+			mode: activeTimers.mode,
+			targetSeconds: activeTimers.targetSeconds,
+			accumulatedSeconds: activeTimers.accumulatedSeconds,
+			segmentStartedAt: activeTimers.segmentStartedAt,
+			checkedItemIds: activeTimers.checkedItemIds
 		})
-		.from(activeRoutineTimers)
-		.innerJoin(routines, eq(activeRoutineTimers.routineId, routines.id))
+		.from(activeTimers)
+		.innerJoin(routines, eq(activeTimers.routineId, routines.id))
 		.leftJoin(activities, eq(routines.activityId, activities.id))
-		.where(eq(activeRoutineTimers.userId, userId))
-		.orderBy(desc(activeRoutineTimers.createdAt));
+		.where(and(eq(activeTimers.userId, userId), eq(activeTimers.targetType, 'ROUTINE')))
+		.orderBy(desc(activeTimers.createdAt));
 
 	if (rows.length === 0) return [];
 
-	const routineIds = rows.map((r) => r.routineId);
+	const routineIds = rows.map((r) => r.routineId).filter((id): id is string => id !== null);
 	const [checklistRows, membershipRows, categoryRows] = await Promise.all([
 		db
 			.select()
@@ -126,35 +128,37 @@ export async function listActiveRoutineTimers(userId: string): Promise<ActiveRou
 		groupsByRoutine.set(m.routineId, list);
 	}
 
-	return rows.map((r) => {
-		const groups = groupsByRoutine.get(r.routineId) ?? [];
-		const resolvedCatId =
-			r.routineCategoryId ??
-			groups.find((g) => g.categoryId !== null)?.categoryId ??
-			r.activityCategoryId ??
-			null;
-		const cat = resolvedCatId ? catMap.get(resolvedCatId) : null;
+	return rows
+		.filter((r): r is typeof r & { routineId: string } => r.routineId !== null)
+		.map((r) => {
+			const groups = groupsByRoutine.get(r.routineId) ?? [];
+			const resolvedCatId =
+				r.routineCategoryId ??
+				groups.find((g) => g.categoryId !== null)?.categoryId ??
+				r.activityCategoryId ??
+				null;
+			const cat = resolvedCatId ? catMap.get(resolvedCatId) : null;
 
-		return {
-			id: r.id,
-			routineId: r.routineId,
-			routineName: r.routineName,
-			sessionGroup: groups.length > 0 ? groups.map((g) => g.name).join(', ') : 'Standalone',
-			description: r.description,
-			focusLevel: r.focusLevel,
-			categoryName: cat?.name ?? null,
-			categoryColor: cat?.color ?? 'slate',
-			estimatedMinutes: r.estimatedMinutes,
-			activityId: r.activityId,
-			activityName: r.activityName,
-			checklistItems: checklistByRoutine.get(r.routineId) ?? [],
-			checkedItemIds: r.checkedItemIds,
-			mode: r.mode,
-			targetSeconds: r.targetSeconds,
-			accumulatedSeconds: r.accumulatedSeconds,
-			segmentStartedAt: r.segmentStartedAt ? r.segmentStartedAt.toISOString() : null
-		};
-	});
+			return {
+				id: r.id,
+				routineId: r.routineId,
+				routineName: r.routineName,
+				sessionGroup: groups.length > 0 ? groups.map((g) => g.name).join(', ') : 'Standalone',
+				description: r.description,
+				focusLevel: r.focusLevel,
+				categoryName: cat?.name ?? null,
+				categoryColor: cat?.color ?? 'slate',
+				estimatedMinutes: r.estimatedMinutes,
+				activityId: r.activityId,
+				activityName: r.activityName,
+				checklistItems: checklistByRoutine.get(r.routineId) ?? [],
+				checkedItemIds: r.checkedItemIds,
+				mode: r.mode,
+				targetSeconds: r.targetSeconds ?? Math.max(1, r.estimatedMinutes) * 60,
+				accumulatedSeconds: r.accumulatedSeconds,
+				segmentStartedAt: r.segmentStartedAt ? r.segmentStartedAt.toISOString() : null
+			};
+		});
 }
 
 /** Creates, updates, pauses, resumes, extends, or discards a DB-backed routine timer. */
@@ -163,140 +167,154 @@ export async function mutateRoutineTimer(
 	routineId: string,
 	cmd: RoutineTimerCommand
 ): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' | 'NOT_ACTIVE' }> {
-	const [routine] = await db
-		.select({ id: routines.id, estimatedMinutes: routines.estimatedMinutes })
-		.from(routines)
-		.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))
-		.limit(1);
+	return db.transaction(async (tx) => {
+		const [routine] = await tx
+			.select({ id: routines.id, estimatedMinutes: routines.estimatedMinutes })
+			.from(routines)
+			.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))
+			.limit(1);
 
-	if (!routine) return { ok: false, error: 'NOT_FOUND' };
+		if (!routine) return { ok: false, error: 'NOT_FOUND' };
 
-	if (cmd.action === 'discard') {
-		await db
-			.delete(activeRoutineTimers)
+		if (cmd.action === 'discard') {
+			await tx
+				.delete(activeTimers)
+				.where(
+					and(
+						eq(activeTimers.targetType, 'ROUTINE'),
+						eq(activeTimers.routineId, routineId),
+						eq(activeTimers.userId, userId)
+					)
+				);
+			return { ok: true };
+		}
+
+		const [existing] = await tx
+			.select()
+			.from(activeTimers)
 			.where(
-				and(eq(activeRoutineTimers.routineId, routineId), eq(activeRoutineTimers.userId, userId))
-			);
-		return { ok: true };
-	}
+				and(
+					eq(activeTimers.targetType, 'ROUTINE'),
+					eq(activeTimers.routineId, routineId),
+					eq(activeTimers.userId, userId)
+				)
+			)
+			.for('update')
+			.limit(1);
 
-	const [existing] = await db
-		.select()
-		.from(activeRoutineTimers)
-		.where(
-			and(eq(activeRoutineTimers.routineId, routineId), eq(activeRoutineTimers.userId, userId))
-		)
-		.limit(1);
+		const now = new Date();
+		const nowMs = now.getTime();
+		const defaultTarget = Math.max(1, routine.estimatedMinutes) * 60;
 
-	const now = new Date();
-	const nowMs = now.getTime();
-	const defaultTarget = Math.max(1, routine.estimatedMinutes) * 60;
-
-	if (cmd.action === 'start') {
-		if (!existing) {
-			await db.insert(activeRoutineTimers).values({
-				userId,
-				routineId,
-				mode: cmd.mode,
-				targetSeconds: defaultTarget,
-				accumulatedSeconds: 0,
-				segmentStartedAt: now,
-				checkedItemIds: cmd.checkedItemIds ?? [],
-				updatedAt: now
-			});
-			return { ok: true };
-		}
-		if (!existing.segmentStartedAt) {
-			const elapsed = computeElapsedFromTimer(existing, nowMs);
-			const restartCountdown = existing.mode === 'countdown' && elapsed >= existing.targetSeconds;
-			await db
-				.update(activeRoutineTimers)
-				.set({
-					accumulatedSeconds: restartCountdown ? 0 : elapsed,
-					segmentStartedAt: now,
-					updatedAt: now
-				})
-				.where(eq(activeRoutineTimers.id, existing.id));
-		}
-		return { ok: true };
-	}
-
-	if (!existing) return { ok: false, error: 'NOT_ACTIVE' };
-	const currentElapsed = computeElapsedFromTimer(existing, nowMs);
-
-	switch (cmd.action) {
-		case 'pause':
-			await db
-				.update(activeRoutineTimers)
-				.set({ accumulatedSeconds: currentElapsed, segmentStartedAt: null, updatedAt: now })
-				.where(eq(activeRoutineTimers.id, existing.id));
-			return { ok: true };
-
-		case 'resume': {
-			const restartCountdown =
-				existing.mode === 'countdown' && currentElapsed >= existing.targetSeconds;
-			await db
-				.update(activeRoutineTimers)
-				.set({
-					accumulatedSeconds: restartCountdown ? 0 : currentElapsed,
-					segmentStartedAt: now,
-					updatedAt: now
-				})
-				.where(eq(activeRoutineTimers.id, existing.id));
-			return { ok: true };
-		}
-
-		case 'reset':
-			await db
-				.update(activeRoutineTimers)
-				.set({
-					accumulatedSeconds: 0,
-					segmentStartedAt: null,
-					targetSeconds: defaultTarget,
-					updatedAt: now
-				})
-				.where(eq(activeRoutineTimers.id, existing.id));
-			return { ok: true };
-
-		case 'set_mode': {
-			const finished = cmd.mode === 'countdown' && currentElapsed >= existing.targetSeconds;
-			await db
-				.update(activeRoutineTimers)
-				.set({
+		if (cmd.action === 'start') {
+			if (!existing) {
+				await tx.insert(activeTimers).values({
+					userId,
+					targetType: 'ROUTINE',
+					routineId,
 					mode: cmd.mode,
-					accumulatedSeconds: finished ? currentElapsed : existing.accumulatedSeconds,
-					segmentStartedAt: finished ? null : existing.segmentStartedAt,
+					targetSeconds: defaultTarget,
+					accumulatedSeconds: 0,
+					segmentStartedAt: now,
+					checkedItemIds: cmd.checkedItemIds ?? [],
 					updatedAt: now
-				})
-				.where(eq(activeRoutineTimers.id, existing.id));
+				});
+				return { ok: true };
+			}
+			if (!existing.segmentStartedAt) {
+				const target = existing.targetSeconds ?? defaultTarget;
+				const elapsed = computeElapsedFromTimer(existing, nowMs);
+				const restartCountdown = existing.mode === 'countdown' && elapsed >= target;
+				await tx
+					.update(activeTimers)
+					.set({
+						mode: cmd.mode,
+						accumulatedSeconds: restartCountdown ? 0 : elapsed,
+						segmentStartedAt: now,
+						updatedAt: now
+					})
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+			}
 			return { ok: true };
 		}
 
-		case 'extend': {
-			const nextTarget = existing.targetSeconds + cmd.extraMinutes * 60;
-			const wasFinished = existing.mode === 'countdown' && currentElapsed >= existing.targetSeconds;
-			await db
-				.update(activeRoutineTimers)
-				.set({
-					mode: 'countdown',
-					targetSeconds: nextTarget,
-					accumulatedSeconds: wasFinished ? currentElapsed : existing.accumulatedSeconds,
-					segmentStartedAt: wasFinished ? now : existing.segmentStartedAt,
-					updatedAt: now
-				})
-				.where(eq(activeRoutineTimers.id, existing.id));
-			return { ok: true };
-		}
+		if (!existing) return { ok: false, error: 'NOT_ACTIVE' };
+		const currentElapsed = computeElapsedFromTimer(existing, nowMs);
+		const currentTarget = existing.targetSeconds ?? defaultTarget;
 
-		case 'toggle_step': {
-			const nextIds = cmd.checked
-				? [...new Set([...existing.checkedItemIds, cmd.stepId])]
-				: existing.checkedItemIds.filter((id) => id !== cmd.stepId);
-			await db
-				.update(activeRoutineTimers)
-				.set({ checkedItemIds: nextIds, updatedAt: now })
-				.where(eq(activeRoutineTimers.id, existing.id));
-			return { ok: true };
+		switch (cmd.action) {
+			case 'pause':
+				await tx
+					.update(activeTimers)
+					.set({ accumulatedSeconds: currentElapsed, segmentStartedAt: null, updatedAt: now })
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+
+			case 'resume': {
+				const restartCountdown = existing.mode === 'countdown' && currentElapsed >= currentTarget;
+				await tx
+					.update(activeTimers)
+					.set({
+						accumulatedSeconds: restartCountdown ? 0 : currentElapsed,
+						segmentStartedAt: now,
+						updatedAt: now
+					})
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+			}
+
+			case 'reset':
+				await tx
+					.update(activeTimers)
+					.set({
+						accumulatedSeconds: 0,
+						segmentStartedAt: null,
+						targetSeconds: defaultTarget,
+						updatedAt: now
+					})
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+
+			case 'set_mode': {
+				const finished = cmd.mode === 'countdown' && currentElapsed >= currentTarget;
+				await tx
+					.update(activeTimers)
+					.set({
+						mode: cmd.mode,
+						accumulatedSeconds: finished ? currentElapsed : existing.accumulatedSeconds,
+						segmentStartedAt: finished ? null : existing.segmentStartedAt,
+						updatedAt: now
+					})
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+			}
+
+			case 'extend': {
+				const nextTarget = currentTarget + cmd.extraMinutes * 60;
+				const wasFinished = existing.mode === 'countdown' && currentElapsed >= currentTarget;
+				await tx
+					.update(activeTimers)
+					.set({
+						mode: 'countdown',
+						targetSeconds: nextTarget,
+						accumulatedSeconds: wasFinished ? currentElapsed : existing.accumulatedSeconds,
+						segmentStartedAt: wasFinished ? now : existing.segmentStartedAt,
+						updatedAt: now
+					})
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+			}
+
+			case 'toggle_step': {
+				const nextIds = cmd.checked
+					? [...new Set([...existing.checkedItemIds, cmd.stepId])]
+					: existing.checkedItemIds.filter((id) => id !== cmd.stepId);
+				await tx
+					.update(activeTimers)
+					.set({ checkedItemIds: nextIds, updatedAt: now })
+					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true };
+			}
 		}
-	}
+	});
 }
