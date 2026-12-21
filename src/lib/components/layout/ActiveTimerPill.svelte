@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Play from '@lucide/svelte/icons/play';
+	import Pause from '@lucide/svelte/icons/pause';
 	import Square from '@lucide/svelte/icons/square';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
@@ -21,10 +23,6 @@
 	let { activeSessions }: Props = $props();
 
 	let totalActiveCount = $derived(activeSessions.length + routineTimer.activeTimers.length);
-
-	function getElapsedSeconds(startAtIso: string, nowMs: number): number {
-		return Math.max(0, Math.floor((nowMs - new Date(startAtIso).getTime()) / 1000));
-	}
 </script>
 
 <div class="flex items-center gap-2">
@@ -32,14 +30,22 @@
 		{@const nowMs = liveClock.nowMs}
 		{@const s = activeSessions[0]}
 		{@const focus = getFocusMeta(s.focusLevel)}
-		{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
+		{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+		{@const isCountdown = s.mode === 'countdown' && s.targetSeconds !== null}
 		<div
-			class="flex h-8 items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 pr-1 pl-3 text-xs text-emerald-700 dark:text-emerald-300"
+			class="flex h-8 items-center gap-2 rounded-2xl border pr-1 pl-3 text-xs {snap.status ===
+			'completed'
+				? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+				: snap.status === 'paused'
+					? 'border-border bg-muted/60 text-muted-foreground'
+					: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}"
 		>
 			<span class="relative flex size-2 shrink-0" title={focus.label}>
-				<span
-					class="absolute inline-flex h-full w-full animate-ping rounded-full {focus.dotClass} opacity-75"
-				></span>
+				{#if snap.status === 'running'}
+					<span
+						class="absolute inline-flex h-full w-full animate-ping rounded-full {focus.dotClass} opacity-75"
+					></span>
+				{/if}
 				<span class="relative inline-flex size-2 rounded-full {focus.dotClass}"></span>
 			</span>
 			{#if s.activityId}
@@ -58,9 +64,9 @@
 				</span>
 			{/if}
 			<span class="font-medium tabular-nums">
-				{formatClock(getElapsedSeconds(s.startAt, nowMs))}
+				{formatClock(snap.elapsedSeconds)}
 			</span>
-			{#if s.pomodoroEndAt}
+			{#if isCountdown}
 				<button
 					type="button"
 					onclick={() => pomodoro.openForSession(s)}
@@ -68,13 +74,27 @@
 					title={m.timer_open_pomodoro()}
 				>
 					<Timer class="size-3" />
-					{pomoRem > 0 ? formatMinSec(pomoRem) : m.common_done()}
+					{snap.remainingSeconds > 0 ? formatMinSec(snap.remainingSeconds) : m.common_done()}
 				</button>
 			{/if}
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				class="text-emerald-700 hover:bg-destructive/15 hover:text-destructive dark:text-emerald-300"
+				disabled={timerFlow.busy}
+				onclick={() => timerFlow.togglePauseSession(s)}
+				aria-label={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+				title={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+			>
+				{#if snap.status === 'paused'}
+					<Play class="size-3 fill-current" />
+				{:else}
+					<Pause class="size-3" />
+				{/if}
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				class="hover:bg-destructive/15 hover:text-destructive"
 				disabled={timerFlow.busy}
 				onclick={() => timerFlow.requestStop(s)}
 				aria-label={m.dashboard_stop_tracking()}
@@ -162,7 +182,8 @@
 					{#each activeSessions as s (s.id)}
 						{@const nowMs = liveClock.nowMs}
 						{@const focus = getFocusMeta(s.focusLevel)}
-						{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
+						{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+						{@const isCountdown = s.mode === 'countdown' && s.targetSeconds !== null}
 						<div
 							class="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-muted/60"
 						>
@@ -185,23 +206,41 @@
 									<p class="truncate text-xs text-muted-foreground">{s.todoTitle}</p>
 								{/if}
 								<p class="text-xs text-muted-foreground tabular-nums">
-									{formatClock(getElapsedSeconds(s.startAt, nowMs))}
-									{#if s.pomodoroEndAt}
-										· {pomoRem > 0
-											? m.pomodoro_pill_left({ time: formatMinSec(pomoRem) })
+									{formatClock(snap.elapsedSeconds)}
+									{#if isCountdown}
+										· {snap.remainingSeconds > 0
+											? m.pomodoro_pill_left({ time: formatMinSec(snap.remainingSeconds) })
 											: m.pomodoro_pill_complete()}
+									{/if}
+									{#if snap.status === 'paused'}
+										· {m.active_sessions_paused()}
 									{/if}
 								</p>
 							</div>
-							<Button
-								variant="destructive"
-								size="sm"
-								disabled={timerFlow.busy}
-								onclick={() => timerFlow.requestStop(s)}
-							>
-								<Square class="size-3 fill-current" />
-								{m.activities_stop()}
-							</Button>
+							<div class="flex items-center gap-1">
+								<Button
+									variant="outline"
+									size="icon-sm"
+									disabled={timerFlow.busy}
+									onclick={() => timerFlow.togglePauseSession(s)}
+									aria-label={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+								>
+									{#if snap.status === 'paused'}
+										<Play class="size-3.5 fill-current" />
+									{:else}
+										<Pause class="size-3.5" />
+									{/if}
+								</Button>
+								<Button
+									variant="destructive"
+									size="sm"
+									disabled={timerFlow.busy}
+									onclick={() => timerFlow.requestStop(s)}
+								>
+									<Square class="size-3 fill-current" />
+									{m.activities_stop()}
+								</Button>
+							</div>
 						</div>
 					{/each}
 

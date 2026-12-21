@@ -4,11 +4,11 @@ import * as m from '#lib/paraglide/messages.js';
 import type { FocusLevel } from '#lib/utils/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';
-import { computeCountdownSnapshot, toEpochMs } from '#lib/domain/timer.js';
+import { computeTimerSnapshot, toEpochMs, type TimerStatus } from '#lib/domain/timer.js';
 import { liveClock } from './clock.svelte.js';
 import { timerFlow } from './timer-flow.svelte.js';
 
-export type PomodoroStatus = 'idle' | 'running' | 'completed';
+export type PomodoroStatus = 'idle' | TimerStatus;
 
 export interface OpenPomodoroOptions {
 	focusLevel?: FocusLevel;
@@ -38,9 +38,11 @@ class PomodoroStore {
 	draftMinutes = $state(25);
 	busy = $state(false);
 
-	/** Active DB sessions that currently carry a Pomodoro countdown. */
+	/** Active DB timers (running or paused) that currently carry a countdown. */
 	get activeSessions(): ActiveSessionView[] {
-		return timerFlow.activeSessions.filter((s) => s.pomodoroEndAt !== null);
+		return timerFlow.activeSessions.filter(
+			(s) => s.mode === 'countdown' && s.targetSeconds !== null && s.targetSeconds > 0
+		);
 	}
 
 	private get selectedTargetId(): string | null {
@@ -55,15 +57,22 @@ class PomodoroStore {
 		return this.activeSessions.find((s) => s.activityId === this.activityId) ?? null;
 	}
 
+	getSnapshotForSession(session: ActiveSessionView, nowMs?: number) {
+		const isRunning = session.segmentStartedAt !== null;
+		return computeTimerSnapshot({
+			mode: 'countdown',
+			accumulatedSeconds: session.accumulatedSeconds,
+			segmentStartedAtMs: toEpochMs(session.segmentStartedAt),
+			targetSeconds:
+				session.targetSeconds ?? Math.max(1, session.pomodoroDurationMinutes ?? 25) * 60,
+			nowMs: isRunning ? (nowMs ?? liveClock.nowMs) : 0
+		});
+	}
+
 	get status(): PomodoroStatus {
 		const sess = this.selectedSession;
-		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
-		if (endAtMs === null) return 'idle';
-		return computeCountdownSnapshot({
-			endAtMs,
-			totalSeconds: this.totalSeconds,
-			nowMs: liveClock.nowMs
-		}).status;
+		if (!sess) return 'idle';
+		return this.getSnapshotForSession(sess).status;
 	}
 
 	get durationMinutes(): number {
@@ -71,29 +80,19 @@ class PomodoroStore {
 	}
 
 	get totalSeconds(): number {
-		return Math.max(1, this.durationMinutes) * 60;
+		return this.selectedSession?.targetSeconds ?? Math.max(1, this.durationMinutes) * 60;
 	}
 
 	get remainingSeconds(): number {
 		const sess = this.selectedSession;
-		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
-		if (endAtMs === null) return this.draftMinutes * 60;
-		return computeCountdownSnapshot({
-			endAtMs,
-			totalSeconds: this.totalSeconds,
-			nowMs: liveClock.nowMs
-		}).remainingSeconds;
+		if (!sess) return this.draftMinutes * 60;
+		return this.getSnapshotForSession(sess).remainingSeconds;
 	}
 
 	get progressPercent(): number {
 		const sess = this.selectedSession;
-		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
-		if (endAtMs === null) return 0;
-		return computeCountdownSnapshot({
-			endAtMs,
-			totalSeconds: this.totalSeconds,
-			nowMs: liveClock.nowMs
-		}).progressPercent;
+		if (!sess) return 0;
+		return this.getSnapshotForSession(sess).progressPercent;
 	}
 
 	isTrackingActivity(activityId: string): boolean {
@@ -101,15 +100,19 @@ class PomodoroStore {
 	}
 
 	getRemainingForSession(session: ActiveSessionView, nowMs = liveClock.nowMs): number {
-		const endAtMs = toEpochMs(session.pomodoroEndAt);
-		if (endAtMs === null) return 0;
-		const totalSeconds = Math.max(1, session.pomodoroDurationMinutes ?? 25) * 60;
-		return computeCountdownSnapshot({ endAtMs, totalSeconds, nowMs }).remainingSeconds;
+		if (session.mode !== 'countdown' || !session.targetSeconds) return 0;
+		return this.getSnapshotForSession(session, nowMs).remainingSeconds;
 	}
 
 	getRemainingForActivity(activityId: string, nowMs = liveClock.nowMs): number {
 		const sess = this.activeSessions.find((s) => s.activityId === activityId);
 		return sess ? this.getRemainingForSession(sess, nowMs) : 0;
+	}
+
+	async togglePause() {
+		const sess = this.selectedSession;
+		if (!sess) return;
+		await timerFlow.togglePauseSession(sess);
 	}
 
 	openForSession(session: ActiveSessionView) {

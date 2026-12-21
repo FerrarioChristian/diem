@@ -2,6 +2,8 @@ import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
+import { computeTimerSnapshot, toEpochMs } from '#lib/domain/timer.js';
+import { liveClock } from './clock.svelte.js';
 import { checkFocusCompatibility, type FocusLevel } from '#lib/utils/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { ActiveRoutineTimerView } from '#lib/server/services/routine-timer.service.js';
@@ -301,14 +303,52 @@ class TimerFlowStore {
 		this.wrapUpDialogOpen = true;
 	}
 
+	getSessionSnapshot(session: ActiveSessionView, nowMs?: number) {
+		const isRunning = session.segmentStartedAt !== null;
+		return computeTimerSnapshot({
+			mode: session.mode,
+			accumulatedSeconds: session.accumulatedSeconds,
+			segmentStartedAtMs: toEpochMs(session.segmentStartedAt),
+			targetSeconds: session.targetSeconds ?? 0,
+			nowMs: isRunning ? (nowMs ?? liveClock.nowMs) : 0
+		});
+	}
+
+	async togglePauseSession(session: ActiveSessionView): Promise<boolean> {
+		const targetId = session.planItemId ?? session.activityId ?? session.id;
+		if (!targetId || this.busy) return false;
+		const action = session.segmentStartedAt !== null ? 'pause' : 'resume';
+		this.busy = true;
+		try {
+			const res = await fetch(`/api/sessions/${targetId}/pause`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ action })
+			});
+			if (!res.ok) {
+				toast.error(m.timer_stop_error());
+				return false;
+			}
+			await invalidateAll();
+			return true;
+		} catch {
+			toast.error(m.timer_stop_error());
+			return false;
+		} finally {
+			this.busy = false;
+		}
+	}
+
 	requestStopByActivityId(activityId: string, fallbackName: string) {
 		const found = this.activeSessions.find((s) => s.activityId === activityId);
 		if (found) {
 			this.requestStop(found);
 			return;
 		}
+		const nowIso = new Date().toISOString();
 		this.requestStop({
 			id: activityId,
+			activeSessionId: null,
 			activityId,
 			planItemId: null,
 			activityName: fallbackName,
@@ -318,7 +358,11 @@ class TimerFlowStore {
 			todoId: null,
 			todoTitle: null,
 			openTodos: [],
-			startAt: new Date().toISOString(),
+			mode: 'stopwatch',
+			targetSeconds: null,
+			accumulatedSeconds: 0,
+			segmentStartedAt: nowIso,
+			startAt: nowIso,
 			pomodoroDurationMinutes: null,
 			pomodoroEndAt: null
 		});
@@ -330,8 +374,10 @@ class TimerFlowStore {
 			this.requestStop(found);
 			return;
 		}
+		const nowIso = new Date().toISOString();
 		this.requestStop({
 			id: planItemId,
+			activeSessionId: null,
 			activityId: null,
 			planItemId,
 			activityName: fallbackName,
@@ -341,7 +387,11 @@ class TimerFlowStore {
 			todoId: null,
 			todoTitle: null,
 			openTodos: [],
-			startAt: new Date().toISOString(),
+			mode: 'stopwatch',
+			targetSeconds: null,
+			accumulatedSeconds: 0,
+			segmentStartedAt: nowIso,
+			startAt: nowIso,
 			pomodoroDurationMinutes: null,
 			pomodoroEndAt: null
 		});

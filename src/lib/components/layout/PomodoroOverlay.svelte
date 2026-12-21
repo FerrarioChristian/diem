@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Play from '@lucide/svelte/icons/play';
+	import Pause from '@lucide/svelte/icons/pause';
 	import Square from '@lucide/svelte/icons/square';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
@@ -57,6 +58,11 @@
 			run: () => stepPreset(1)
 		},
 		{
+			keys: 'Space',
+			when: () => pomodoro.status === 'running' || pomodoro.status === 'paused',
+			run: () => pomodoro.togglePause()
+		},
+		{
 			keys: ['+', '='],
 			when: () => pomodoro.status !== 'idle',
 			run: () => pomodoro.extendMinutes(5)
@@ -64,9 +70,9 @@
 		{ keys: 'Enter', run: triggerPrimaryAction }
 	]);
 
-	// Notify once when a live Pomodoro block reaches zero (even after background-tab throttling)
+	// Notify once when a running Pomodoro block reaches zero (even after background-tab throttling)
 	$effect(() => {
-		const sessions = pomodoro.activeSessions;
+		const sessions = pomodoro.activeSessions.filter((s) => s.segmentStartedAt !== null);
 		if (sessions.length === 0) {
 			completionTracker.evaluate([]);
 			return;
@@ -76,7 +82,7 @@
 		const items = sessions.flatMap((s) => {
 			const endMs = toEpochMs(s.pomodoroEndAt);
 			if (endMs === null) return [];
-			const key = `${s.id}:${s.pomodoroEndAt}`;
+			const key = `${s.id}:${s.targetSeconds}`;
 			byKey[key] = s;
 			return [
 				{
@@ -112,6 +118,10 @@
 				{#if pomodoro.status === 'running'}
 					<Badge variant="secondary" class="text-xs text-amber-600 dark:text-amber-400">
 						{m.pomodoro_status_active()}
+					</Badge>
+				{:else if pomodoro.status === 'paused'}
+					<Badge variant="secondary" class="text-xs text-muted-foreground">
+						{m.active_sessions_paused()}
 					</Badge>
 				{/if}
 			</div>
@@ -189,6 +199,21 @@
 				</Button>
 			{:else}
 				<div class="flex w-full items-center gap-2">
+					{#if pomodoro.status === 'running' || pomodoro.status === 'paused'}
+						<Button
+							variant="outline"
+							disabled={timerFlow.busy || pomodoro.busy}
+							onclick={() => pomodoro.togglePause()}
+						>
+							{#if pomodoro.status === 'paused'}
+								<Play class="size-4 fill-current" />
+								{m.pomodoro_resume()}
+							{:else}
+								<Pause class="size-4" />
+								{m.pomodoro_pause()}
+							{/if}
+						</Button>
+					{/if}
 					<Button
 						variant="outline"
 						class="flex-1"

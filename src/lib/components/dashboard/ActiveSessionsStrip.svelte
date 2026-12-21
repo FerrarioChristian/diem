@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Play from '@lucide/svelte/icons/play';
+	import Pause from '@lucide/svelte/icons/pause';
 	import Square from '@lucide/svelte/icons/square';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Check from '@lucide/svelte/icons/check';
@@ -39,9 +41,15 @@
 			{#each sessions as s (s.id)}
 				{@const color = getCategoryColor(s.categoryColor)}
 				{@const focus = getFocusMeta(s.focusLevel)}
-				{@const elapsed = Math.max(0, Math.floor((nowMs - new Date(s.startAt).getTime()) / 1000))}
-				{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
-				<Card.Root class="gap-0 bg-emerald-500/5 py-0 ring-emerald-500/35">
+				{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+				{@const isCountdown = s.mode === 'countdown' && s.targetSeconds !== null}
+				<Card.Root
+					class="gap-0 py-0 {snap.status === 'completed'
+						? 'bg-amber-500/5 ring-amber-500/40'
+						: snap.status === 'paused'
+							? 'bg-muted/30 ring-border'
+							: 'bg-emerald-500/5 ring-emerald-500/35'}"
+				>
 					<Card.Content class="flex items-center justify-between gap-2.5 px-3.5 py-2">
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-1.5">
@@ -67,10 +75,17 @@
 								{/if}
 							</div>
 							<div class="mt-0.5 flex items-center gap-2 text-xs">
-								<span class="font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
-									{formatClock(elapsed)}
+								<span
+									class="font-semibold tabular-nums {snap.status === 'paused'
+										? 'text-muted-foreground'
+										: 'text-emerald-700 dark:text-emerald-300'}"
+								>
+									{formatClock(snap.elapsedSeconds)}
 								</span>
-								{#if s.pomodoroEndAt}
+								{#if snap.status === 'paused'}
+									<span class="text-muted-foreground">{m.active_sessions_paused()}</span>
+								{/if}
+								{#if isCountdown}
 									<button
 										type="button"
 										onclick={() => pomodoro.openForSession(s)}
@@ -78,8 +93,8 @@
 										title={m.timer_open_pomodoro()}
 									>
 										<Timer class="size-3" />
-										{pomoRem > 0
-											? m.active_sessions_pomo_left({ time: formatMinSec(pomoRem) })
+										{snap.remainingSeconds > 0
+											? m.active_sessions_pomo_left({ time: formatMinSec(snap.remainingSeconds) })
 											: m.active_sessions_block_complete()}
 									</button>
 								{/if}
@@ -89,15 +104,31 @@
 							</div>
 						</div>
 
-						<Button
-							variant="destructive"
-							size="xs"
-							disabled={timerFlow.busy}
-							onclick={() => timerFlow.requestStop(s)}
-						>
-							<Square class="size-2.5 fill-current" />
-							{m.activities_stop()}
-						</Button>
+						<div class="flex items-center gap-1">
+							<Button
+								variant="outline"
+								size="icon-xs"
+								disabled={timerFlow.busy}
+								onclick={() => timerFlow.togglePauseSession(s)}
+								aria-label={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+								title={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+							>
+								{#if snap.status === 'paused'}
+									<Play class="size-3 fill-current" />
+								{:else}
+									<Pause class="size-3" />
+								{/if}
+							</Button>
+							<Button
+								variant="destructive"
+								size="xs"
+								disabled={timerFlow.busy}
+								onclick={() => timerFlow.requestStop(s)}
+							>
+								<Square class="size-2.5 fill-current" />
+								{m.activities_stop()}
+							</Button>
+						</div>
 					</Card.Content>
 				</Card.Root>
 			{/each}
