@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { isValidUuid } from '#lib/schemas/common.js';
 import { pauseSessionTimer, resumeSessionTimer } from '#lib/server/services/session.service.js';
 
 const pauseActionSchema = z.object({
@@ -10,6 +11,10 @@ const pauseActionSchema = z.object({
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.activityId)) {
+		return json({ error: 'Invalid target id' }, { status: 400 });
 	}
 
 	const raw = await request.json().catch(() => null);

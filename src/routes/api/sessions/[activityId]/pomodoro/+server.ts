@@ -1,11 +1,16 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { isValidUuid } from '#lib/schemas/common.js';
 import { updatePomodoroSchema } from '#lib/schemas/todo.js';
 import { updateSessionPomodoro } from '#lib/server/services/session.service.js';
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.activityId)) {
+		return json({ error: 'Invalid target id' }, { status: 400 });
 	}
 
 	let body: unknown;

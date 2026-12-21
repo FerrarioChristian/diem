@@ -1,19 +1,12 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { calendarDateSchema, isValidUuid, timeHmSchema } from '#lib/schemas/common.js';
 import { updateTodoSchedule } from '#lib/server/services/todo.service.js';
 
 const schema = z.object({
-	plannedDate: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.nullable()
-		.optional(),
-	preferredTime: z
-		.string()
-		.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-		.nullable()
-		.optional(),
+	plannedDate: calendarDateSchema.nullable().optional(),
+	preferredTime: timeHmSchema.nullable().optional(),
 	estimatedMinutes: z.number().int().min(1).max(720).nullable().optional(),
 	timeSlot: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE']).optional()
 });
@@ -21,6 +14,10 @@ const schema = z.object({
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.id)) {
+		return json({ error: 'Invalid todo id' }, { status: 400 });
 	}
 
 	let body: unknown;

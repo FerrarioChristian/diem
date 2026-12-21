@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { isValidUuid, uuidSchema } from '#lib/schemas/common.js';
 import {
 	mutateRoutineTimer,
 	type RoutineTimerCommand
@@ -10,7 +11,7 @@ const routineTimerCommandSchema: z.ZodType<RoutineTimerCommand> = z.discriminate
 	z.object({
 		action: z.literal('start'),
 		mode: z.enum(['stopwatch', 'countdown']),
-		checkedItemIds: z.array(z.string().uuid()).max(100).optional()
+		checkedItemIds: z.array(uuidSchema).max(100).optional()
 	}),
 	z.object({ action: z.literal('pause') }),
 	z.object({ action: z.literal('resume') }),
@@ -19,7 +20,7 @@ const routineTimerCommandSchema: z.ZodType<RoutineTimerCommand> = z.discriminate
 	z.object({ action: z.literal('extend'), extraMinutes: z.number().int().min(1).max(120) }),
 	z.object({
 		action: z.literal('toggle_step'),
-		stepId: z.string().uuid(),
+		stepId: uuidSchema,
 		checked: z.boolean()
 	}),
 	z.object({ action: z.literal('discard') })
@@ -28,6 +29,10 @@ const routineTimerCommandSchema: z.ZodType<RoutineTimerCommand> = z.discriminate
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.routineId)) {
+		return json({ error: 'Invalid routine id' }, { status: 400 });
 	}
 
 	let body: unknown;

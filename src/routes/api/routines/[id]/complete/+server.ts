@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { isValidUuid } from '#lib/schemas/common.js';
 import { completeRoutine } from '#lib/server/services/routine.service.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 
@@ -13,6 +14,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const user = locals.user;
 	if (!user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.id)) {
+		return json({ error: 'Invalid routine id' }, { status: 400 });
 	}
 
 	let parsedBody: z.infer<typeof completeRoutineApiSchema> = {};

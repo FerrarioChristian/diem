@@ -1,24 +1,22 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { calendarDateSchema, isValidUuid, timeHmSchema } from '#lib/schemas/common.js';
 import { reschedulePlanItem } from '#lib/server/services/calendar.service.js';
 
 const schema = z.object({
-	date: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
-	startTime: z
-		.string()
-		.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-		.nullable()
-		.optional(),
+	date: calendarDateSchema.optional(),
+	startTime: timeHmSchema.nullable().optional(),
 	plannedMinutes: z.number().int().min(1).max(720).nullable().optional()
 });
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.id)) {
+		return json({ error: 'Invalid plan item id' }, { status: 400 });
 	}
 
 	let body: unknown;

@@ -1,11 +1,16 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { isValidUuid } from '#lib/schemas/common.js';
 import { updateEstimateSchema } from '#lib/schemas/routine.js';
 import { updateRoutineEstimate } from '#lib/server/services/routine.service.js';
 
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
+
+	if (!isValidUuid(params.id)) {
+		return json({ error: 'Invalid routine id' }, { status: 400 });
 	}
 
 	const body = await request.json().catch(() => null);
