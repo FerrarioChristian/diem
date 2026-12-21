@@ -32,9 +32,9 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 		{
 			title: 'Plan Daily Item',
 			description:
-				'Adds a WORK_TARGET block (requires a real activityId from search_items/get_activities and plannedMinutes), EVENT, or PERSONAL item to a day (defaults to tomorrow; allowed range: today..+14 days). Never invent placeholder UUIDs.',
+				'Adds a WORK_TARGET block (requires a real activityId from search_items/get_activities and plannedMinutes) or EVENT item to a day (defaults to tomorrow; allowed range: today..+14 days). Never invent placeholder UUIDs.',
 			inputSchema: z.object({
-				itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL']),
+				itemType: z.enum(['WORK_TARGET', 'EVENT']),
 				date: z
 					.string()
 					.regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -42,12 +42,7 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 					.describe(
 						'Target date YYYY-MM-DD (defaults to tomorrow; allowed range: today..+14 days).'
 					),
-				title: z
-					.string()
-					.trim()
-					.max(140)
-					.optional()
-					.describe('Title (required for EVENT and PERSONAL items).'),
+				title: z.string().trim().max(140).optional().describe('Title (required for EVENT items).'),
 				activityId: z
 					.string()
 					.uuid()
@@ -72,7 +67,7 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 			outputSchema: z.object({
 				id: z.string(),
 				date: z.string(),
-				itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL'])
+				itemType: z.enum(['WORK_TARGET', 'EVENT'])
 			}),
 			annotations: {
 				readOnlyHint: false,

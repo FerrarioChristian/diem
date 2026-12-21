@@ -327,7 +327,7 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 				userId: demoUser.id,
 				date: todayStr,
 				title: 'Pick up parcel from locker',
-				itemType: 'PERSONAL',
+				itemType: 'EVENT',
 				startTime: '18:00',
 				completed: false,
 				sortOrder: 1

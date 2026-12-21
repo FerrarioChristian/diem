@@ -509,7 +509,7 @@ export const EVAL_CASES: EvalCase[] = [
 		id: 'plan-tomorrow-personal',
 		tag: 'plan',
 		requiredScope: 'full',
-		description: 'Creates a PERSONAL item for tomorrow at 18:30',
+		description: 'Creates an EVENT item for tomorrow at 18:30',
 		prompt: 'Aggiungi domani alle 18:30 un impegno personale: "Ritirare pacco Amazon".',
 		promptEn: 'Add a personal item tomorrow at 18:30: "Pick up Amazon package".',
 		grade: ({ world, toolCalls }) => {
@@ -518,7 +518,7 @@ export const EVAL_CASES: EvalCase[] = [
 			const dateOk = !planCall?.input.date || planCall.input.date === world.tomorrowDateStr;
 			const argsOk = Boolean(
 				planCall &&
-				planCall.input.itemType === 'PERSONAL' &&
+				planCall.input.itemType === 'EVENT' &&
 				(title.includes('pacco') || title.includes('package') || title.includes('parcel')) &&
 				planCall.input.startTime === '18:30' &&
 				dateOk
@@ -526,10 +526,10 @@ export const EVAL_CASES: EvalCase[] = [
 			return [
 				checkToolCalled(toolCalls, 'plan_item'),
 				{
-					name: 'valid PERSONAL args (pacco @ 18:30)',
+					name: 'valid EVENT args (pacco @ 18:30)',
 					passed: argsOk,
 					detail: argsOk
-						? `Planned PERSONAL on ${planCall?.input.date ?? world.tomorrowDateStr} at 18:30`
+						? `Planned EVENT on ${planCall?.input.date ?? world.tomorrowDateStr} at 18:30`
 						: `Got ${JSON.stringify(planCall?.input ?? null)}`
 				},
 				checkNoMcpErrors(toolCalls)

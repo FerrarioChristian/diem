@@ -13,7 +13,7 @@ const TIMETRACK_INSTRUCTIONS = [
 	'- ACTIVITY: a project/category of work (container for todos and time sessions).',
 	'- TODO: an actionable task belonging to an ACTIVITY (unscheduled in backlog, or planned on a date).',
 	'- ROUTINE: a recurring habit with its own timer and completion log.',
-	'- PLAN_ITEM: a time-blocked WORK_TARGET, EVENT, or PERSONAL item on a specific date.',
+	'- PLAN_ITEM: a time-blocked WORK_TARGET or EVENT item on a specific date.',
 	'',
 	'Tool usage rules:',
 	'1. Never invent or guess placeholder UUIDs (e.g. 00000000-...).',

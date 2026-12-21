@@ -5,7 +5,7 @@ export const dailyPlanItemSchema = z
 	.object({
 		date: calendarDateSchema,
 		title: z.string().trim().max(140).optional().default(''),
-		itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL']),
+		itemType: z.enum(['WORK_TARGET', 'EVENT']),
 		plannedHours: z.coerce.number().min(0).max(24).optional().nullable(),
 		plannedMinutes: z.coerce.number().int().min(0).max(1440).optional().nullable(),
 		activityId: uuidSchema.optional().nullable(),
