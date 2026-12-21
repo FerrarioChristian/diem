@@ -1,22 +1,10 @@
 import { z } from 'zod';
-
-const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
-const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+import { calendarDateSchema, optionalTimeHmSchema, timeHmSchema } from './common.js';
 
 export const sleepLogSchema = z.object({
-	date: z.string().regex(dateRegex, 'Use YYYY-MM-DD date'),
-	bedTime: z
-		.string()
-		.trim()
-		.refine((v) => v === '' || hhmmRegex.test(v), 'Use HH:MM format')
-		.optional()
-		.nullable(),
-	wakeTime: z
-		.string()
-		.trim()
-		.refine((v) => v === '' || hhmmRegex.test(v), 'Use HH:MM format')
-		.optional()
-		.nullable(),
+	date: calendarDateSchema,
+	bedTime: optionalTimeHmSchema,
+	wakeTime: optionalTimeHmSchema,
 	durationMinutes: z.coerce.number().int().min(15).max(1440),
 	quality: z.preprocess(
 		(v) => (v === '' || v === null || v === undefined ? null : Number(v)),
@@ -26,7 +14,7 @@ export const sleepLogSchema = z.object({
 });
 
 export const scheduleSettingsSchema = z.object({
-	wakeTime: z.string().regex(hhmmRegex, 'Use HH:MM format'),
-	bedTime: z.string().regex(hhmmRegex, 'Use HH:MM format'),
+	wakeTime: timeHmSchema,
+	bedTime: timeHmSchema,
 	sleepTargetMinutes: z.coerce.number().int().min(180).max(960)
 });

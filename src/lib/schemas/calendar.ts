@@ -1,21 +1,16 @@
 import { z } from 'zod';
+import { calendarDateSchema, optionalTimeHmSchema, uuidSchema } from './common.js';
 
 export const dailyPlanItemSchema = z
 	.object({
-		date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
+		date: calendarDateSchema,
 		title: z.string().trim().max(140).optional().default(''),
 		itemType: z.enum(['WORK_TARGET', 'EVENT', 'PERSONAL']),
 		plannedHours: z.coerce.number().min(0).max(24).optional().nullable(),
 		plannedMinutes: z.coerce.number().int().min(0).max(1440).optional().nullable(),
-		activityId: z.string().uuid().optional().nullable(),
-		categoryId: z.string().uuid().optional().nullable(),
-		startTime: z
-			.string()
-			.trim()
-			.regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm format')
-			.optional()
-			.nullable()
-			.or(z.literal('')),
+		activityId: uuidSchema.optional().nullable(),
+		categoryId: uuidSchema.optional().nullable(),
+		startTime: optionalTimeHmSchema,
 		notes: z.string().trim().max(1000).optional().nullable()
 	})
 	.superRefine((d, ctx) => {
