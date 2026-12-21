@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activeTimers,
@@ -914,36 +914,63 @@ export async function getRoutineDetails(
 
 	if (!row) return null;
 
-	const [groupRows, checklistRows, completionRows, tagsMap] = await Promise.all([
-		db
-			.select({
-				id: routineGroups.id,
-				name: routineGroups.name,
-				categoryId: routineGroups.categoryId,
-				defaultTimeSlot: routineGroups.defaultTimeSlot,
-				preferredTime: routineGroups.preferredTime
-			})
-			.from(routineGroupMemberships)
-			.innerJoin(routineGroups, eq(routineGroupMemberships.groupId, routineGroups.id))
-			.where(
-				and(eq(routineGroupMemberships.routineId, routineId), eq(routineGroups.userId, userId))
-			)
-			.orderBy(asc(routineGroups.sortOrder), asc(routineGroups.name)),
-		db
-			.select()
-			.from(routineChecklistItems)
-			.where(eq(routineChecklistItems.routineId, routineId))
-			.orderBy(asc(routineChecklistItems.sortOrder)),
-		db
-			.select()
-			.from(routineCompletions)
-			.where(
-				and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
-			)
-			.orderBy(desc(routineCompletions.completedAt))
-			.limit(60),
-		listTagsForRoutines(userId, [routineId])
-	]);
+	const heatmapStartDate = addDays(startOfIsoWeek(todayStr), -25 * 7);
+
+	const [groupRows, checklistRows, completionRows, aggregateRows, heatmapRows, tagsMap] =
+		await Promise.all([
+			db
+				.select({
+					id: routineGroups.id,
+					name: routineGroups.name,
+					categoryId: routineGroups.categoryId,
+					defaultTimeSlot: routineGroups.defaultTimeSlot,
+					preferredTime: routineGroups.preferredTime
+				})
+				.from(routineGroupMemberships)
+				.innerJoin(routineGroups, eq(routineGroupMemberships.groupId, routineGroups.id))
+				.where(
+					and(eq(routineGroupMemberships.routineId, routineId), eq(routineGroups.userId, userId))
+				)
+				.orderBy(asc(routineGroups.sortOrder), asc(routineGroups.name)),
+			db
+				.select()
+				.from(routineChecklistItems)
+				.where(eq(routineChecklistItems.routineId, routineId))
+				.orderBy(asc(routineChecklistItems.sortOrder)),
+			db
+				.select()
+				.from(routineCompletions)
+				.where(
+					and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
+				)
+				.orderBy(desc(routineCompletions.completedAt))
+				.limit(60),
+			db
+				.select({
+					totalCompletions: sql<number>`count(*)::int`,
+					onTimeCount: sql<number>`count(*) filter (where ${routineCompletions.onTime} = true)::int`,
+					durSum: sql<number>`coalesce(sum(${routineCompletions.actualDurationSeconds}) filter (where ${routineCompletions.actualDurationSeconds} > 0), 0)::double precision`,
+					durCount: sql<number>`count(*) filter (where ${routineCompletions.actualDurationSeconds} > 0)::int`
+				})
+				.from(routineCompletions)
+				.where(
+					and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
+				),
+			db
+				.select({
+					routineId: routineCompletions.routineId,
+					completedDate: routineCompletions.completedDate
+				})
+				.from(routineCompletions)
+				.where(
+					and(
+						eq(routineCompletions.routineId, routineId),
+						eq(routineCompletions.userId, userId),
+						gte(routineCompletions.completedDate, heatmapStartDate)
+					)
+				),
+			listTagsForRoutines(userId, [routineId])
+		]);
 
 	const resolvedCategoryId = resolveRoutineCategoryId({
 		routineCategoryId: row.routineCategoryId,
@@ -1012,22 +1039,14 @@ export async function getRoutineDetails(
 		isPulledEarly: ev.isPulledEarly
 	};
 
-	let onTimeCount = 0;
-	let durSum = 0;
-	let durCount = 0;
-	for (const c of completionRows) {
-		if (c.onTime) onTimeCount++;
-		if (c.actualDurationSeconds && c.actualDurationSeconds > 0) {
-			durSum += c.actualDurationSeconds;
-			durCount++;
-		}
-	}
+	const agg = aggregateRows[0];
+	const totalCompletions = Number(agg?.totalCompletions ?? 0);
+	const onTimeCount = Number(agg?.onTimeCount ?? 0);
+	const durSum = Number(agg?.durSum ?? 0);
+	const durCount = Number(agg?.durCount ?? 0);
 
 	const hm = buildConsistencyHeatmap({
-		completions: completionRows.map((c) => ({
-			routineId: c.routineId,
-			completedDate: c.completedDate
-		})),
+		completions: heatmapRows,
 		todayStr,
 		weeks: 26,
 		routineId
@@ -1049,11 +1068,9 @@ export async function getRoutineDetails(
 			linkedActivitySessionId: c.linkedActivitySessionId
 		})),
 		stats: {
-			totalCompletions: completionRows.length,
+			totalCompletions,
 			onTimeRatePercent:
-				completionRows.length > 0
-					? Math.round((onTimeCount / completionRows.length) * 1000) / 10
-					: 100,
+				totalCompletions > 0 ? Math.round((onTimeCount / totalCompletions) * 1000) / 10 : 100,
 			averageDurationMinutes: durCount > 0 ? Math.round((durSum / durCount / 60) * 10) / 10 : null,
 			currentStreak: hm.stats.currentStreak,
 			longestStreak: hm.stats.longestStreak,
