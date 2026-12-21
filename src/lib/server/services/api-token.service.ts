@@ -157,3 +157,15 @@ export async function revokeApiToken(userId: string, tokenId: string): Promise<b
 
 	return updated.length > 0;
 }
+
+/**
+ * Permanently deletes a token owned by `userId`. Returns true if a row was removed.
+ */
+export async function deleteApiToken(userId: string, tokenId: string): Promise<boolean> {
+	const deleted = await db
+		.delete(apiTokens)
+		.where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId)))
+		.returning({ id: apiTokens.id });
+
+	return deleted.length > 0;
+}

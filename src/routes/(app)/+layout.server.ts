@@ -4,6 +4,7 @@ import type { LayoutServerLoad } from './$types';
 import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
 import { listActiveSessions } from '#lib/server/services/session.service.js';
 import { listActiveRoutineTimers } from '#lib/server/services/routine-timer.service.js';
+import { getUserAiSettingsView } from '#lib/server/services/ai-settings.service.js';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, routines } from '#lib/server/db/schema.js';
 import { evaluateRoutine } from '#lib/server/domain/recurrence.js';
@@ -17,7 +18,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	const sidebarCookie = cookies.get(SIDEBAR_COOKIE_NAME);
 	const sidebarOpen = sidebarCookie === undefined ? true : sidebarCookie === 'true';
 
-	const [activeSessions, activeRoutineTimers, userRoutines, quickJumpActivities] =
+	const [activeSessions, activeRoutineTimers, userRoutines, quickJumpActivities, aiSettings] =
 		await Promise.all([
 			listActiveSessions(locals.user.id),
 			listActiveRoutineTimers(locals.user.id),
@@ -50,7 +51,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 				.from(activities)
 				.leftJoin(categories, eq(activities.categoryId, categories.id))
 				.where(and(eq(activities.userId, locals.user.id), isNull(activities.archivedAt)))
-				.orderBy(asc(activities.name))
+				.orderBy(asc(activities.name)),
+			getUserAiSettingsView(locals.user.id)
 		]);
 
 	const todayStr = toLocalDateString(new Date(), locals.user.timezone);
@@ -72,6 +74,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 		activeRoutineTimers,
 		dueRoutinesCount,
 		quickJumpActivities,
-		quickJumpRoutines
+		quickJumpRoutines,
+		aiSettings
 	};
 };

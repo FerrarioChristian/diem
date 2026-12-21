@@ -69,32 +69,32 @@
 
 	const AI_LAYERS = [
 		{
-			layer: 'Shipped',
-			title: 'TimeTrack MCP Server & Isolated Eval Harness',
+			layer: 'MCP + Eval',
+			title: 'TimeTrack MCP Server & Dual Eval Lab',
 			status: 'Live',
 			detail:
-				'stdio & Streamable HTTP (:3001/mcp), scoped PATs (read/timer/plan), 8 tools, 3 resources, 2 prompts, plus RAM-backed Postgres eval benchmarks with UUID hallucination detection.'
+				'stdio & Streamable HTTP (:3001/mcp), scoped PATs (read/timer/plan), 8 tools, 3 resources, 2 prompts, plus RAM-backed Postgres benchmarks for both LLMs and Decision Models.'
 		},
 		{
-			layer: 'Layer A',
-			title: 'Statistical & Algorithmic Calibration',
-			status: 'Next',
+			layer: 'System 1',
+			title: 'Form Assist (gemini-decision-2)',
+			status: 'Live',
 			detail:
-				'Zero-LLM duration estimation bias hints, sleep-debt burnout guards, and local backlog ranking over your own session history.'
+				'Single-pass calibrated classification for Activity & Routine dialogs — closed-set category UUIDs, focus level, and duration buckets in ~200 ms with zero output tokens.'
 		},
 		{
-			layer: 'Layer B',
-			title: 'Decision Models (System 1)',
-			status: 'Planned',
+			layer: 'System 2',
+			title: 'In-App AI Assistant (Mod+K + HTTP MCP)',
+			status: 'Live',
 			detail:
-				'Single-pass calibrated Yes/No, Choice, and Score evaluation (e.g. gemini-decision-1) for closed-set auto-classification and tomorrow sanity checks.'
+				'Streaming tool-calling sheet powered by local llama.cpp or hosted BYOK providers, backed by AES-256-GCM encrypted user credentials and SSRF URL guards.'
 		},
 		{
-			layer: 'Layer C & D',
-			title: 'System 2 Day Architect & External MCP Client',
-			status: 'Planned',
+			layer: 'Next',
+			title: 'Intent Router, Calibration & Day Architect',
+			status: 'Roadmap',
 			detail:
-				'Confidence-gated natural language capture, Preview → Approve → Atomic Apply day planning, retrospective stats coaching, and external GitHub/Calendar MCP ingestion.'
+				'Confidence-gated Mod+K routing, historical duration bias hints, backlog batch triage, Preview → Approve day planning, and external GitHub/Calendar MCP ingestion.'
 		}
 	] as const;
 </script>
@@ -213,14 +213,18 @@
 						<div
 							class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5"
 						>
-							<span class="font-mono text-xs text-neutral-400">
-								bun run mcp · bun run mcp:http
-							</span>
+							<a
+								href="/docs/ai-assistant"
+								class="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-100 underline decoration-white/25 underline-offset-4 transition-colors hover:decoration-neutral-100"
+							>
+								AI Assistant &amp; Form Assist
+								<ArrowRight class="size-3.5" />
+							</a>
 							<a
 								href="/docs/mcp-server"
 								class="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-100 underline decoration-white/25 underline-offset-4 transition-colors hover:decoration-neutral-100"
 							>
-								Read MCP Server Guide
+								MCP Server Guide
 								<ArrowRight class="size-3.5" />
 							</a>
 						</div>
