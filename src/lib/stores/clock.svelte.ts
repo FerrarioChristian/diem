@@ -8,7 +8,20 @@ import { createSubscriber } from 'svelte/reactivity';
 class LiveClock {
 	#subscribe = createSubscriber((update) => {
 		const id = setInterval(update, 1000);
-		return () => clearInterval(id);
+		const onVisibilityChange = () => {
+			if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+				update();
+			}
+		};
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', onVisibilityChange);
+		}
+		return () => {
+			clearInterval(id);
+			if (typeof document !== 'undefined') {
+				document.removeEventListener('visibilitychange', onVisibilityChange);
+			}
+		};
 	});
 
 	get nowMs(): number {

@@ -10,10 +10,11 @@ import type {
 } from '#lib/server/services/routine-timer.service.js';
 import type { RoutineView } from '#lib/server/services/routine.service.js';
 import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+import { computeTimerSnapshot, toEpochMs, type TimerStatus } from '#lib/domain/timer.js';
 import { liveClock } from './clock.svelte.js';
 import { timerFlow } from './timer-flow.svelte.js';
 
-export type RoutineTimerStatus = 'running' | 'paused' | 'completed';
+export type RoutineTimerStatus = TimerStatus;
 
 export interface RoutineTimerMeta {
 	id: string;
@@ -75,22 +76,27 @@ class RoutineTimerStore {
 		return this.activeTimers.some((t) => t.routineId === routineId);
 	}
 
+	getSnapshot(timer: ActiveRoutineTimerView, nowMs?: number) {
+		const ref = timer.segmentStartedAt ? (nowMs ?? liveClock.nowMs) : (nowMs ?? 0);
+		return computeTimerSnapshot({
+			mode: timer.mode,
+			accumulatedSeconds: timer.accumulatedSeconds,
+			segmentStartedAtMs: toEpochMs(timer.segmentStartedAt),
+			targetSeconds: timer.targetSeconds,
+			nowMs: ref
+		});
+	}
+
 	getElapsedSeconds(timer: ActiveRoutineTimerView, nowMs?: number): number {
-		if (!timer.segmentStartedAt) return timer.accumulatedSeconds;
-		const ref = nowMs ?? liveClock.nowMs;
-		const live = Math.max(0, Math.floor((ref - new Date(timer.segmentStartedAt).getTime()) / 1000));
-		return timer.accumulatedSeconds + live;
+		return this.getSnapshot(timer, nowMs).elapsedSeconds;
 	}
 
 	getRemainingSeconds(timer: ActiveRoutineTimerView, nowMs?: number): number {
-		return Math.max(0, timer.targetSeconds - this.getElapsedSeconds(timer, nowMs));
+		return this.getSnapshot(timer, nowMs).remainingSeconds;
 	}
 
 	getStatus(timer: ActiveRoutineTimerView, nowMs?: number): RoutineTimerStatus {
-		if (timer.mode === 'countdown' && this.getElapsedSeconds(timer, nowMs) >= timer.targetSeconds) {
-			return 'completed';
-		}
-		return timer.segmentStartedAt ? 'running' : 'paused';
+		return this.getSnapshot(timer, nowMs).status;
 	}
 
 	openForRoutine(routine: RoutineView | RoutineTimerMeta) {

@@ -18,6 +18,7 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { createModalKeymap, handleRovingRadioKeydown } from '#lib/shortcuts/dialog.js';
+	import { computeElapsedSeconds, computeTimerSnapshot } from '#lib/domain/timer.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { formatDeltaSeconds, formatDuration, formatMinSec } from '#lib/utils/duration.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
@@ -67,10 +68,8 @@
 
 	function pauseClock() {
 		if (paused) return;
-		if (segmentStartedAtMs !== null) {
-			accumulatedSeconds += Math.max(0, Math.floor((Date.now() - segmentStartedAtMs) / 1000));
-			segmentStartedAtMs = null;
-		}
+		accumulatedSeconds = computeElapsedSeconds(accumulatedSeconds, segmentStartedAtMs, Date.now());
+		segmentStartedAtMs = null;
 		paused = true;
 	}
 
@@ -90,14 +89,22 @@
 		paused = !startRunning;
 	}
 
-	let elapsedSeconds = $derived.by(() => {
-		if (phase !== 'running' || paused || segmentStartedAtMs === null) {
-			return accumulatedSeconds;
-		}
-		return (
-			accumulatedSeconds + Math.max(0, Math.floor((liveClock.nowMs - segmentStartedAtMs) / 1000))
-		);
+	let currentTask = $derived(queue[currentIndex] ?? null);
+	let currentTargetSeconds = $derived(
+		currentTask ? currentTask.estimatedMinutes * 60 + bonusFlowSeconds : 0
+	);
+	let timerSnapshot = $derived.by(() => {
+		const running = phase === 'running' && !paused && segmentStartedAtMs !== null;
+		return computeTimerSnapshot({
+			mode: mode === 'flow' ? 'countdown' : 'stopwatch',
+			accumulatedSeconds,
+			segmentStartedAtMs: running ? segmentStartedAtMs : null,
+			targetSeconds: currentTargetSeconds,
+			nowMs: running ? liveClock.nowMs : 0
+		});
 	});
+	let elapsedSeconds = $derived(timerSnapshot.elapsedSeconds);
+	let flowRemainingSeconds = $derived(timerSnapshot.remainingSeconds);
 
 	const handleRunnerKeydown = createModalKeymap(
 		[
@@ -127,11 +134,6 @@
 		{ when: () => Boolean(session) }
 	);
 
-	let currentTask = $derived(queue[currentIndex] ?? null);
-	let currentTargetSeconds = $derived(
-		currentTask ? currentTask.estimatedMinutes * 60 + bonusFlowSeconds : 0
-	);
-	let flowRemainingSeconds = $derived(Math.max(0, currentTargetSeconds - elapsedSeconds));
 	let progressPercent = $derived(
 		queue.length > 0 ? Math.round((currentIndex / queue.length) * 100) : 0
 	);
