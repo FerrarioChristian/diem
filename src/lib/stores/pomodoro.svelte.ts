@@ -4,6 +4,7 @@ import * as m from '#lib/paraglide/messages.js';
 import type { FocusLevel } from '#lib/utils/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';
+import { computeCountdownSnapshot, toEpochMs } from '#lib/domain/timer.js';
 import { liveClock } from './clock.svelte.js';
 import { timerFlow } from './timer-flow.svelte.js';
 
@@ -56,8 +57,13 @@ class PomodoroStore {
 
 	get status(): PomodoroStatus {
 		const sess = this.selectedSession;
-		if (!sess?.pomodoroEndAt) return 'idle';
-		return new Date(sess.pomodoroEndAt).getTime() > liveClock.nowMs ? 'running' : 'completed';
+		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
+		if (endAtMs === null) return 'idle';
+		return computeCountdownSnapshot({
+			endAtMs,
+			totalSeconds: this.totalSeconds,
+			nowMs: liveClock.nowMs
+		}).status;
 	}
 
 	get durationMinutes(): number {
@@ -70,26 +76,57 @@ class PomodoroStore {
 
 	get remainingSeconds(): number {
 		const sess = this.selectedSession;
-		if (!sess?.pomodoroEndAt) return this.draftMinutes * 60;
-		return Math.max(
-			0,
-			Math.ceil((new Date(sess.pomodoroEndAt).getTime() - liveClock.nowMs) / 1000)
-		);
+		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
+		if (endAtMs === null) return this.draftMinutes * 60;
+		return computeCountdownSnapshot({
+			endAtMs,
+			totalSeconds: this.totalSeconds,
+			nowMs: liveClock.nowMs
+		}).remainingSeconds;
 	}
 
 	get progressPercent(): number {
-		const total = this.totalSeconds;
-		return Math.min(100, Math.round(((total - this.remainingSeconds) / total) * 100));
+		const sess = this.selectedSession;
+		const endAtMs = toEpochMs(sess?.pomodoroEndAt);
+		if (endAtMs === null) return 0;
+		return computeCountdownSnapshot({
+			endAtMs,
+			totalSeconds: this.totalSeconds,
+			nowMs: liveClock.nowMs
+		}).progressPercent;
 	}
 
 	isTrackingActivity(activityId: string): boolean {
 		return this.activeSessions.some((s) => s.activityId === activityId);
 	}
 
+	getRemainingForSession(session: ActiveSessionView, nowMs = liveClock.nowMs): number {
+		const endAtMs = toEpochMs(session.pomodoroEndAt);
+		if (endAtMs === null) return 0;
+		const totalSeconds = Math.max(1, session.pomodoroDurationMinutes ?? 25) * 60;
+		return computeCountdownSnapshot({ endAtMs, totalSeconds, nowMs }).remainingSeconds;
+	}
+
 	getRemainingForActivity(activityId: string, nowMs = liveClock.nowMs): number {
 		const sess = this.activeSessions.find((s) => s.activityId === activityId);
-		if (!sess?.pomodoroEndAt) return 0;
-		return Math.max(0, Math.ceil((new Date(sess.pomodoroEndAt).getTime() - nowMs) / 1000));
+		return sess ? this.getRemainingForSession(sess, nowMs) : 0;
+	}
+
+	openForSession(session: ActiveSessionView) {
+		if (session.planItemId) {
+			this.openForPlanItem(session.planItemId, session.activityName, {
+				activityId: session.activityId,
+				focusLevel: session.focusLevel,
+				defaultMinutes: session.pomodoroDurationMinutes ?? 25
+			});
+			return;
+		}
+		if (session.activityId) {
+			this.openForActivity(session.activityId, session.activityName, {
+				focusLevel: session.focusLevel,
+				defaultMinutes: session.pomodoroDurationMinutes ?? 25
+			});
+		}
 	}
 
 	openForActivity(activityId: string, activityName: string, opts?: OpenPomodoroOptions) {
@@ -127,11 +164,12 @@ class PomodoroStore {
 	 * Pomodoro default if idle, or displaying the live countdown if already running).
 	 */
 	async startDirect(target: DirectPomodoroTarget) {
+		const defaultMinutes = target.defaultMinutes ?? 25;
 		if (target.planItemId) {
 			this.openForPlanItem(target.planItemId, target.activityName, {
 				activityId: target.activityId,
 				focusLevel: target.focusLevel,
-				defaultMinutes: 25
+				defaultMinutes
 			});
 			return;
 		}
@@ -141,7 +179,7 @@ class PomodoroStore {
 				focusLevel: target.focusLevel,
 				openTodos: target.openTodos,
 				preselectedTodoId: target.preselectedTodoId,
-				defaultMinutes: 25
+				defaultMinutes
 			});
 		}
 	}
@@ -163,8 +201,8 @@ class PomodoroStore {
 			planId ? s.planItemId === planId : Boolean(actId && s.activityId === actId)
 		);
 		if (alreadyRunning) {
-			await this.updateRemote(targetId, { durationMinutes: mins });
-			this.open = false;
+			const ok = await this.updateRemote(targetId, { durationMinutes: mins });
+			if (ok) this.open = false;
 			return;
 		}
 
@@ -212,7 +250,8 @@ class PomodoroStore {
 	async clearCountdown() {
 		const targetId = this.selectedTargetId;
 		if (this.selectedSession && targetId) {
-			await this.updateRemote(targetId, { clear: true });
+			const ok = await this.updateRemote(targetId, { clear: true });
+			if (!ok) return;
 		}
 		this.open = false;
 	}

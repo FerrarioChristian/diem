@@ -13,6 +13,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { createModalKeymap } from '#lib/shortcuts/dialog.js';
+	import { createCompletionTracker } from '#lib/domain/timer.js';
 	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
@@ -20,7 +21,7 @@
 
 	const RADIUS = 52;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-	const notifiedCountdownKeys: Record<string, true> = {};
+	const completionTracker = createCompletionTracker();
 
 	let routine = $derived(routineTimer.dialogRoutine);
 	let active = $derived(routineTimer.selectedActiveTimer);
@@ -92,27 +93,32 @@
 		{ when: () => Boolean(routine) }
 	);
 
-	// Notify once when a running routine countdown hits zero while the user is active
+	// Notify once when a running routine countdown hits zero (even after background-tab throttling)
 	$effect(() => {
 		const countdowns = routineTimer.activeTimers.filter(
 			(t) => t.mode === 'countdown' && t.segmentStartedAt !== null
 		);
-		const liveKeys = new Set(countdowns.map((t) => `${t.routineId}:${t.targetSeconds}`));
-		for (const key of Object.keys(notifiedCountdownKeys)) {
-			if (!liveKeys.has(key)) delete notifiedCountdownKeys[key];
+		if (countdowns.length === 0) {
+			completionTracker.evaluate([]);
+			return;
 		}
-		if (countdowns.length === 0) return;
 		const now = liveClock.nowMs;
-		for (const t of countdowns) {
-			const elapsed = routineTimer.getElapsedSeconds(t, now);
+		const byKey: Record<string, (typeof countdowns)[number]> = {};
+		const items = countdowns.map((t) => {
+			const snap = routineTimer.getSnapshot(t, now);
 			const key = `${t.routineId}:${t.targetSeconds}`;
-			if (elapsed >= t.targetSeconds && !notifiedCountdownKeys[key]) {
-				notifiedCountdownKeys[key] = true;
-				if (elapsed - t.targetSeconds < 5) {
-					toast.success(m.routine_timer_countdown_finished({ name: t.routineName }));
-					routineTimer.openActiveById(t.routineId);
-				}
-			}
+			byKey[key] = t;
+			return {
+				key,
+				remainingSeconds: snap.remainingSeconds,
+				overdueSeconds: Math.max(0, snap.elapsedSeconds - t.targetSeconds)
+			};
+		});
+		for (const key of completionTracker.evaluate(items)) {
+			const t = byKey[key];
+			if (!t) continue;
+			toast.success(m.routine_timer_countdown_finished({ name: t.routineName }));
+			routineTimer.openActiveById(t.routineId);
 		}
 	});
 </script>

@@ -40,8 +40,7 @@
 				{@const color = getCategoryColor(s.categoryColor)}
 				{@const focus = getFocusMeta(s.focusLevel)}
 				{@const elapsed = Math.max(0, Math.floor((nowMs - new Date(s.startAt).getTime()) / 1000))}
-				{@const pomoRem =
-					s.pomodoroEndAt && s.activityId ? pomodoro.getRemainingForActivity(s.activityId) : 0}
+				{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
 				<Card.Root class="gap-0 bg-emerald-500/5 py-0 ring-emerald-500/35">
 					<Card.Content class="flex items-center justify-between gap-2.5 px-3.5 py-2">
 						<div class="min-w-0 flex-1">
@@ -71,10 +70,10 @@
 								<span class="font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
 									{formatClock(elapsed)}
 								</span>
-								{#if s.pomodoroEndAt && s.activityId}
+								{#if s.pomodoroEndAt}
 									<button
 										type="button"
-										onclick={() => pomodoro.openForActivity(s.activityId!, s.activityName)}
+										onclick={() => pomodoro.openForSession(s)}
 										class="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
 										title={m.timer_open_pomodoro()}
 									>

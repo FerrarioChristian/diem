@@ -32,8 +32,7 @@
 		{@const nowMs = liveClock.nowMs}
 		{@const s = activeSessions[0]}
 		{@const focus = getFocusMeta(s.focusLevel)}
-		{@const pomoRem =
-			s.pomodoroEndAt && s.activityId ? pomodoro.getRemainingForActivity(s.activityId, nowMs) : 0}
+		{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
 		<div
 			class="flex h-8 items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 pr-1 pl-3 text-xs text-emerald-700 dark:text-emerald-300"
 		>
@@ -61,10 +60,10 @@
 			<span class="font-medium tabular-nums">
 				{formatClock(getElapsedSeconds(s.startAt, nowMs))}
 			</span>
-			{#if s.pomodoroEndAt && s.activityId}
+			{#if s.pomodoroEndAt}
 				<button
 					type="button"
-					onclick={() => pomodoro.openForActivity(s.activityId!, s.activityName)}
+					onclick={() => pomodoro.openForSession(s)}
 					class="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/30 dark:text-amber-300"
 					title={m.timer_open_pomodoro()}
 				>
@@ -163,10 +162,7 @@
 					{#each activeSessions as s (s.id)}
 						{@const nowMs = liveClock.nowMs}
 						{@const focus = getFocusMeta(s.focusLevel)}
-						{@const pomoRem =
-							s.pomodoroEndAt && s.activityId
-								? pomodoro.getRemainingForActivity(s.activityId, nowMs)
-								: 0}
+						{@const pomoRem = s.pomodoroEndAt ? pomodoro.getRemainingForSession(s, nowMs) : 0}
 						<div
 							class="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-muted/60"
 						>

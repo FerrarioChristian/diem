@@ -8,6 +8,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { createModalKeymap } from '#lib/shortcuts/dialog.js';
+	import { createCompletionTracker, toEpochMs } from '#lib/domain/timer.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -17,7 +18,7 @@
 	const PRESETS = [15, 25, 45, 50];
 	const RADIUS = 54;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-	const notifiedKeys: Record<string, true> = {};
+	const completionTracker = createCompletionTracker();
 
 	let dialogContentEl = $state<HTMLElement | null>(null);
 	let dashOffset = $derived(CIRCUMFERENCE * (1 - pomodoro.progressPercent / 100));
@@ -63,26 +64,33 @@
 		{ keys: 'Enter', run: triggerPrimaryAction }
 	]);
 
-	// Notify once when a live Pomodoro block reaches zero while the user is active
+	// Notify once when a live Pomodoro block reaches zero (even after background-tab throttling)
 	$effect(() => {
 		const sessions = pomodoro.activeSessions;
-		const liveKeys = new Set(sessions.map((s) => `${s.id}:${s.pomodoroEndAt}`));
-		for (const key of Object.keys(notifiedKeys)) {
-			if (!liveKeys.has(key)) delete notifiedKeys[key];
+		if (sessions.length === 0) {
+			completionTracker.evaluate([]);
+			return;
 		}
-		if (sessions.length === 0) return;
 		const now = liveClock.nowMs;
-		for (const s of sessions) {
-			if (!s.pomodoroEndAt) continue;
-			const endMs = new Date(s.pomodoroEndAt).getTime();
+		const byKey: Record<string, (typeof sessions)[number]> = {};
+		const items = sessions.flatMap((s) => {
+			const endMs = toEpochMs(s.pomodoroEndAt);
+			if (endMs === null) return [];
 			const key = `${s.id}:${s.pomodoroEndAt}`;
-			if (endMs <= now && !notifiedKeys[key]) {
-				notifiedKeys[key] = true;
-				if (now - endMs < 5000 && s.activityId) {
-					toast.success(m.pomodoro_finished_toast({ name: s.activityName }));
-					pomodoro.openForActivity(s.activityId, s.activityName);
+			byKey[key] = s;
+			return [
+				{
+					key,
+					remainingSeconds: pomodoro.getRemainingForSession(s, now),
+					overdueSeconds: Math.max(0, (now - endMs) / 1000)
 				}
-			}
+			];
+		});
+		for (const key of completionTracker.evaluate(items)) {
+			const s = byKey[key];
+			if (!s) continue;
+			toast.success(m.pomodoro_finished_toast({ name: s.activityName }));
+			pomodoro.openForSession(s);
 		}
 	});
 </script>
