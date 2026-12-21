@@ -24,7 +24,12 @@ export const dailyPlanTypeEnum = pgEnum('daily_plan_type', ['WORK_TARGET', 'EVEN
 export const focusLevelEnum = pgEnum('focus_level', ['LOW', 'MEDIUM', 'HIGH']);
 export const timeSlotEnum = pgEnum('time_slot', ['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE']);
 export const todoStatusEnum = pgEnum('todo_status', ['OPEN', 'IN_PROGRESS', 'DONE']);
-export const routineTimerModeEnum = pgEnum('routine_timer_mode', ['stopwatch', 'countdown']);
+export const timerModeEnum = pgEnum('timer_mode', ['stopwatch', 'countdown']);
+export const timerTargetTypeEnum = pgEnum('timer_target_type', [
+	'ACTIVITY',
+	'PLAN_ITEM',
+	'ROUTINE'
+]);
 
 // --- Tables ---
 
@@ -205,15 +210,13 @@ export const activitySessions = pgTable(
 		todoId: uuid('todo_id').references(() => activityTodos.id, { onDelete: 'set null' }),
 		startAt: timestamp('start_at', { withTimezone: true }).notNull(),
 		endAt: timestamp('end_at', { withTimezone: true }),
-		pomodoroDurationMinutes: integer('pomodoro_duration_minutes'),
-		pomodoroEndAt: timestamp('pomodoro_end_at', { withTimezone: true }),
 		notes: text('notes'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
 		uniqueIndex('activity_sessions_active_activity_uidx')
 			.on(t.activityId)
-			.where(sql`${t.endAt} IS NULL`),
+			.where(sql`${t.endAt} IS NULL AND ${t.activityId} IS NOT NULL`),
 		uniqueIndex('activity_sessions_active_plan_item_uidx')
 			.on(t.planItemId)
 			.where(sql`${t.endAt} IS NULL AND ${t.planItemId} IS NOT NULL`),
@@ -398,35 +401,6 @@ export const routineCompletions = pgTable(
 	]
 );
 
-export const activeRoutineTimers = pgTable(
-	'active_routine_timers',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		userId: uuid('user_id')
-			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
-		routineId: uuid('routine_id')
-			.notNull()
-			.references(() => routines.id, { onDelete: 'cascade' }),
-		mode: routineTimerModeEnum('mode').notNull().default('stopwatch'),
-		targetSeconds: integer('target_seconds').notNull(),
-		accumulatedSeconds: integer('accumulated_seconds').notNull().default(0),
-		segmentStartedAt: timestamp('segment_started_at', { withTimezone: true }),
-		checkedItemIds: text('checked_item_ids')
-			.array()
-			.notNull()
-			.default(sql`'{}'::text[]`),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(t) => [
-		uniqueIndex('active_routine_timers_routine_uidx').on(t.routineId),
-		index('active_routine_timers_user_idx').on(t.userId, t.createdAt),
-		check('active_routine_timers_target_positive_chk', sql`${t.targetSeconds} > 0`),
-		check('active_routine_timers_accum_nonneg_chk', sql`${t.accumulatedSeconds} >= 0`)
-	]
-);
-
 export const dailyPlanItems = pgTable(
 	'daily_plan_items',
 	{
@@ -453,6 +427,55 @@ export const dailyPlanItems = pgTable(
 			sql`${t.plannedMinutes} IS NULL OR ${t.plannedMinutes} > 0`
 		),
 		index('daily_plan_items_user_date_order_idx').on(t.userId, t.date, t.sortOrder)
+	]
+);
+
+export const activeTimers = pgTable(
+	'active_timers',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		targetType: timerTargetTypeEnum('target_type').notNull(),
+		activityId: uuid('activity_id').references(() => activities.id, { onDelete: 'cascade' }),
+		planItemId: uuid('plan_item_id').references(() => dailyPlanItems.id, { onDelete: 'cascade' }),
+		todoId: uuid('todo_id').references(() => activityTodos.id, { onDelete: 'set null' }),
+		routineId: uuid('routine_id').references(() => routines.id, { onDelete: 'cascade' }),
+		mode: timerModeEnum('mode').notNull().default('stopwatch'),
+		targetSeconds: integer('target_seconds'),
+		accumulatedSeconds: integer('accumulated_seconds').notNull().default(0),
+		segmentStartedAt: timestamp('segment_started_at', { withTimezone: true }),
+		activeSessionId: uuid('active_session_id').references(() => activitySessions.id, {
+			onDelete: 'set null'
+		}),
+		checkedItemIds: text('checked_item_ids')
+			.array()
+			.notNull()
+			.default(sql`'{}'::text[]`),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		uniqueIndex('active_timers_activity_uidx')
+			.on(t.activityId)
+			.where(sql`${t.activityId} IS NOT NULL`),
+		uniqueIndex('active_timers_plan_item_uidx')
+			.on(t.planItemId)
+			.where(sql`${t.planItemId} IS NOT NULL`),
+		uniqueIndex('active_timers_routine_uidx')
+			.on(t.routineId)
+			.where(sql`${t.routineId} IS NOT NULL`),
+		index('active_timers_user_idx').on(t.userId, t.createdAt),
+		check(
+			'active_timers_target_positive_chk',
+			sql`${t.targetSeconds} IS NULL OR ${t.targetSeconds} > 0`
+		),
+		check('active_timers_accum_nonneg_chk', sql`${t.accumulatedSeconds} >= 0`),
+		check(
+			'active_timers_target_ref_chk',
+			sql`(${t.targetType} = 'ACTIVITY' AND ${t.activityId} IS NOT NULL) OR (${t.targetType} = 'PLAN_ITEM' AND ${t.planItemId} IS NOT NULL) OR (${t.targetType} = 'ROUTINE' AND ${t.routineId} IS NOT NULL)`
+		)
 	]
 );
 
@@ -500,7 +523,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
 	routineGroups: many(routineGroups),
 	routines: many(routines),
 	routineCompletions: many(routineCompletions),
-	activeRoutineTimers: many(activeRoutineTimers),
+	activeTimers: many(activeTimers),
 	dailyPlanItems: many(dailyPlanItems),
 	sleepLogs: many(sleepLogs)
 }));
@@ -566,7 +589,7 @@ export const routinesRelations = relations(routines, ({ one, many }) => ({
 	memberships: many(routineGroupMemberships),
 	checklistItems: many(routineChecklistItems),
 	completions: many(routineCompletions),
-	activeTimers: many(activeRoutineTimers)
+	activeTimers: many(activeTimers)
 }));
 
 export const routineGroupMembershipsRelations = relations(routineGroupMemberships, ({ one }) => ({
@@ -599,9 +622,19 @@ export const routineCompletionsRelations = relations(routineCompletions, ({ one 
 	})
 }));
 
-export const activeRoutineTimersRelations = relations(activeRoutineTimers, ({ one }) => ({
-	user: one(users, { fields: [activeRoutineTimers.userId], references: [users.id] }),
-	routine: one(routines, { fields: [activeRoutineTimers.routineId], references: [routines.id] })
+export const activeTimersRelations = relations(activeTimers, ({ one }) => ({
+	user: one(users, { fields: [activeTimers.userId], references: [users.id] }),
+	activity: one(activities, { fields: [activeTimers.activityId], references: [activities.id] }),
+	planItem: one(dailyPlanItems, {
+		fields: [activeTimers.planItemId],
+		references: [dailyPlanItems.id]
+	}),
+	todo: one(activityTodos, { fields: [activeTimers.todoId], references: [activityTodos.id] }),
+	routine: one(routines, { fields: [activeTimers.routineId], references: [routines.id] }),
+	activeSession: one(activitySessions, {
+		fields: [activeTimers.activeSessionId],
+		references: [activitySessions.id]
+	})
 }));
 
 export const dailyPlanItemsRelations = relations(dailyPlanItems, ({ one }) => ({
@@ -666,8 +699,11 @@ export type NewRoutine = typeof routines.$inferInsert;
 export type RecurrenceType = (typeof recurrenceTypeEnum.enumValues)[number];
 export type RoutineChecklistItem = typeof routineChecklistItems.$inferSelect;
 export type RoutineCompletion = typeof routineCompletions.$inferSelect;
-export type RoutineTimerMode = (typeof routineTimerModeEnum.enumValues)[number];
-export type ActiveRoutineTimerRow = typeof activeRoutineTimers.$inferSelect;
+export type TimerMode = (typeof timerModeEnum.enumValues)[number];
+export type TimerTargetType = (typeof timerTargetTypeEnum.enumValues)[number];
+export type RoutineTimerMode = TimerMode;
+export type ActiveTimerRow = typeof activeTimers.$inferSelect;
+export type NewActiveTimerRow = typeof activeTimers.$inferInsert;
 export type DailyPlanItem = typeof dailyPlanItems.$inferSelect;
 export type NewDailyPlanItem = typeof dailyPlanItems.$inferInsert;
 export type DailyPlanType = (typeof dailyPlanTypeEnum.enumValues)[number];
