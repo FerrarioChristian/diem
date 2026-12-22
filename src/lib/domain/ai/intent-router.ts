@@ -466,12 +466,12 @@ function evaluateStartTimer(
 		};
 	}
 
-	if (targetAnswer.confidence < policy.minConfidence) {
+	if (!(targetAnswer.confidence >= policy.minConfidence)) {
 		return {
 			outcome: 'escalate',
 			reason: 'low_target_confidence',
 			resolvedIntent: 'start_timer',
-			confidence: targetAnswer.confidence
+			confidence: Number.isFinite(targetAnswer.confidence) ? targetAnswer.confidence : 0
 		};
 	}
 
@@ -557,12 +557,13 @@ export function evaluateIntentRouterGate(params: {
 	const policy = params.policy ?? DEFAULT_INTENT_ROUTER_POLICY;
 
 	const ambiguityAnswer = answers.is_ambiguous;
-	if (ambiguityAnswer && (ambiguityAnswer.numericValue ?? 0) >= policy.maxAmbiguity) {
+	const ambiguityVal = ambiguityAnswer?.numericValue ?? 0;
+	if (ambiguityAnswer && (!Number.isFinite(ambiguityVal) || ambiguityVal >= policy.maxAmbiguity)) {
 		return {
 			outcome: 'escalate',
 			reason: 'ambiguous',
 			resolvedIntent: answers.intent?.selected,
-			confidence: ambiguityAnswer.numericValue
+			confidence: Number.isFinite(ambiguityVal) ? ambiguityVal : 1
 		};
 	}
 
@@ -576,12 +577,12 @@ export function evaluateIntentRouterGate(params: {
 		};
 	}
 
-	if (intentAnswer.confidence < policy.minConfidence) {
+	if (!(intentAnswer.confidence >= policy.minConfidence)) {
 		return {
 			outcome: 'escalate',
 			reason: 'low_intent_confidence',
 			resolvedIntent: intentAnswer.selected,
-			confidence: intentAnswer.confidence
+			confidence: Number.isFinite(intentAnswer.confidence) ? intentAnswer.confidence : 0
 		};
 	}
 

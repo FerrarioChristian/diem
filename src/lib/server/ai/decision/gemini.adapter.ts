@@ -65,7 +65,7 @@ function toSdkQuestions(questions: Record<string, DecisionQuestion>): Record<str
 }
 
 function roundProb(val: number): number {
-	return Number(val.toFixed(4));
+	return Number.isFinite(val) ? Number(val.toFixed(4)) : 0;
 }
 
 function normalizeAnswer(
