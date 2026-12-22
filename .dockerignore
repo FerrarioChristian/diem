@@ -8,3 +8,11 @@ build
 .DS_Store
 src/lib/paraglide
 project.inlang/cache
+docs-site
+docs
+eval
+tests
+logo-concepts
+.agents
+.logs
+*.log

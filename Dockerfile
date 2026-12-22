@@ -15,7 +15,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --ignore-scripts --production --ignore-scripts
+RUN bun install --frozen-lockfile --ignore-scripts --production
 
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/drizzle ./drizzle
