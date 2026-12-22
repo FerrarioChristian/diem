@@ -1383,7 +1383,7 @@
 			</section>
 
 			{#if data.today.standaloneUpcomingSoonRoutines.length > 0}
-				<section class="space-y-2pt-4">
+				<section class="space-y-2 pt-4">
 					<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 						{m.today_upcoming_standalone_heading()}
 					</h3>
