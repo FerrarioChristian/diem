@@ -173,7 +173,14 @@ const w3cSpanIdSchema = z
 	.optional();
 
 export const aiChatRequestSchema = z.object({
-	messages: z.array(aiChatMessageSchema).min(1).max(40),
+	messages: z
+		.array(aiChatMessageSchema)
+		.min(1)
+		.max(40)
+		.refine(
+			(msgs) => msgs.reduce((sum, msg) => sum + msg.content.length, 0) <= 65_536,
+			'Conversation exceeds maximum allowed size (64 KB)'
+		),
 	traceId: w3cTraceIdSchema,
 	parentSpanId: w3cSpanIdSchema
 });
