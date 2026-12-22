@@ -82,12 +82,24 @@
 		() => m.calendar_day_sun()
 	];
 
-	let timeline = $derived(buildWeekHourSlots(wakeTime, bedTime));
+	let filteredDays = $derived(
+		days.map((day) => ({
+			day,
+			...buildFilteredDayItems(day, filters)
+		}))
+	);
+
+	let timeline = $derived(
+		buildWeekHourSlots(
+			wakeTime,
+			bedTime,
+			filteredDays.flatMap((entry) => entry.scheduled)
+		)
+	);
 	let gridHeightPx = $derived(timeline.hours.length * HOUR_HEIGHT);
 
 	let dayEntries = $derived(
-		days.map((day) => {
-			const { scheduled, anytime } = buildFilteredDayItems(day, filters);
+		filteredDays.map(({ day, scheduled, anytime }) => {
 			const positioned = layoutWeekDayBlocks(
 				scheduled,
 				timeline.startMinute,

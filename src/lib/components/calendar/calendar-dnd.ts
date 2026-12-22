@@ -99,13 +99,34 @@ export function parseHmToMinutes(hm: string | null | undefined, fallback: number
 
 export function buildWeekHourSlots(
 	wakeTime: string,
-	bedTime: string
+	bedTime: string,
+	scheduledItems: readonly { time?: string | null; durationMinutes?: number | null }[] = []
 ): { startMinute: number; totalMinutes: number; hours: WeekHourSlot[] } {
 	const wakeMin = parseHmToMinutes(wakeTime, 8 * 60);
 	const bedMin = parseHmToMinutes(bedTime, 23 * 60 + 30);
-	const startHour = Math.floor(wakeMin / 60);
-	const startMinute = startHour * 60;
-	const adjustedBed = bedMin <= startMinute ? bedMin + 1440 : bedMin;
+	let startMinute = Math.floor(wakeMin / 60) * 60;
+	let adjustedBed = bedMin <= startMinute ? bedMin + 1440 : bedMin;
+
+	for (const item of scheduledItems) {
+		const rawStart = parseHmToMinutes(item.time, -1);
+		if (rawStart < 0) continue;
+		const dur = Math.max(15, item.durationMinutes ?? 30);
+		const normalizedStart = rawStart < startMinute ? rawStart + 1440 : rawStart;
+
+		if (normalizedStart >= startMinute && normalizedStart + dur <= adjustedBed) {
+			continue;
+		}
+
+		// Decide whether an item falling inside the sleep gap belongs before wakeTime or after bedTime
+		const beforeWakeDist = startMinute - rawStart;
+		const afterBedDist = normalizedStart - adjustedBed;
+		if (rawStart < startMinute && beforeWakeDist <= afterBedDist) {
+			startMinute = Math.floor(rawStart / 60) * 60;
+		} else if (normalizedStart + dur > adjustedBed) {
+			adjustedBed = Math.min(startMinute + 1440, normalizedStart + dur);
+		}
+	}
+
 	const spanHours = Math.max(8, Math.min(24, Math.ceil((adjustedBed - startMinute) / 60)));
 
 	const hours: WeekHourSlot[] = [];
