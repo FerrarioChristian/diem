@@ -6,7 +6,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import ActiveTimerPill from './ActiveTimerPill.svelte';
-	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+
+	const aiAssistant = useAiAssistant();
 	import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

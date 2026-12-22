@@ -1,3 +1,4 @@
+import { getContext, setContext } from 'svelte';
 import { invalidateAll } from '$app/navigation';
 import { executeRoutedCommand } from '#lib/client/ai/execute-command.js';
 import { requestCommandRoute } from '#lib/client/ai/intent-router.js';
@@ -82,7 +83,10 @@ class AiAssistantStore {
 
 	private abortController: AbortController | null = null;
 
-	constructor() {
+	constructor(initialSettings?: UserAiSettingsView) {
+		if (initialSettings) {
+			this.settings = initialSettings;
+		}
 		clearLegacyPlaintextStorage();
 	}
 
@@ -349,4 +353,18 @@ class AiAssistantStore {
 	}
 }
 
-export const aiAssistant = new AiAssistantStore();
+const AI_ASSISTANT_CONTEXT_KEY = Symbol('timetrack.aiAssistant');
+
+export function createAiAssistantContext(initialSettings: UserAiSettingsView): AiAssistantStore {
+	const store = new AiAssistantStore(initialSettings);
+	setContext(AI_ASSISTANT_CONTEXT_KEY, store);
+	return store;
+}
+
+export function useAiAssistant(): AiAssistantStore {
+	const store = getContext<AiAssistantStore | undefined>(AI_ASSISTANT_CONTEXT_KEY);
+	if (!store) {
+		throw new Error('useAiAssistant() must be called inside (app)/+layout.svelte');
+	}
+	return store;
+}

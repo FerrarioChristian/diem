@@ -32,7 +32,9 @@
 	import DecisionModelSettingsCard from '#lib/components/settings/DecisionModelSettingsCard.svelte';
 	import McpConnectionPanel from '#lib/components/settings/McpConnectionPanel.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
-	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+
+	const aiAssistant = useAiAssistant();
 	import { getLocale, locales, setLocale, type Locale } from '#lib/paraglide/runtime.js';
 	import { getIntlLocale } from '#lib/utils/i18n.js';
 	import * as m from '#lib/paraglide/messages.js';

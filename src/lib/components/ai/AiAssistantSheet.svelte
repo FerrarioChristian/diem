@@ -17,7 +17,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+
+	const aiAssistant = useAiAssistant();
 	import * as m from '#lib/paraglide/messages.js';
 
 	let draft = $state('');

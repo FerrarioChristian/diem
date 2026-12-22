@@ -15,7 +15,9 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+
+	const aiAssistant = useAiAssistant();
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface LlmHealthResult {

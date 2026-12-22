@@ -20,7 +20,9 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
-	import { aiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+
+	const aiAssistant = useAiAssistant();
 	import type { ShortcutId } from '#lib/shortcuts/registry.js';
 	import type { FocusLevel } from '#lib/utils/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
