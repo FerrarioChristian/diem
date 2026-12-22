@@ -15,4 +15,9 @@ describe('MCP fuzzy search scorer', () => {
 		expect(reordered).toBeGreaterThanOrEqual(0.6);
 		expect(unrelated).toBe(0);
 	});
+
+	it('avoids false positives on single-letter apostrophe prefixes like "L\'appuntamento"', () => {
+		const score = fuzzyScoreItem('lettura', "L'appuntamento");
+		expect(score).toBeLessThan(0.35);
+	});
 });

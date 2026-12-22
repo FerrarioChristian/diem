@@ -68,8 +68,10 @@ function scoreSingleField(normQuery: string, normField: string): number {
 			for (const ft of fTokens) {
 				if (ft === qt) {
 					bestTokenScore = Math.max(bestTokenScore, 1.0);
-				} else if (ft.startsWith(qt) || qt.startsWith(ft)) {
+				} else if (ft.startsWith(qt)) {
 					bestTokenScore = Math.max(bestTokenScore, 0.88);
+				} else if (ft.length >= 3 && qt.startsWith(ft)) {
+					bestTokenScore = Math.max(bestTokenScore, 0.88 * Math.min(1, ft.length / qt.length));
 				} else if (ft.includes(qt)) {
 					bestTokenScore = Math.max(bestTokenScore, 0.8);
 				} else if (qt.length >= 3 && ft.length >= 3) {
