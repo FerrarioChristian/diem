@@ -97,10 +97,19 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const lastUserPrompt =
 		[...parsed.data.messages].reverse().find((msg) => msg.role === 'user')?.content ?? '';
 
+	let streamClosed = false;
 	const stream = new ReadableStream<Uint8Array>({
+		cancel() {
+			streamClosed = true;
+		},
 		async start(controller) {
 			const emit = (ev: AiStreamEvent) => {
-				controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
+				if (streamClosed) return;
+				try {
+					controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
+				} catch {
+					streamClosed = true;
+				}
 			};
 
 			let mutated = false;
@@ -169,6 +178,24 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							isError,
 							summary
 						});
+					} else if (part.type === 'tool-error') {
+						const safeMsg = sanitizeUpstreamError(part.error, 'Tool execution failed');
+						const startPerf = toolStartPerfById.get(part.toolCallId);
+						const traceEntry = toolTraces.find((t) => t.toolCallId === part.toolCallId);
+						if (traceEntry) {
+							traceEntry.isError = true;
+							traceEntry.summary = safeMsg;
+							traceEntry.endedAtMs = Date.now();
+							traceEntry.durationMs =
+								startPerf !== undefined ? Math.round(performance.now() - startPerf) : 0;
+						}
+						emit({
+							type: 'tool-result',
+							toolCallId: part.toolCallId,
+							toolName: part.toolName,
+							isError: true,
+							summary: safeMsg
+						});
 					} else if (part.type === 'error') {
 						const safeMsg = sanitizeUpstreamError(part.error, 'Stream error');
 						streamError = safeMsg;
@@ -217,7 +244,14 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					...(streamError ? { error: streamError } : {})
 				});
 				await mcpClient.close().catch(() => {});
-				controller.close();
+				if (!streamClosed) {
+					streamClosed = true;
+					try {
+						controller.close();
+					} catch {
+						// Stream already cancelled by client
+					}
+				}
 			}
 		}
 	});

@@ -271,6 +271,41 @@ class AiAssistantStore {
 			let buffer = '';
 			let shouldInvalidate = false;
 
+			const processLine = (line: string) => {
+				const trimmed = line.trim();
+				if (!trimmed) return;
+				let event: AiStreamEvent;
+				try {
+					event = JSON.parse(trimmed) as AiStreamEvent;
+				} catch {
+					return;
+				}
+				const target = getAssistant();
+				if (!target) return;
+
+				if (event.type === 'text-delta') {
+					target.content += event.text;
+				} else if (event.type === 'tool-call') {
+					target.toolCalls.push({
+						toolCallId: event.toolCallId,
+						toolName: event.toolName,
+						input: event.input,
+						status: 'running'
+					});
+				} else if (event.type === 'tool-result') {
+					const entry = target.toolCalls.find((tc) => tc.toolCallId === event.toolCallId);
+					if (entry) {
+						entry.status = event.isError ? 'error' : 'ok';
+						entry.summary = event.summary;
+					}
+				} else if (event.type === 'error') {
+					target.error = event.message;
+				} else if (event.type === 'done') {
+					target.usage = event.usage;
+					if (event.mutated) shouldInvalidate = true;
+				}
+			};
+
 			while (true) {
 				const { done, value } = await reader.read();
 				if (done) break;
@@ -279,38 +314,14 @@ class AiAssistantStore {
 				buffer = lines.pop() ?? '';
 
 				for (const line of lines) {
-					const trimmed = line.trim();
-					if (!trimmed) continue;
-					let event: AiStreamEvent;
-					try {
-						event = JSON.parse(trimmed) as AiStreamEvent;
-					} catch {
-						continue;
-					}
-					const target = getAssistant();
-					if (!target) continue;
+					processLine(line);
+				}
+			}
 
-					if (event.type === 'text-delta') {
-						target.content += event.text;
-					} else if (event.type === 'tool-call') {
-						target.toolCalls.push({
-							toolCallId: event.toolCallId,
-							toolName: event.toolName,
-							input: event.input,
-							status: 'running'
-						});
-					} else if (event.type === 'tool-result') {
-						const entry = target.toolCalls.find((tc) => tc.toolCallId === event.toolCallId);
-						if (entry) {
-							entry.status = event.isError ? 'error' : 'ok';
-							entry.summary = event.summary;
-						}
-					} else if (event.type === 'error') {
-						target.error = event.message;
-					} else if (event.type === 'done') {
-						target.usage = event.usage;
-						if (event.mutated) shouldInvalidate = true;
-					}
+			buffer += decoder.decode();
+			if (buffer.trim()) {
+				for (const line of buffer.split('\n')) {
+					processLine(line);
 				}
 			}
 
@@ -332,8 +343,8 @@ class AiAssistantStore {
 		} finally {
 			if (this.abortController === controller) {
 				this.abortController = null;
+				this.isStreaming = false;
 			}
-			this.isStreaming = false;
 		}
 	}
 }
