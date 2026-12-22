@@ -292,17 +292,17 @@ export async function loadDecisionWorldContext(params: {
 			for (const s of activeSessions) {
 				if (!s || typeof s !== 'object') continue;
 				const rec = s as Record<string, unknown>;
-				if (typeof rec.activityId === 'string') {
-					activeTimers.push({
-						kind: 'ACTIVITY',
-						targetId: rec.activityId,
-						label: String(rec.activityName ?? 'Active Activity')
-					});
-				} else if (typeof rec.planItemId === 'string') {
+				if (typeof rec.planItemId === 'string') {
 					activeTimers.push({
 						kind: 'PLAN_ITEM',
 						targetId: rec.planItemId,
 						label: String(rec.activityName ?? 'Active Plan Item')
+					});
+				} else if (typeof rec.activityId === 'string') {
+					activeTimers.push({
+						kind: 'ACTIVITY',
+						targetId: rec.activityId,
+						label: String(rec.activityName ?? 'Active Activity')
 					});
 				}
 			}

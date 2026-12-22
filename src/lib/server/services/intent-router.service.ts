@@ -92,17 +92,17 @@ async function loadUserIntentRouterContext(user: SessionUser): Promise<IntentRou
 	const activeTimers: IntentRouterActiveTimer[] = [];
 
 	for (const session of activeSessions) {
-		if (session.activityId) {
-			activeTimers.push({
-				kind: 'ACTIVITY',
-				targetId: session.activityId,
-				label: session.activityName,
-				focusLevel: session.focusLevel
-			});
-		} else if (session.planItemId) {
+		if (session.planItemId) {
 			activeTimers.push({
 				kind: 'PLAN_ITEM',
 				targetId: session.planItemId,
+				label: session.activityName,
+				focusLevel: session.focusLevel
+			});
+		} else if (session.activityId) {
+			activeTimers.push({
+				kind: 'ACTIVITY',
+				targetId: session.activityId,
 				label: session.activityName,
 				focusLevel: session.focusLevel
 			});
