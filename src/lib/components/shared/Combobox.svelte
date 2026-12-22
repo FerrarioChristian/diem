@@ -105,8 +105,8 @@
 				<Command.Group>
 					{#each options as opt (opt.value)}
 						<Command.Item
-							value={opt.label}
-							keywords={opt.keywords}
+							value={opt.value}
+							keywords={[opt.label, ...(opt.keywords ?? [])]}
 							disabled={opt.disabled}
 							data-checked={value === opt.value}
 							onSelect={() => selectOption(opt.value)}
