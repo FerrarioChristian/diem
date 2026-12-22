@@ -119,6 +119,10 @@ export function computeNextDueDate(input: RecurrenceInput, todayStr: string): st
 		return input.skippedUntil;
 	}
 
+	if (input.postponedUntil === todayStr) {
+		return todayStr;
+	}
+
 	return base;
 }
 

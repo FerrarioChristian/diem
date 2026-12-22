@@ -101,6 +101,20 @@ describe('Routine recurrence engine', () => {
 		expect(next).toBe('2026-11-29'); // Sunday
 	});
 
+	test('computeNextDueDate matches evaluateRoutine when postponedUntil === todayStr', () => {
+		const input = {
+			recurrenceType: 'DAYS_INTERVAL' as const,
+			frequencyDays: 7,
+			targetDaysOfWeek: null,
+			lastCompletedDate: '2026-11-10', // base due Nov 17 (overdue)
+			postponedUntil: today
+		};
+		const ev = evaluateRoutine(input, today);
+		expect(ev.status).toBe('DUE_TODAY');
+		expect(ev.nextDueDate).toBe(today);
+		expect(computeNextDueDate(input, today)).toBe(ev.nextDueDate);
+	});
+
 	test('describeRecurrence formats readable English descriptions', () => {
 		expect(
 			describeRecurrence({

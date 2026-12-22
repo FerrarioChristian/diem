@@ -142,10 +142,10 @@ export function projectRoutinesForRange(params: {
 		for (const routine of routines) {
 			const evaluation = evaluateRoutine(routine, todayStr);
 			const futurePullDate =
-				routine.pulledToDate &&
-				routine.pulledToDate >= projectionStart &&
-				routine.pulledToDate <= rangeEnd
-					? routine.pulledToDate
+				routine.pulledToDate && routine.pulledToDate > todayStr ? routine.pulledToDate : null;
+			const pullEventInRange =
+				futurePullDate && futurePullDate >= projectionStart && futurePullDate <= rangeEnd
+					? futurePullDate
 					: null;
 
 			if (routine.recurrenceType === 'DAYS_INTERVAL') {
@@ -154,15 +154,17 @@ export function projectRoutinesForRange(params: {
 
 				let cursor: string;
 				if (futurePullDate) {
-					pushEvent(
-						futurePullDate,
-						toProjectedEvent(routine, {
-							status: 'PROJECTED_FUTURE',
-							actualDurationSeconds: null,
-							onTime: true,
-							isPulledEarly: true
-						})
-					);
+					if (pullEventInRange) {
+						pushEvent(
+							pullEventInRange,
+							toProjectedEvent(routine, {
+								status: 'PROJECTED_FUTURE',
+								actualDurationSeconds: null,
+								onTime: true,
+								isPulledEarly: true
+							})
+						);
+					}
 					cursor = addDays(futurePullDate, interval);
 				} else {
 					cursor = evaluation.nextDueDate;
@@ -188,9 +190,9 @@ export function projectRoutinesForRange(params: {
 			} else {
 				const weekdaySet = new Set(normalizeTargetWeekdays(routine.targetDaysOfWeek));
 
-				if (futurePullDate) {
+				if (pullEventInRange) {
 					pushEvent(
-						futurePullDate,
+						pullEventInRange,
 						toProjectedEvent(routine, {
 							status: 'PROJECTED_FUTURE',
 							actualDurationSeconds: null,
