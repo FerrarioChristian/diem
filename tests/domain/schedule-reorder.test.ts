@@ -205,4 +205,98 @@ describe('schedule-reorder domain algorithms', () => {
 			['routine:sleep', '22:50']
 		]);
 	});
+
+	test('pure allowOverlap tasks do not push subsequent exclusive tasks', () => {
+		const laundry: SchedulableItem = {
+			...makeItem('laundry', '10:00', 120, 'ROUTINE'),
+			allowOverlap: true
+		};
+		const code = makeItem('code', '10:30', 60);
+
+		const changes = computeDayReflowSchedule([laundry, code], '10:00', { mode: 'pack' });
+		// Laundry stays at 10:00 and does NOT push Code to 12:00
+		expect(changes.map((c) => [c.rowId, c.newTime])).toEqual([['todo:code', '10:00']]);
+	});
+
+	test('parallel clusters keep at most one exclusive task regardless of input order', () => {
+		const taskA = makeItem('a', '10:00', 30);
+		const laundry: SchedulableItem = {
+			...makeItem('laundry', '10:00', 120, 'ROUTINE'),
+			allowOverlap: true
+		};
+		const taskB = makeItem('b', '10:00', 30);
+
+		const changes = computeDayReflowSchedule([taskA, laundry, taskB], '11:00', { mode: 'pack' });
+		expect(changes.map((c) => [c.rowId, c.newTime])).toEqual([
+			['routine:laundry', '11:00'],
+			['todo:a', '11:00'],
+			['todo:b', '11:30']
+		]);
+	});
+
+	test('cascade routes pushed movable items around fixed anchors already in progress', () => {
+		const meeting = makeItem('meeting', '14:00', 120, 'PLAN', true); // 14:00-16:00
+		const taskA = makeItem('a', '13:00', 30);
+		const taskB = makeItem('b', '14:45', 30);
+
+		// User manually puts Task A at 14:30 -> Task A stays at 14:30,
+		// while pushed Task B jumps around the in-progress fixed meeting to 16:00
+		const changes = computeCascadeSchedule([meeting, taskA, taskB], 'todo:a', '14:30', {
+			fixedRowIds: new Set(['plan:meeting'])
+		});
+		expect(changes.map((c) => [c.rowId, c.newTime])).toEqual([
+			['todo:a', '14:30'],
+			['todo:b', '16:00']
+		]);
+	});
+
+	test('clamps overflow past end of logical day with overflowsDay flag instead of wrapping to morning', () => {
+		// Standard day (rollover = 0): day ends at 23:59
+		const standardChanges = computeCascadeSchedule(
+			[makeItem('a', '23:30', 60), makeItem('b', '23:45', 30)],
+			'todo:a',
+			'23:30'
+		);
+		expect(standardChanges).toEqual([
+			{
+				rowId: 'todo:b',
+				kind: 'TODO',
+				entityId: 'b',
+				title: 'Task b',
+				previousTime: '23:45',
+				newTime: '23:59',
+				overflowsDay: true
+			}
+		]);
+
+		// Overnight day (rollover = 240 -> 04:00): 01:00 is valid, overflow clamps at 03:59
+		const overnightValid = computeCascadeSchedule(
+			[makeItem('a', '23:30', 60), makeItem('b', '00:15', 30)],
+			'todo:a',
+			'23:30',
+			{ rolloverMinutes: 240 }
+		);
+		expect(overnightValid.map((c) => [c.rowId, c.newTime, c.overflowsDay])).toEqual([
+			['todo:b', '00:30', undefined]
+		]);
+
+		const overnightOverflow = computeCascadeSchedule(
+			[makeItem('a', '03:30', 60), makeItem('b', '03:45', 30)],
+			'todo:a',
+			'03:30',
+			{ rolloverMinutes: 240 }
+		);
+		expect(overnightOverflow.map((c) => [c.rowId, c.newTime, c.overflowsDay])).toEqual([
+			['todo:b', '03:59', true]
+		]);
+	});
+
+	test('fractional positive durations round up with Math.ceil instead of collapsing to 0', () => {
+		const changes = computeCascadeSchedule(
+			[makeItem('a', '10:00', 0.4), makeItem('b', '10:00', 10)],
+			'todo:a',
+			'10:00'
+		);
+		expect(changes.map((c) => [c.rowId, c.newTime])).toEqual([['todo:b', '10:01']]);
+	});
 });
