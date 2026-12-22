@@ -91,6 +91,8 @@ describe('extractExplicitDurationMinutes', () => {
 		expect(extractExplicitDurationMinutes('Avvia timer da 0 minuti')).toBeNull();
 		expect(extractExplicitDurationMinutes('Avvia timer da 600 minuti')).toBeNull();
 		expect(extractExplicitDurationMinutes('Sessione da 5 ore')).toBeNull();
+		expect(extractExplicitDurationMinutes('Corsa 100 m')).toBeNull();
+		expect(extractExplicitDurationMinutes('Nuoto 500 m')).toBeNull();
 	});
 });
 

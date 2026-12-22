@@ -138,10 +138,9 @@ export function extractExplicitDurationMinutes(prompt: string): number | null {
 		return null;
 	}
 
-	// Explicit minutes: "25 minuti", "45-minute", "30 min", "20m"
-	const minutesMatch = /\b(\d{1,3})\s*(?:-|\s)*(?:minuti|minuto|minutes|minute|mins|min|m)\b/i.exec(
-		normalized
-	);
+	// Explicit minutes: "25 minuti", "45-minute", "30 min", "20m" (require `m` attached to avoid matching meters like "100 m")
+	const minutesMatch =
+		/\b(\d{1,3})(?:\s*(?:-|\s)*(?:minuti|minuto|minutes|minute|mins|min)|m)\b/i.exec(normalized);
 	if (minutesMatch) {
 		const mins = Number(minutesMatch[1]);
 		if (mins >= MIN_DURATION_MINUTES && mins <= MAX_DURATION_MINUTES) {
@@ -518,7 +517,7 @@ function evaluateStartTimer(
 		};
 	}
 
-	const wantsPomodoro = modeAnswer?.selected === 'pomodoro';
+	const wantsPomodoro = modeAnswer?.selected === 'pomodoro' || explicitMinutes !== null;
 	const defaultMins =
 		resolved.kind === 'ACTIVITY'
 			? (resolved.defaultSessionMinutes ?? DEFAULT_POMODORO_MINUTES)
