@@ -9,10 +9,10 @@ import {
 } from '#lib/server/crypto/secrets.js';
 import type { AiSettingsPatch, UserAiSettingsView } from '#lib/schemas/ai.js';
 
-export const DEFAULT_LLM_BASE_URL = 'http://192.168.0.3:8080/v1';
-export const DEFAULT_LLM_MODEL = 'gemma-4-12b-it-Q4_K_M';
-export const DEFAULT_MCP_URL = 'http://127.0.0.1:3001/mcp';
-export const DEFAULT_DECISION_MODEL = 'gemini-decision-2';
+export const DEFAULT_LLM_BASE_URL = '';
+export const DEFAULT_LLM_MODEL = '';
+export const DEFAULT_MCP_URL = '';
+export const DEFAULT_DECISION_MODEL = '';
 
 export interface DecryptedUserAiSettings {
 	llmUseCustom: boolean;

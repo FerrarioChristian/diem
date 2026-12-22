@@ -37,14 +37,19 @@ export function formatLocalizedDate(
 /**
  * Formats an ISO timestamp in 24h format using the active Paraglide locale.
  */
-export function formatLocalizedDateTime(iso: string, includeYear = false): string {
+export function formatLocalizedDateTime(
+	iso: string,
+	includeYear = false,
+	timeZone?: string
+): string {
 	return new Intl.DateTimeFormat(getIntlLocale(), {
 		day: '2-digit',
 		month: 'short',
 		...(includeYear ? { year: 'numeric' } : {}),
 		hour: '2-digit',
 		minute: '2-digit',
-		hour12: false
+		hour12: false,
+		...(timeZone ? { timeZone } : {})
 	}).format(new Date(iso));
 }
 

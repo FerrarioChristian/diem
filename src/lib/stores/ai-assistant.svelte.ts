@@ -50,11 +50,11 @@ export const EMPTY_AI_SETTINGS_VIEW: UserAiSettingsView = {
 		hasApiKey: false
 	},
 	serverDefaults: {
-		llmBaseUrl: 'http://192.168.0.3:8080/v1',
-		llmModel: 'gemma-4-12b-it-Q4_K_M',
-		mcpUrl: 'http://127.0.0.1:3001/mcp',
+		llmBaseUrl: '',
+		llmModel: '',
+		mcpUrl: '',
 		hasDecisionDefault: false,
-		decisionModel: 'gemini-decision-2'
+		decisionModel: ''
 	}
 };
 
