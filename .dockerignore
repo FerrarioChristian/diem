@@ -12,7 +12,6 @@ docs-site
 docs
 eval
 tests
-logo-concepts
 .agents
 .logs
 *.log

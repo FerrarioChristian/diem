@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildConsistencyHeatmap } from '../../src/lib/server/domain/heatmap.js';
+import { buildConsistencyHeatmap } from '#lib/domain/heatmap.js';
 
 describe('Consistency heatmap engine', () => {
 	const today = '2026-11-25'; // Wednesday
