@@ -2,7 +2,10 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 import { completeRoutine } from '#lib/server/services/routine.service.js';
-import { mutateRoutineTimer } from '#lib/server/services/routine-timer.service.js';
+import {
+	listActiveRoutineTimers,
+	mutateRoutineTimer
+} from '#lib/server/services/routine-timer.service.js';
 import {
 	addManualSession,
 	startActivitySession,
@@ -10,7 +13,7 @@ import {
 	startTodoSession,
 	stopActivitySession
 } from '#lib/server/services/session.service.js';
-import { diffDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import { diffDays, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { requireScope } from '../auth.js';
 
@@ -243,7 +246,10 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 				markedTodoDone: z.boolean().optional(),
 				markedPlanItemDone: z.boolean().optional()
 			}),
-			annotations: TIMER_MUTATION_ANNOTATIONS
+			annotations: {
+				...TIMER_MUTATION_ANNOTATIONS,
+				destructiveHint: true
+			}
 		},
 		async ({ kind, targetId, notes, markTodoDone, markPlanItemDone, routineAction }) => {
 			const guard = requireScope(getAuth, 'timer');
@@ -277,6 +283,20 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 							targetId,
 							routineAction: action
 						}
+					};
+				}
+
+				const activeRoutines = await listActiveRoutineTimers(auth.user.id);
+				const hasActiveTimer = activeRoutines.some((rt) => rt.routineId === targetId);
+				if (!hasActiveTimer) {
+					return {
+						isError: true,
+						content: [
+							{
+								type: 'text',
+								text: 'No active routine timer found for this routineId. Call get_active_timers first.'
+							}
+						]
 					};
 				}
 
@@ -400,21 +420,17 @@ function registerLogManualSessionTool(server: McpServer, getAuth: () => Validate
 			if (!guard.ok) return guard.errorResult;
 			const { auth } = guard;
 
-			const { activeDateStr } = resolveActiveDay(
-				new Date(),
-				auth.user.timezone,
-				auth.user.wakeTime,
-				auth.user.bedTime
-			);
-			const targetDate = date ?? activeDateStr;
-			const delta = diffDays(activeDateStr, targetDate);
+			const now = new Date();
+			const calendarDateStr = toLocalDateString(now, auth.user.timezone);
+			const targetDate = date ?? calendarDateStr;
+			const delta = diffDays(calendarDateStr, targetDate);
 			if (delta < -7 || delta > 0) {
 				return {
 					isError: true,
 					content: [
 						{
 							type: 'text',
-							text: `Date "${targetDate}" is outside the allowed manual session window (-7 days to ${activeDateStr}).`
+							text: `Date "${targetDate}" is outside the allowed manual session window (-7 days to ${calendarDateStr}).`
 						}
 					]
 				};
@@ -423,6 +439,18 @@ function registerLogManualSessionTool(server: McpServer, getAuth: () => Validate
 			const [hh, mm] = startTime.split(':').map(Number);
 			const startAt = zonedDateTimeToUtc(targetDate, hh, mm, 0, auth.user.timezone);
 			const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+
+			if (endAt.getTime() > now.getTime()) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: 'Manual sessions cannot end in the future. Adjust date, startTime, or durationMinutes.'
+						}
+					]
+				};
+			}
 
 			const res = await addManualSession(auth.user.id, {
 				activityId,

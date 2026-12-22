@@ -6,14 +6,10 @@ import { activities, activityTodos, dailyPlanItems, routines } from '#lib/server
 import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
 import { sleepLogSchema } from '#lib/schemas/sleep.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
-import {
-	createPlanItem,
-	reschedulePlanItem,
-	togglePlanItem
-} from '#lib/server/services/calendar.service.js';
+import { createPlanItem, reschedulePlanItem } from '#lib/server/services/calendar.service.js';
 import { completeRoutine, postponeRoutine } from '#lib/server/services/routine.service.js';
 import { upsertSleepLog } from '#lib/server/services/sleep.service.js';
-import { createTodo, rescheduleTodo, toggleTodoStatus } from '#lib/server/services/todo.service.js';
+import { createTodo, rescheduleTodo } from '#lib/server/services/todo.service.js';
 import { addDays, diffDays } from '#lib/utils/date.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { requireScope } from '../auth.js';
@@ -524,7 +520,10 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					};
 				}
 
-				await toggleTodoStatus(auth.user.id, id);
+				await db
+					.update(activityTodos)
+					.set({ status: 'DONE', completedAt: new Date() })
+					.where(and(eq(activityTodos.id, id), eq(activityTodos.userId, auth.user.id)));
 				return {
 					content: [{ type: 'text', text: `Marked TODO "${existing.title}" (${id}) as DONE.` }],
 					structuredContent: { kind, id, alreadyCompleted: false }
@@ -560,7 +559,10 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					};
 				}
 
-				await togglePlanItem(auth.user.id, id);
+				await db
+					.update(dailyPlanItems)
+					.set({ completed: true })
+					.where(and(eq(dailyPlanItems.id, id), eq(dailyPlanItems.userId, auth.user.id)));
 				return {
 					content: [
 						{ type: 'text', text: `Marked PLAN_ITEM "${existing.title}" (${id}) as completed.` }
