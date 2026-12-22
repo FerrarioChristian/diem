@@ -9,12 +9,8 @@ export async function toggleItemAllowOverlap(
 	id: string,
 	allowOverlap: boolean
 ): Promise<boolean> {
-	const res = await fetch('/api/planner/allow-overlap', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ kind, id, allowOverlap })
-	});
-	if (!res.ok) {
+	const ok = await postJson('/api/planner/allow-overlap', { kind, id, allowOverlap });
+	if (!ok) {
 		toast.error(m.schedule_update_failed());
 		return false;
 	}
@@ -44,13 +40,8 @@ export async function applyScheduleChanges(
 		}))
 	};
 
-	const res = await fetch('/api/planner/batch-reschedule', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(forwardPayload)
-	});
-
-	if (!res.ok) {
+	const ok = await postJson('/api/planner/batch-reschedule', forwardPayload);
+	if (!ok) {
 		toast.error(m.schedule_update_failed());
 		return false;
 	}
