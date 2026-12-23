@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { checkFocusCompatibility } from '../../src/lib/utils/focus.js';
+import { evaluateFocusCompatibility } from '#lib/domain/focus.js';
 import { computeClockSpanMinutes, computeDailyBudget } from '../../src/lib/server/domain/budget.js';
 import {
 	computeRawSecondsInRange,
@@ -29,23 +29,23 @@ describe('Focus compatibility rules', () => {
 	};
 
 	test('LOW + LOW and LOW + MEDIUM are compatible', () => {
-		expect(checkFocusCompatibility([lowSession], 'LOW', 'a-podcast').compatible).toBe(true);
-		expect(checkFocusCompatibility([lowSession], 'MEDIUM', 'a-stretch').compatible).toBe(true);
-		expect(checkFocusCompatibility([mediumSession], 'LOW', 'a-podcast').compatible).toBe(true);
+		expect(evaluateFocusCompatibility([lowSession], 'LOW', 'a-podcast').compatible).toBe(true);
+		expect(evaluateFocusCompatibility([lowSession], 'MEDIUM', 'a-stretch').compatible).toBe(true);
+		expect(evaluateFocusCompatibility([mediumSession], 'LOW', 'a-podcast').compatible).toBe(true);
 	});
 
 	test('HIGH conflicts with any active session, and active HIGH conflicts with any incoming', () => {
-		const res1 = checkFocusCompatibility([lowSession], 'HIGH', 'a-code');
+		const res1 = evaluateFocusCompatibility([lowSession], 'HIGH', 'a-code');
 		expect(res1.compatible).toBe(false);
 		expect(res1.conflicting).toHaveLength(1);
 
-		const res2 = checkFocusCompatibility([highSession], 'LOW', 'a-cook');
+		const res2 = evaluateFocusCompatibility([highSession], 'LOW', 'a-cook');
 		expect(res2.compatible).toBe(false);
 		expect(res2.conflicting[0].activityId).toBe('a-code');
 	});
 
 	test('MEDIUM + MEDIUM triggers a soft conflict', () => {
-		const res = checkFocusCompatibility([mediumSession], 'MEDIUM', 'a-email');
+		const res = evaluateFocusCompatibility([mediumSession], 'MEDIUM', 'a-email');
 		expect(res.compatible).toBe(false);
 		expect(res.conflicting[0].activityId).toBe('a-stretch');
 	});

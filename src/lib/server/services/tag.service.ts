@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { activities, activityTags, routines, routineTags, tags } from '#lib/server/db/schema.js';
-import { CATEGORY_COLORS } from '#lib/utils/colors.js';
+import { CATEGORY_COLORS } from '#lib/domain/category.js';
 
 export interface TagRef {
 	id: string;

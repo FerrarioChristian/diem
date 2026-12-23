@@ -1,17 +1,7 @@
 import * as m from '#lib/paraglide/messages.js';
+import { CATEGORY_COLORS, type CategoryColor } from '#lib/domain/category.js';
 
-export const CATEGORY_COLORS = [
-	'blue',
-	'indigo',
-	'violet',
-	'cyan',
-	'teal',
-	'emerald',
-	'sky',
-	'slate'
-] as const;
-
-export type CategoryColor = (typeof CATEGORY_COLORS)[number];
+export { CATEGORY_COLORS, type CategoryColor };
 
 export interface CategoryColorToken {
 	key: string;

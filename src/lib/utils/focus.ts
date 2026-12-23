@@ -1,15 +1,23 @@
 import * as m from '#lib/paraglide/messages.js';
+import {
+	evaluateFocusCompatibility,
+	FOCUS_LEVELS,
+	TIME_SLOTS,
+	type ActiveSessionFocusRef,
+	type FocusConflictCode,
+	type FocusLevel,
+	type TimeSlot
+} from '#lib/domain/focus.js';
 
-export type FocusLevel = 'LOW' | 'MEDIUM' | 'HIGH';
-export type TimeSlot = 'MORNING' | 'AFTERNOON' | 'EVENING' | 'FLEXIBLE';
-
-export const FOCUS_LEVELS: readonly FocusLevel[] = ['HIGH', 'MEDIUM', 'LOW'] as const;
-export const TIME_SLOTS: readonly TimeSlot[] = [
-	'MORNING',
-	'AFTERNOON',
-	'EVENING',
-	'FLEXIBLE'
-] as const;
+export {
+	evaluateFocusCompatibility,
+	FOCUS_LEVELS,
+	TIME_SLOTS,
+	type ActiveSessionFocusRef,
+	type FocusConflictCode,
+	type FocusLevel,
+	type TimeSlot
+};
 
 export interface FocusLevelMeta {
 	level: FocusLevel;
@@ -121,68 +129,31 @@ export function getTimeSlotMeta(slot: string | null | undefined) {
 	return TIME_SLOT_META.FLEXIBLE;
 }
 
-export interface ActiveSessionFocusRef {
-	id: string;
-	activityId: string;
-	activityName: string;
-	focusLevel: FocusLevel;
-}
-
 export interface FocusCompatibilityResult<T extends ActiveSessionFocusRef = ActiveSessionFocusRef> {
 	compatible: boolean;
 	conflicting: T[];
 	reason: string | null;
 }
 
+function formatFocusConflictReason(code: FocusConflictCode | null): string | null {
+	if (code === 'INCOMING_HIGH') return m.focus_conflict_incoming_high();
+	if (code === 'ACTIVE_HIGH') return m.focus_conflict_active_high();
+	if (code === 'MEDIUM_PAIR') return m.focus_conflict_medium_pair();
+	return null;
+}
+
 /**
- * Determines whether starting an activity with `incomingLevel` conflicts with
- * currently active sessions:
- * - No active sessions -> compatible.
- * - Incoming HIGH conflicts with ANY active session.
- * - Any active HIGH conflicts with ANY incoming session.
- * - Incoming MEDIUM conflicts with active MEDIUM (compatible with LOW only).
- * - Incoming LOW is compatible with active LOW or MEDIUM.
+ * UI-localized wrapper around `evaluateFocusCompatibility`.
  */
 export function checkFocusCompatibility<T extends ActiveSessionFocusRef>(
 	activeSessions: T[],
 	incomingLevel: FocusLevel,
 	incomingActivityId?: string
 ): FocusCompatibilityResult<T> {
-	const others = incomingActivityId
-		? activeSessions.filter((s) => s.activityId !== incomingActivityId)
-		: activeSessions;
-
-	if (others.length === 0) {
-		return { compatible: true, conflicting: [], reason: null };
-	}
-
-	if (incomingLevel === 'HIGH') {
-		return {
-			compatible: false,
-			conflicting: others,
-			reason: m.focus_conflict_incoming_high()
-		};
-	}
-
-	const highActive = others.filter((s) => s.focusLevel === 'HIGH');
-	if (highActive.length > 0) {
-		return {
-			compatible: false,
-			conflicting: highActive,
-			reason: m.focus_conflict_active_high()
-		};
-	}
-
-	if (incomingLevel === 'MEDIUM') {
-		const mediumActive = others.filter((s) => s.focusLevel === 'MEDIUM');
-		if (mediumActive.length > 0) {
-			return {
-				compatible: false,
-				conflicting: mediumActive,
-				reason: m.focus_conflict_medium_pair()
-			};
-		}
-	}
-
-	return { compatible: true, conflicting: [], reason: null };
+	const result = evaluateFocusCompatibility(activeSessions, incomingLevel, incomingActivityId);
+	return {
+		compatible: result.compatible,
+		conflicting: result.conflicting,
+		reason: formatFocusConflictReason(result.reasonCode)
+	};
 }

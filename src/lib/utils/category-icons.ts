@@ -1,25 +1,11 @@
 import * as m from '#lib/paraglide/messages.js';
+import {
+	CATEGORY_ICON_KEYS,
+	normalizeCategoryIcon,
+	type CategoryIconKey
+} from '#lib/domain/category.js';
 
-export const CATEGORY_ICON_KEYS = [
-	'folder',
-	'code',
-	'briefcase',
-	'book-open',
-	'dumbbell',
-	'heart',
-	'home',
-	'utensils',
-	'shopping-bag',
-	'music',
-	'camera',
-	'gamepad-2',
-	'palette',
-	'wrench',
-	'plane',
-	'sparkles'
-] as const;
-
-export type CategoryIconKey = (typeof CATEGORY_ICON_KEYS)[number];
+export { CATEGORY_ICON_KEYS, normalizeCategoryIcon, type CategoryIconKey };
 
 export interface CategoryIconMeta {
 	key: CategoryIconKey;
@@ -124,10 +110,3 @@ export const CATEGORY_ICONS: readonly CategoryIconMeta[] = [
 		}
 	}
 ];
-
-export function normalizeCategoryIcon(icon: string | null | undefined): CategoryIconKey {
-	if (icon && (CATEGORY_ICON_KEYS as readonly string[]).includes(icon)) {
-		return icon as CategoryIconKey;
-	}
-	return 'folder';
-}

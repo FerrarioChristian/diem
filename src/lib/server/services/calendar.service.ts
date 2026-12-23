@@ -18,7 +18,7 @@ import {
 	projectRoutinesForRange,
 	type ProjectedRoutineEvent
 } from '#lib/server/domain/projection.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import { getRoutinesAndCompletionsForCalendar } from './routine.service.js';
 import { listPlannedTodosForRange, type ActivityTodoView } from './todo.service.js';
 import { getSleepLogsForRange } from './sleep.service.js';

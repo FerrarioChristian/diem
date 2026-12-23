@@ -4,7 +4,7 @@ import type {
 	IntentRouterPolicy
 } from '#lib/domain/ai/intent-router.js';
 import type { FormAssistTarget } from '#lib/domain/ai/form-assist.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 
 export interface DecisionScoreEntry {
 	key: string;

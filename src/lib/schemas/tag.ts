@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CATEGORY_COLORS } from '#lib/utils/colors.js';
+import { CATEGORY_COLORS } from '#lib/domain/category.js';
 
 export const tagSchema = z.object({
 	name: z

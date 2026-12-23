@@ -1,4 +1,4 @@
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import { computeClockSpanMinutes } from './budget.js';
 import { getDayCycleOffsetMinutes } from './day-cycle.js';
 

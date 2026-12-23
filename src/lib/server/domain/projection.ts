@@ -1,5 +1,5 @@
 import { addDays, getIsoWeekday } from '#lib/utils/date.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import {
 	evaluateRoutine,
 	normalizeTargetWeekdays,
