@@ -3,11 +3,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { FOCUS_LEVELS, FOCUS_LEVEL_META } from '#lib/utils/focus.js';
-	import type {
-		PlannedDayBudgetResult,
-		PlannerCapacityStatus
-	} from '#lib/domain/planner.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META } from '#lib/ui/focus.js';
+	import type { PlannedDayBudgetResult, PlannerCapacityStatus } from '#lib/domain/planner.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

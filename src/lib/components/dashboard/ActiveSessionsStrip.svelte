@@ -9,8 +9,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';

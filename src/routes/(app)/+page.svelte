@@ -40,7 +40,7 @@
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
-	import { getFocusMeta, type FocusLevel } from '#lib/utils/focus.js';
+	import { getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
 	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {

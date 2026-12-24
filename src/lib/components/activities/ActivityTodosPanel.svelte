@@ -27,7 +27,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
-	import { TIME_SLOTS, TIME_SLOT_META, type FocusLevel, type TimeSlot } from '#lib/utils/focus.js';
+	import { TIME_SLOTS, TIME_SLOT_META, type FocusLevel, type TimeSlot } from '#lib/ui/focus.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';

@@ -7,12 +7,12 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { CATEGORY_COLORS, CATEGORY_COLOR_MAP, type CategoryColor } from '#lib/utils/colors.js';
+	import { CATEGORY_COLORS, CATEGORY_COLOR_MAP, type CategoryColor } from '#lib/ui/colors.js';
 	import {
 		CATEGORY_ICONS,
 		normalizeCategoryIcon,
 		type CategoryIconKey
-	} from '#lib/utils/category-icons.js';
+	} from '#lib/ui/category-icons.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

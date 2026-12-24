@@ -28,14 +28,9 @@
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
-	import {
-		FOCUS_LEVELS,
-		FOCUS_LEVEL_META,
-		getFocusMeta,
-		type FocusLevel
-	} from '#lib/utils/focus.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META, getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
 	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';

@@ -11,7 +11,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import type { GoalProgressView } from '#lib/server/services/goal.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

@@ -4,7 +4,7 @@ import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
 import { computeTimerSnapshot, toEpochMs } from '#lib/domain/timer.js';
 import { liveClock } from './clock.svelte.js';
-import { checkFocusCompatibility, type FocusLevel } from '#lib/utils/focus.js';
+import { checkFocusCompatibility, type FocusLevel } from '#lib/ui/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { ActiveRoutineTimerView } from '#lib/server/services/routine-timer.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';

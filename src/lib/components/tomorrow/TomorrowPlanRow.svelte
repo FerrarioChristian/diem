@@ -28,7 +28,7 @@
 	import { formatHotkeyInline, isMacPlatform } from '#lib/shortcuts/format.js';
 	import { SHORTCUT_DEFS } from '#lib/shortcuts/registry.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
-	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import type { TomorrowPlanItem } from '#lib/server/services/tomorrow.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

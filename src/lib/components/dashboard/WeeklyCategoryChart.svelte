@@ -3,7 +3,7 @@
 	import * as Chart from '#lib/components/ui/chart/index.js';
 	import type { CategoryBreakdownItem } from '#lib/domain/stats.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

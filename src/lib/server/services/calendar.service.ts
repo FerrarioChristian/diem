@@ -14,10 +14,7 @@ import {
 	type PlannerCapacityStatus,
 	type PlannedBudgetItem
 } from '#lib/domain/planner.js';
-import {
-	projectRoutinesForRange,
-	type ProjectedRoutineEvent
-} from '#lib/domain/projection.js';
+import { projectRoutinesForRange, type ProjectedRoutineEvent } from '#lib/domain/projection.js';
 import type { FocusLevel } from '#lib/domain/focus.js';
 import { getRoutinesAndCompletionsForCalendar } from './routine.service.js';
 import { listPlannedTodosForRange, type ActivityTodoView } from './todo.service.js';

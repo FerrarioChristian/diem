@@ -1,7 +1,7 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';
 import { computeTimerSnapshot, toEpochMs, type TimerStatus } from '#lib/domain/timer.js';

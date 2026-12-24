@@ -21,7 +21,6 @@
 		"test:integration": "bun test tests/mcp",
 		"mcp": "bun mcp/server.ts",
 		"mcp:http": "bun mcp/http.ts",
-		"ai:traces": "bun run scripts/inspect-ai-traces.ts",
 		"telemetry:start": "docker compose -f compose.telemetry.yaml up -d",
 		"telemetry:stop": "docker compose -f compose.telemetry.yaml down",
 		"db:start": "docker compose up -d db",

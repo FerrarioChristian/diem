@@ -15,7 +15,7 @@
 	import Wrench from '@lucide/svelte/icons/wrench';
 	import Plane from '@lucide/svelte/icons/plane';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import { normalizeCategoryIcon } from '#lib/utils/category-icons.js';
+	import { normalizeCategoryIcon } from '#lib/domain/category.js';
 
 	interface Props {
 		icon?: string | null;

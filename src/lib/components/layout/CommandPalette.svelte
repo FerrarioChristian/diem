@@ -24,7 +24,7 @@
 
 	const aiAssistant = useAiAssistant();
 	import type { ShortcutId } from '#lib/shortcuts/registry.js';
-	import type { FocusLevel } from '#lib/utils/focus.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	export interface QuickJumpActivity {

@@ -73,22 +73,13 @@ export function formatCalendarPeriodLabel(view: 'month' | 'week', anchorDate: st
 	const endStr = endOfIsoWeek(anchorDate);
 	const s = parseDateString(startStr);
 	const e = parseDateString(endStr);
-	const sDay = s.getUTCDate();
-	const eDay = e.getUTCDate();
-	const eYear = e.getUTCFullYear();
-	const monthFmt = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
-	const sMonth = monthFmt.format(s);
-	const eMonth = monthFmt.format(e);
 
-	if (getLocale() !== 'en') {
-		return s.getUTCMonth() === e.getUTCMonth()
-			? `${sDay} – ${eDay} ${sMonth} ${eYear}`
-			: `${sDay} ${sMonth} – ${eDay} ${eMonth} ${eYear}`;
-	}
-
-	return s.getUTCMonth() === e.getUTCMonth()
-		? `${sMonth} ${sDay} – ${eDay}, ${eYear}`
-		: `${sMonth} ${sDay} – ${eMonth} ${eDay}, ${eYear}`;
+	return new Intl.DateTimeFormat(locale, {
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).formatRange(s, e);
 }
 
 const WEEKDAY_MSG: Record<number, () => string> = {

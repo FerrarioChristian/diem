@@ -20,7 +20,7 @@
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
-	import type { FocusLevel } from '#lib/utils/focus.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import type { ActivitySummaryItem } from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';

@@ -26,9 +26,9 @@
 
 To prevent visual clutter and color collisions:
 
-- **Focus dots** (`src/lib/utils/focus.ts`): Green / Amber / Red dots are reserved exclusively for **Focus Levels** (_Deep Focus_, _Medium Focus_, _No Brain_) and **warnings/overlaps**.
+- **Focus dots** (`src/lib/ui/focus.ts`): Green / Amber / Red dots are reserved exclusively for **Focus Levels** (_Deep Focus_, _Medium Focus_, _No Brain_) and **warnings/overlaps**.
 - **Category icons in immediate views**: In **Today**, **Tomorrow**, and their right sidebars (`Quick Start`, `Routine Groups`), categories render with **`<CategoryIcon>` + muted text** — **not** colored chips or colored dots — so they never compete with focus dots.
-- **Category colors in stats & charts**: The 8-color non-warning palette (`blue`, `indigo`, `violet`, `cyan`, `teal`, `emerald`, `sky`, `slate` in `src/lib/utils/colors.ts`, intentionally excluding red/orange/yellow) is used for `/stats` charts, `/categories`, and `TagPicker` badges (with legacy fallback for older DB rows).
+- **Category colors in stats & charts**: The 8-color non-warning palette (`blue`, `indigo`, `violet`, `cyan`, `teal`, `emerald`, `sky`, `slate` in `src/lib/ui/colors.ts`, intentionally excluding red/orange/yellow) is used for `/stats` charts, `/categories`, and `TagPicker` badges (with legacy fallback for older DB rows).
 - **Dashboard & Planner typography**: Use regular sans font with `tabular-nums` on `DailyBudgetCard`, `ActiveSessionsStrip`, and `PlanningBudgetStrip` (avoid `font-mono` on budget cards). On scheduled rows, display **start time** on top and **smaller muted estimated end time** below (`addMinutesToHm`).
 - **Calendar (`/calendar`)**: Default to **Week** view rendered as an hourly time-grid (`wakeTime`–`bedTime`) so free slots are immediately visible, with compact timed blocks (start/end time + title + focus dot, no category/duration clutter). Keep Calendar strictly for **planning and overview** — no completion checkboxes and no drag-and-drop; use **ContextMenu** on blocks, empty hour slots, and day headers for quick creation/rescheduling, and **Today** (`/`) for execution.
 - **Icons**: Use `@lucide/svelte` deep imports (`@lucide/svelte/icons/<name>`). **Never use emojis in UI copy.**

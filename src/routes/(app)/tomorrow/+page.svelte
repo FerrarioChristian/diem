@@ -31,10 +31,10 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { addDays, addMinutesToHm } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
-	import { getFocusMeta, type FocusLevel } from '#lib/utils/focus.js';
+	import { getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';

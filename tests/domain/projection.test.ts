@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-	projectRoutinesForRange,
-	type ProjectableRoutine
-} from '#lib/domain/projection.js';
+import { projectRoutinesForRange, type ProjectableRoutine } from '#lib/domain/projection.js';
 import { buildFilteredDayItems } from '#lib/components/calendar/calendar-layout.js';
 
 describe('Calendar routine projection', () => {

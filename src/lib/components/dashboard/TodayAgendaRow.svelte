@@ -27,7 +27,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
-	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';

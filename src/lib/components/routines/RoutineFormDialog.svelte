@@ -19,7 +19,7 @@
 	import TagPicker, { type TagOption } from '#lib/components/shared/TagPicker.svelte';
 	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import {
 		FOCUS_LEVELS,
 		FOCUS_LEVEL_META,
@@ -27,7 +27,7 @@
 		TIME_SLOT_META,
 		type FocusLevel,
 		type TimeSlot
-	} from '#lib/utils/focus.js';
+	} from '#lib/ui/focus.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';

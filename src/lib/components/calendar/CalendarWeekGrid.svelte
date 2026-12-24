@@ -17,7 +17,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { addMinutesToHm } from '#lib/utils/date.js';
 	import { formatMinutes } from '#lib/utils/duration.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import type { CalendarDayView } from '#lib/server/services/calendar.service.js';
 	import {

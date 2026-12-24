@@ -10,8 +10,8 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
 	import { submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { TIME_SLOTS, TIME_SLOT_META, type TimeSlot } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { TIME_SLOTS, TIME_SLOT_META, type TimeSlot } from '#lib/ui/focus.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

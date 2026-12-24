@@ -23,10 +23,7 @@ import {
 	isAfterMidnightInDayCycle,
 	resolveActiveDay
 } from '#lib/domain/day-cycle.js';
-import {
-	computeRawSecondsInRange,
-	computeWallClockSecondsInRange
-} from '#lib/domain/intervals.js';
+import { computeRawSecondsInRange, computeWallClockSecondsInRange } from '#lib/domain/intervals.js';
 import { DEMO_USERNAME, ensureFreshDemoSessions } from './demo-seeder.service.js';
 import { findUserByUsername } from './auth.service.js';
 import { listActiveSessions, type ActiveSessionView } from './session.service.js';

@@ -9,8 +9,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RoutineRow from './RoutineRow.svelte';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';

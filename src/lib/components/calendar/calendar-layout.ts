@@ -7,7 +7,7 @@ import type {
 } from '#lib/server/services/calendar.service.js';
 import type { ProjectedRoutineEvent } from '#lib/domain/projection.js';
 import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type CalendarTypeFilter = 'all' | 'WORK' | 'ROUTINE' | 'EVENT';

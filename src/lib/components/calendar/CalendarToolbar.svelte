@@ -12,7 +12,7 @@
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { formatHotkeyInline } from '#lib/shortcuts/format.js';
 	import { SHORTCUT_DEFS } from '#lib/shortcuts/registry.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatCalendarPeriodLabel } from '#lib/utils/i18n.js';
 	import type { CalendarTypeFilter } from './calendar-layout.js';
 	import * as m from '#lib/paraglide/messages.js';

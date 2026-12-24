@@ -37,7 +37,7 @@
 		TIME_SLOT_META,
 		getFocusMeta,
 		type TimeSlot
-	} from '#lib/utils/focus.js';
+	} from '#lib/ui/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDateTime } from '#lib/utils/i18n.js';

@@ -19,7 +19,7 @@
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { CATEGORY_COLORS, CATEGORY_COLOR_MAP, getCategoryColor } from '#lib/utils/colors.js';
+	import { CATEGORY_COLORS, CATEGORY_COLOR_MAP, getCategoryColor } from '#lib/ui/colors.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 

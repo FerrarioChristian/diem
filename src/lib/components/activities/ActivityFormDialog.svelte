@@ -12,8 +12,8 @@
 	import TagPicker, { type TagOption } from '#lib/components/shared/TagPicker.svelte';
 	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import { submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

@@ -7,7 +7,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { cn } from '#lib/utils.js';
 	import * as m from '#lib/paraglide/messages.js';
 

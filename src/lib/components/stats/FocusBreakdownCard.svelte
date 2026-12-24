@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { FOCUS_LEVEL_META } from '#lib/utils/focus.js';
+	import { FOCUS_LEVEL_META } from '#lib/ui/focus.js';
 	import type { FocusBreakdownItem } from '#lib/server/services/analytics.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

@@ -10,8 +10,8 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

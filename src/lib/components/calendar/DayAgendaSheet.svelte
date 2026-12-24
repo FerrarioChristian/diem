@@ -25,7 +25,7 @@
 	import { createModalKeymap, shortcutChords } from '#lib/shortcuts/dialog.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
 	import { formatDuration, formatMinutes } from '#lib/utils/duration.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { CalendarDayView } from '#lib/server/services/calendar.service.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';

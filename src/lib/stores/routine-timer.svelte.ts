@@ -2,7 +2,7 @@ import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import type { RoutineTimerMode } from '#lib/server/db/schema.js';
 import type {
 	ActiveRoutineTimerView,
