@@ -63,7 +63,10 @@ export const authSessions = pgTable(
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [index('auth_sessions_user_id_idx').on(t.userId)]
+	(t) => [
+		index('auth_sessions_user_id_idx').on(t.userId),
+		index('auth_sessions_expires_at_idx').on(t.expiresAt)
+	]
 );
 
 export const apiTokens = pgTable(
@@ -116,10 +119,7 @@ export const categories = pgTable(
 		icon: text('icon').notNull().default('folder'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [
-		uniqueIndex('categories_user_name_uidx').on(t.userId, t.name),
-		index('categories_user_id_idx').on(t.userId)
-	]
+	(t) => [uniqueIndex('categories_user_name_uidx').on(t.userId, t.name)]
 );
 
 export const tags = pgTable(
@@ -133,10 +133,7 @@ export const tags = pgTable(
 		color: text('color').notNull().default('slate'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [
-		uniqueIndex('tags_user_name_uidx').on(t.userId, t.name),
-		index('tags_user_id_idx').on(t.userId)
-	]
+	(t) => [uniqueIndex('tags_user_name_uidx').on(t.userId, t.name)]
 );
 
 export const activities = pgTable(
@@ -194,6 +191,8 @@ export const activityTodos = pgTable(
 			sql`${t.estimatedMinutes} IS NULL OR ${t.estimatedMinutes} > 0`
 		),
 		index('activity_todos_user_planned_idx').on(t.userId, t.plannedDate),
+		index('activity_todos_user_status_idx').on(t.userId, t.status),
+		index('activity_todos_user_completed_at_idx').on(t.userId, t.completedAt),
 		index('activity_todos_activity_status_idx').on(t.activityId, t.status, t.sortOrder)
 	]
 );
@@ -224,7 +223,11 @@ export const activitySessions = pgTable(
 			'activity_sessions_valid_range_chk',
 			sql`${t.endAt} IS NULL OR ${t.endAt} >= ${t.startAt}`
 		),
+		index('activity_sessions_user_active_idx')
+			.on(t.userId)
+			.where(sql`${t.endAt} IS NULL`),
 		index('activity_sessions_user_start_idx').on(t.userId, t.startAt),
+		index('activity_sessions_user_end_idx').on(t.userId, t.endAt),
 		index('activity_sessions_activity_start_idx').on(t.activityId, t.startAt),
 		index('activity_sessions_todo_id_idx').on(t.todoId),
 		index('activity_sessions_plan_item_id_idx').on(t.planItemId)
@@ -251,7 +254,9 @@ export const goals = pgTable(
 			'goals_single_scope_chk',
 			sql`NOT (${t.categoryId} IS NOT NULL AND ${t.activityId} IS NOT NULL)`
 		),
-		index('goals_user_id_idx').on(t.userId)
+		index('goals_user_id_idx').on(t.userId),
+		index('goals_category_id_idx').on(t.categoryId),
+		index('goals_activity_id_idx').on(t.activityId)
 	]
 );
 
@@ -272,7 +277,8 @@ export const routineGroups = pgTable(
 	},
 	(t) => [
 		uniqueIndex('routine_groups_user_name_uidx').on(t.userId, t.name),
-		index('routine_groups_user_order_idx').on(t.userId, t.sortOrder)
+		index('routine_groups_user_order_idx').on(t.userId, t.sortOrder),
+		index('routine_groups_category_id_idx').on(t.categoryId)
 	]
 );
 
@@ -309,7 +315,13 @@ export const routines = pgTable(
 			'routines_frequency_positive_chk',
 			sql`${t.frequencyDays} IS NULL OR ${t.frequencyDays} > 0`
 		),
-		index('routines_user_archived_idx').on(t.userId, t.archivedAt)
+		check(
+			'routines_recurrence_consistency_chk',
+			sql`(${t.recurrenceType} = 'DAYS_INTERVAL' AND ${t.frequencyDays} IS NOT NULL) OR (${t.recurrenceType} = 'WEEKLY_DAYS' AND ${t.targetDaysOfWeek} IS NOT NULL AND cardinality(${t.targetDaysOfWeek}) > 0)`
+		),
+		index('routines_user_archived_idx').on(t.userId, t.archivedAt),
+		index('routines_category_id_idx').on(t.categoryId),
+		index('routines_activity_id_idx').on(t.activityId)
 	]
 );
 
@@ -396,8 +408,14 @@ export const routineCompletions = pgTable(
 		)
 	},
 	(t) => [
+		check(
+			'routine_completions_duration_nonneg_chk',
+			sql`${t.actualDurationSeconds} IS NULL OR ${t.actualDurationSeconds} >= 0`
+		),
 		index('routine_completions_user_date_idx').on(t.userId, t.completedDate),
-		index('routine_completions_routine_completed_idx').on(t.routineId, t.completedAt)
+		index('routine_completions_user_completed_at_idx').on(t.userId, t.completedAt),
+		index('routine_completions_routine_completed_idx').on(t.routineId, t.completedAt),
+		index('routine_completions_linked_session_idx').on(t.linkedActivitySessionId)
 	]
 );
 
@@ -426,7 +444,9 @@ export const dailyPlanItems = pgTable(
 			'daily_plan_items_planned_positive_chk',
 			sql`${t.plannedMinutes} IS NULL OR ${t.plannedMinutes} > 0`
 		),
-		index('daily_plan_items_user_date_order_idx').on(t.userId, t.date, t.sortOrder)
+		index('daily_plan_items_user_date_order_idx').on(t.userId, t.date, t.sortOrder),
+		index('daily_plan_items_activity_id_idx').on(t.activityId),
+		index('daily_plan_items_category_id_idx').on(t.categoryId)
 	]
 );
 
@@ -503,8 +523,7 @@ export const sleepLogs = pgTable(
 		check(
 			'sleep_logs_quality_range_chk',
 			sql`${t.quality} IS NULL OR (${t.quality} >= 1 AND ${t.quality} <= 5)`
-		),
-		index('sleep_logs_user_date_idx').on(t.userId, t.date)
+		)
 	]
 );
 
