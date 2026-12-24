@@ -1,4 +1,5 @@
 import type { PlannerCapacityStatus } from '#lib/domain/planner.js';
+import { parseHmToMinutes as parseHmOrNull } from '#lib/utils/date.js';
 import type {
 	CalendarDayView,
 	CalendarPlanEventView,
@@ -91,10 +92,7 @@ export const CAPACITY_BADGE_META: Record<
 };
 
 export function parseHmToMinutes(hm: string | null | undefined, fallback: number): number {
-	if (!hm) return fallback;
-	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hm.trim());
-	if (!match) return fallback;
-	return Number(match[1]) * 60 + Number(match[2]);
+	return parseHmOrNull(hm) ?? fallback;
 }
 
 export function buildWeekHourSlots(

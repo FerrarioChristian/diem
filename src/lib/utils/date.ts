@@ -77,6 +77,30 @@ export function getMonthYear(dateStr: string): { year: number; month: number } {
 }
 
 /**
+ * Parses an `'HH:MM'` (or `'H:MM'`) string into minutes since midnight (`0..1439`).
+ * Returns `null` when missing or malformed.
+ */
+export function parseHmToMinutes(hm: string | null | undefined): number | null {
+	if (!hm) return null;
+	const match = /^(\d{1,2}):(\d{2})$/.exec(hm.trim());
+	if (!match) return null;
+	const h = Number(match[1]);
+	const m = Number(match[2]);
+	if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+	return h * 60 + m;
+}
+
+/**
+ * Formats minutes since midnight as `'HH:MM'`, wrapping cleanly modulo 24h.
+ */
+export function formatMinutesToHm(totalMinutes: number): string {
+	const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+	const h = Math.floor(normalized / 60);
+	const m = normalized % 60;
+	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
  * Adds a positive number of minutes to an `HH:MM` clock string, wrapping cleanly past 24:00.
  * Returns `null` if time or duration is missing/invalid.
  */
@@ -84,14 +108,10 @@ export function addMinutesToHm(
 	timeHm: string | null | undefined,
 	minutes: number | null | undefined
 ): string | null {
-	if (!timeHm || !minutes || minutes <= 0) return null;
-	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeHm.trim());
-	if (!match) return null;
-	const total = (Number(match[1]) * 60 + Number(match[2]) + Math.round(minutes)) % 1440;
-	const normalized = total < 0 ? total + 1440 : total;
-	const h = Math.floor(normalized / 60);
-	const m = normalized % 60;
-	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+	if (!minutes || minutes <= 0) return null;
+	const base = parseHmToMinutes(timeHm);
+	if (base === null) return null;
+	return formatMinutesToHm(base + minutes);
 }
 
 /**

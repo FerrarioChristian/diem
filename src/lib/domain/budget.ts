@@ -1,4 +1,5 @@
 import type { FocusLevel } from '#lib/domain/focus.js';
+import { parseHmToMinutes } from '#lib/utils/date.js';
 
 export interface CommittedBudgetItem {
 	minutes: number;
@@ -54,12 +55,7 @@ export interface DailyBudgetResult {
  * Returns `fallback` when malformed.
  */
 export function parseTimeToMinutes(hhmm: string, fallback: number): number {
-	const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-	if (!match) return fallback;
-	const h = Number(match[1]);
-	const m = Number(match[2]);
-	if (h < 0 || h > 23 || m < 0 || m > 59) return fallback;
-	return h * 60 + m;
+	return parseHmToMinutes(hhmm) ?? fallback;
 }
 
 /**
