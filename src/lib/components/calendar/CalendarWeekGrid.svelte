@@ -27,7 +27,7 @@
 		layoutWeekDayBlocks,
 		type CalendarFilters,
 		type UnifiedCalendarItem
-	} from './calendar-dnd.js';
+	} from './calendar-layout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

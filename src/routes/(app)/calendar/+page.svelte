@@ -20,10 +20,10 @@
 	import {
 		type CalendarTypeFilter,
 		type UnifiedCalendarItem
-	} from '#lib/components/calendar/calendar-dnd.js';
+	} from '#lib/components/calendar/calendar-layout.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { patchJson, postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 

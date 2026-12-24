@@ -3,7 +3,7 @@ import {
 	projectRoutinesForRange,
 	type ProjectableRoutine
 } from '#lib/domain/projection.js';
-import { buildFilteredDayItems } from '../../src/lib/components/calendar/calendar-dnd.js';
+import { buildFilteredDayItems } from '#lib/components/calendar/calendar-layout.js';
 
 describe('Calendar routine projection', () => {
 	const today = '2026-11-25'; // Wednesday

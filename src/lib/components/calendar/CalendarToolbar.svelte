@@ -14,7 +14,7 @@
 	import { SHORTCUT_DEFS } from '#lib/shortcuts/registry.js';
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import { formatCalendarPeriodLabel } from '#lib/utils/i18n.js';
-	import type { CalendarTypeFilter } from './calendar-dnd.js';
+	import type { CalendarTypeFilter } from './calendar-layout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
