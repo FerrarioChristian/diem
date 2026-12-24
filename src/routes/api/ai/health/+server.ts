@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aiHealthRequestSchema } from '#lib/schemas/ai.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import { parseOptionalJsonBody, requireApiUser } from '#lib/server/http/api.js';
 import {
 	InvalidAiEndpointError,
 	connectUserMcpClient,
@@ -10,30 +11,16 @@ import {
 import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	let rawBody: unknown = {};
-	try {
-		const text = await request.text();
-		if (text.trim()) rawBody = JSON.parse(text);
-	} catch {
-		return json({ error: 'Invalid JSON request body' }, { status: 400 });
-	}
+	const body = await parseOptionalJsonBody(request, aiHealthRequestSchema, { scope: 'all' });
+	if (!body.ok) return body.response;
 
-	const parsed = aiHealthRequestSchema.safeParse(rawBody);
-	if (!parsed.success) {
-		return json(
-			{ error: parsed.error.issues[0]?.message ?? 'Invalid health check payload' },
-			{ status: 400 }
-		);
-	}
-
-	const savedSettings = await getDecryptedUserAiSettings(locals.user.id);
+	const savedSettings = await getDecryptedUserAiSettings(auth.data.id);
 	let config: ReturnType<typeof resolveAiConfig>;
 	try {
-		config = resolveAiConfig(savedSettings, parsed.data.override);
+		config = resolveAiConfig(savedSettings, body.data.override);
 	} catch (err) {
 		if (err instanceof InvalidAiEndpointError) {
 			return json({ error: err.message }, { status: 400 });
@@ -41,7 +28,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		throw err;
 	}
 
-	const scope = parsed.data.scope;
+	const scope = body.data.scope;
 
 	const checkLlm = async (): Promise<{ ok: boolean; modelsCount?: number; error?: string }> => {
 		try {

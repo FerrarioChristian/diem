@@ -1,18 +1,16 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isValidUuid } from '#lib/schemas/common.js';
+import { requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import { togglePlanItem } from '#lib/server/services/calendar.service.js';
 
 export const POST: RequestHandler = async ({ locals, params }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	if (!isValidUuid(params.id)) {
-		return json({ error: 'Invalid plan item id' }, { status: 400 });
-	}
+	const id = requireUuidParam(params.id, 'plan item id');
+	if (!id.ok) return id.response;
 
-	const res = await togglePlanItem(locals.user.id, params.id);
+	const res = await togglePlanItem(auth.data.id, id.data);
 	if (!res.ok) {
 		return json({ error: 'Plan item not found' }, { status: 404 });
 	}

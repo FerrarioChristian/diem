@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { isValidUuid } from '#lib/schemas/common.js';
+import { parseJsonBody, requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import { pauseSessionTimer, resumeSessionTimer } from '#lib/server/services/session.service.js';
 
 const pauseActionSchema = z.object({
@@ -9,28 +9,23 @@ const pauseActionSchema = z.object({
 });
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	if (!isValidUuid(params.activityId)) {
-		return json({ error: 'Invalid target id' }, { status: 400 });
-	}
+	const targetId = requireUuidParam(params.activityId, 'target id');
+	if (!targetId.ok) return targetId.response;
 
-	const raw = await request.json().catch(() => null);
-	const parsed = pauseActionSchema.safeParse(raw);
-	if (!parsed.success) {
-		return json({ error: 'Invalid timer action' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, pauseActionSchema, 'Invalid timer action');
+	if (!body.ok) return body.response;
 
 	const result =
-		parsed.data.action === 'pause'
-			? await pauseSessionTimer(locals.user.id, params.activityId)
-			: await resumeSessionTimer(locals.user.id, params.activityId);
+		body.data.action === 'pause'
+			? await pauseSessionTimer(auth.data.id, targetId.data)
+			: await resumeSessionTimer(auth.data.id, targetId.data);
 
 	if (!result.ok) {
 		return json({ error: 'No active timer found' }, { status: 404 });
 	}
 
-	return json({ ok: true, action: parsed.data.action });
+	return json({ ok: true, action: body.data.action });
 };

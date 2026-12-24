@@ -1,0 +1,99 @@
+import { json } from '@sveltejs/kit';
+import type { z } from 'zod';
+import type { SessionUser } from '#lib/server/auth/session.js';
+import { isValidUuid } from '#lib/schemas/common.js';
+
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; response: Response };
+
+export function requireApiUser(locals: { user: SessionUser | null }): ApiResult<SessionUser> {
+	if (!locals.user) {
+		return { ok: false, response: json({ error: 'Unauthorized' }, { status: 401 }) };
+	}
+	return { ok: true, data: locals.user };
+}
+
+export function requireUuidParam(value: string | undefined, label = 'id'): ApiResult<string> {
+	if (!value || !isValidUuid(value)) {
+		return { ok: false, response: json({ error: `Invalid ${label}` }, { status: 400 }) };
+	}
+	return { ok: true, data: value };
+}
+
+export async function parseJsonBody<S extends z.ZodType>(
+	request: Request,
+	schema: S,
+	errorMessage?: string
+): Promise<ApiResult<z.infer<S>>> {
+	let raw: unknown;
+	try {
+		raw = await request.json();
+	} catch {
+		return { ok: false, response: json({ error: 'Invalid JSON' }, { status: 400 }) };
+	}
+
+	const parsed = schema.safeParse(raw);
+	if (!parsed.success) {
+		return {
+			ok: false,
+			response: json(
+				{ error: errorMessage ?? parsed.error.issues[0]?.message ?? 'Invalid input' },
+				{ status: 400 }
+			)
+		};
+	}
+
+	return { ok: true, data: parsed.data };
+}
+
+export async function parseOptionalJsonBody<S extends z.ZodType>(
+	request: Request,
+	schema: S,
+	fallback: z.infer<S>,
+	errorMessage?: string
+): Promise<ApiResult<z.infer<S>>> {
+	const contentType = request.headers.get('content-type') ?? '';
+	if (contentType && !contentType.includes('application/json')) {
+		return { ok: true, data: fallback };
+	}
+
+	let text: string;
+	try {
+		text = await request.text();
+	} catch {
+		return { ok: false, response: json({ error: 'Invalid JSON' }, { status: 400 }) };
+	}
+
+	if (!text.trim()) {
+		const parsedEmpty = schema.safeParse(fallback);
+		if (!parsedEmpty.success) {
+			return {
+				ok: false,
+				response: json(
+					{ error: errorMessage ?? parsedEmpty.error.issues[0]?.message ?? 'Invalid input' },
+					{ status: 400 }
+				)
+			};
+		}
+		return { ok: true, data: parsedEmpty.data };
+	}
+
+	let raw: unknown;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return { ok: false, response: json({ error: 'Invalid JSON' }, { status: 400 }) };
+	}
+
+	const parsed = schema.safeParse(raw);
+	if (!parsed.success) {
+		return {
+			ok: false,
+			response: json(
+				{ error: errorMessage ?? parsed.error.issues[0]?.message ?? 'Invalid input' },
+				{ status: 400 }
+			)
+		};
+	}
+
+	return { ok: true, data: parsed.data };
+}

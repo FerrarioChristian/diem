@@ -3,6 +3,7 @@ import { stepCountIs, streamText } from 'ai';
 import type { RequestHandler } from './$types';
 import { aiChatRequestSchema, type AiStreamEvent } from '#lib/schemas/ai.js';
 import { sanitizeUpstreamError } from '#lib/server/ai/sanitize-error.js';
+import { parseJsonBody, requireApiUser } from '#lib/server/http/api.js';
 import {
 	createSpanId,
 	createTraceId,
@@ -20,25 +21,12 @@ import {
 import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-	const user = locals.user;
-	if (!user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
+	const user = auth.data;
 
-	let rawBody: unknown;
-	try {
-		rawBody = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON request body' }, { status: 400 });
-	}
-
-	const parsed = aiChatRequestSchema.safeParse(rawBody);
-	if (!parsed.success) {
-		return json(
-			{ error: parsed.error.issues[0]?.message ?? 'Invalid chat payload' },
-			{ status: 400 }
-		);
-	}
+	const parsed = await parseJsonBody(request, aiChatRequestSchema);
+	if (!parsed.ok) return parsed.response;
 
 	const savedSettings = await getDecryptedUserAiSettings(user.id);
 	let config: ReturnType<typeof resolveAiConfig>;

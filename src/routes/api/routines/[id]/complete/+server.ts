@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { isValidUuid } from '#lib/schemas/common.js';
-import { completeRoutine } from '#lib/server/services/routine.service.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import { parseOptionalJsonBody, requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
+import { completeRoutine } from '#lib/server/services/routine.service.js';
 
 const completeRoutineApiSchema = z.object({
 	actualDurationSeconds: z.number().int().positive().max(86400).nullable().optional(),
@@ -11,30 +11,15 @@ const completeRoutineApiSchema = z.object({
 });
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	const user = locals.user;
-	if (!user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
+	const user = auth.data;
 
-	if (!isValidUuid(params.id)) {
-		return json({ error: 'Invalid routine id' }, { status: 400 });
-	}
+	const id = requireUuidParam(params.id, 'routine id');
+	if (!id.ok) return id.response;
 
-	let parsedBody: z.infer<typeof completeRoutineApiSchema> = {};
-	const contentType = request.headers.get('content-type') ?? '';
-	if (contentType.includes('application/json')) {
-		let raw: unknown;
-		try {
-			raw = await request.json();
-		} catch {
-			return json({ error: 'Invalid JSON body' }, { status: 400 });
-		}
-		const parsed = completeRoutineApiSchema.safeParse(raw);
-		if (!parsed.success) {
-			return json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
-		}
-		parsedBody = parsed.data;
-	}
+	const body = await parseOptionalJsonBody(request, completeRoutineApiSchema, {});
+	if (!body.ok) return body.response;
 
 	const { activeDateStr } = resolveActiveDay(
 		new Date(),
@@ -43,10 +28,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 		user.bedTime
 	);
 	const res = await completeRoutine(user.id, user.timezone, {
-		routineId: params.id,
+		routineId: id.data,
 		activeDateStr,
-		actualDurationSeconds: parsedBody.actualDurationSeconds ?? null,
-		notes: parsedBody.notes ?? null
+		actualDurationSeconds: body.data.actualDurationSeconds ?? null,
+		notes: body.data.notes ?? null
 	});
 
 	if (!res.ok) {

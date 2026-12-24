@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
+import { parseJsonBody, requireApiUser } from '#lib/server/http/api.js';
 import { reorderPlannerItems } from '#lib/server/services/planner.service.js';
 
 const schema = z.object({
@@ -16,23 +17,13 @@ const schema = z.object({
 });
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, schema, 'Invalid reorder payload');
+	if (!body.ok) return body.response;
 
-	const parsed = schema.safeParse(body);
-	if (!parsed.success) {
-		return json({ error: 'Invalid reorder payload' }, { status: 400 });
-	}
-
-	await reorderPlannerItems(locals.user.id, parsed.data.items);
+	await reorderPlannerItems(auth.data.id, body.data.items);
 
 	return json({ ok: true });
 };

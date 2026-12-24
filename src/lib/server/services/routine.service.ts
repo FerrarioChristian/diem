@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
+import { verifyOwnedActivityId, verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
 	activeTimers,
 	activities,
@@ -509,32 +510,6 @@ export async function getRoutinesPageData(
 		initialHeatmap,
 		todayStr
 	};
-}
-
-async function verifyOwnedActivityId(
-	userId: string,
-	activityId: string | null | undefined
-): Promise<string | null> {
-	if (!activityId) return null;
-	const [owned] = await db
-		.select({ id: activities.id })
-		.from(activities)
-		.where(and(eq(activities.id, activityId), eq(activities.userId, userId)))
-		.limit(1);
-	return owned ? owned.id : null;
-}
-
-async function verifyOwnedCategoryId(
-	userId: string,
-	categoryId: string | null | undefined
-): Promise<string | null> {
-	if (!categoryId) return null;
-	const [owned] = await db
-		.select({ id: categories.id })
-		.from(categories)
-		.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-		.limit(1);
-	return owned ? owned.id : null;
 }
 
 async function resolveGroupIdsForUser(

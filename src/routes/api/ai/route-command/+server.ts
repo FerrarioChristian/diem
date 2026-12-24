@@ -1,30 +1,18 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aiRouteCommandRequestSchema } from '#lib/schemas/ai.js';
+import { parseJsonBody, requireApiUser } from '#lib/server/http/api.js';
 import { getDecryptedUserAiSettings } from '#lib/server/services/ai-settings.service.js';
 import { routeNaturalCommand } from '#lib/server/services/intent-router.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON body' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, aiRouteCommandRequestSchema);
+	if (!body.ok) return body.response;
 
-	const parsed = aiRouteCommandRequestSchema.safeParse(body);
-	if (!parsed.success) {
-		return json(
-			{ error: parsed.error.issues[0]?.message ?? 'Invalid request payload' },
-			{ status: 400 }
-		);
-	}
-
-	const savedSettings = await getDecryptedUserAiSettings(locals.user.id);
-	const result = await routeNaturalCommand(locals.user, parsed.data.prompt, savedSettings);
+	const savedSettings = await getDecryptedUserAiSettings(auth.data.id);
+	const result = await routeNaturalCommand(auth.data, body.data.prompt, savedSettings);
 	return json(result);
 };

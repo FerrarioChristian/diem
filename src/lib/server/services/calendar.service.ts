@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
+import { verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
 	activities,
 	activitySessions,
@@ -508,19 +509,6 @@ async function verifyOwnedActivity(
 	return owned ?? null;
 }
 
-async function verifyOwnedCategory(
-	userId: string,
-	categoryId: string | null | undefined
-): Promise<string | null> {
-	if (!categoryId) return null;
-	const [owned] = await db
-		.select({ id: categories.id })
-		.from(categories)
-		.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-		.limit(1);
-	return owned ? owned.id : null;
-}
-
 export async function createPlanItem(
 	userId: string,
 	input: {
@@ -537,7 +525,7 @@ export async function createPlanItem(
 	const ownedActivity =
 		input.itemType === 'WORK_TARGET' ? await verifyOwnedActivity(userId, input.activityId) : null;
 	const safeCategoryId =
-		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategory(userId, input.categoryId) : null;
+		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategoryId(userId, input.categoryId) : null;
 	const resolvedTitle =
 		input.itemType === 'WORK_TARGET' && ownedActivity
 			? ownedActivity.name
@@ -591,7 +579,7 @@ export async function updatePlanItem(
 	const ownedActivity =
 		input.itemType === 'WORK_TARGET' ? await verifyOwnedActivity(userId, input.activityId) : null;
 	const safeCategoryId =
-		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategory(userId, input.categoryId) : null;
+		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategoryId(userId, input.categoryId) : null;
 	const resolvedTitle =
 		input.itemType === 'WORK_TARGET' && ownedActivity
 			? ownedActivity.name

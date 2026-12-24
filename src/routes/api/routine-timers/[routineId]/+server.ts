@@ -1,7 +1,8 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { isValidUuid, uuidSchema } from '#lib/schemas/common.js';
+import { uuidSchema } from '#lib/schemas/common.js';
+import { parseJsonBody, requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import {
 	mutateRoutineTimer,
 	type RoutineTimerCommand
@@ -27,27 +28,16 @@ const routineTimerCommandSchema: z.ZodType<RoutineTimerCommand> = z.discriminate
 ]);
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	if (!isValidUuid(params.routineId)) {
-		return json({ error: 'Invalid routine id' }, { status: 400 });
-	}
+	const routineId = requireUuidParam(params.routineId, 'routine id');
+	if (!routineId.ok) return routineId.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON body' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, routineTimerCommandSchema);
+	if (!body.ok) return body.response;
 
-	const parsed = routineTimerCommandSchema.safeParse(body);
-	if (!parsed.success) {
-		return json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
-	}
-
-	const result = await mutateRoutineTimer(locals.user.id, params.routineId, parsed.data);
+	const result = await mutateRoutineTimer(auth.data.id, routineId.data, body.data);
 	if (!result.ok) {
 		return json({ error: result.error }, { status: 404 });
 	}

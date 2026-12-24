@@ -1,7 +1,8 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { calendarDateSchema, isValidUuid, timeHmSchema } from '#lib/schemas/common.js';
+import { calendarDateSchema, timeHmSchema } from '#lib/schemas/common.js';
+import { parseJsonBody, requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import { updateTodoSchedule } from '#lib/server/services/todo.service.js';
 
 const schema = z.object({
@@ -12,27 +13,16 @@ const schema = z.object({
 });
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	if (!isValidUuid(params.id)) {
-		return json({ error: 'Invalid todo id' }, { status: 400 });
-	}
+	const id = requireUuidParam(params.id, 'todo id');
+	if (!id.ok) return id.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, schema, 'Invalid schedule data');
+	if (!body.ok) return body.response;
 
-	const parsed = schema.safeParse(body);
-	if (!parsed.success) {
-		return json({ error: 'Invalid schedule data' }, { status: 400 });
-	}
-
-	const res = await updateTodoSchedule(locals.user.id, params.id, parsed.data);
+	const res = await updateTodoSchedule(auth.data.id, id.data, body.data);
 	if (!res.ok) {
 		return json({ error: 'Todo not found' }, { status: 404 });
 	}

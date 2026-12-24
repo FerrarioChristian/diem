@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
+import { verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
 	categories,
 	routineGroupMemberships,
@@ -20,19 +21,6 @@ export interface RoutineGroupView {
 	preferredTime: string | null;
 	sortOrder: number;
 	routineCount: number;
-}
-
-async function verifyOwnedCategoryId(
-	userId: string,
-	categoryId: string | null | undefined
-): Promise<string | null> {
-	if (!categoryId) return null;
-	const [owned] = await db
-		.select({ id: categories.id })
-		.from(categories)
-		.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-		.limit(1);
-	return owned ? owned.id : null;
 }
 
 export async function listRoutineGroups(userId: string): Promise<RoutineGroupView[]> {
