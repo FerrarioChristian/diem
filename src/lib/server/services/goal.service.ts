@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
@@ -83,6 +83,7 @@ export async function listGoalsWithProgress(
 			.where(
 				and(
 					eq(activitySessions.userId, userId),
+					lt(activitySessions.startAt, new Date(now.getTime() + 60_000)),
 					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, fetchFromUtc))
 				)
 			),

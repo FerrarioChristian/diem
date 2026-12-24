@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activeTimers,
@@ -1360,7 +1360,8 @@ export async function getRoutinesAndCompletionsForCalendar(
 			.where(
 				and(
 					eq(routineCompletions.userId, userId),
-					gte(routineCompletions.completedDate, rangeStart)
+					gte(routineCompletions.completedDate, rangeStart),
+					lte(routineCompletions.completedDate, rangeEnd)
 				)
 			),
 		db

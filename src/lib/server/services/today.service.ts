@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -200,6 +200,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			.where(
 				and(
 					eq(activitySessions.userId, user.id),
+					lt(activitySessions.startAt, dayEndUtc),
 					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, dayStartUtc))
 				)
 			),

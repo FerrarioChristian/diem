@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -141,6 +141,7 @@ export async function getStatisticsPageData(
 			.where(
 				and(
 					eq(activitySessions.userId, user.id),
+					lt(activitySessions.startAt, rangeEndUtc),
 					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, rangeStartUtc))
 				)
 			),

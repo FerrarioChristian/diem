@@ -85,6 +85,7 @@ export async function validateApiToken(rawToken: string): Promise<ValidatedApiTo
 			scopes: apiTokens.scopes,
 			expiresAt: apiTokens.expiresAt,
 			revokedAt: apiTokens.revokedAt,
+			lastUsedAt: apiTokens.lastUsedAt,
 			userId: users.id,
 			username: users.username,
 			timezone: users.timezone,
@@ -107,7 +108,10 @@ export async function validateApiToken(rawToken: string): Promise<ValidatedApiTo
 		return null;
 	}
 
-	await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.tokenId));
+	const LAST_USED_DEBOUNCE_MS = 5 * 60 * 1000;
+	if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_DEBOUNCE_MS) {
+		await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.tokenId));
+	}
 
 	return {
 		tokenId: row.tokenId,
