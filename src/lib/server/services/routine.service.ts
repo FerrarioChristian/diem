@@ -155,11 +155,12 @@ export function resolveRoutineCategoryId(params: {
 export async function getRoutinesPageData(
 	userId: string,
 	timeZone: string,
-	options?: { activeDateStr?: string; rolloverMinutes?: number }
+	options?: { activeDateStr?: string; rolloverMinutes?: number; includeHistory?: boolean }
 ): Promise<RoutinesPageData> {
 	const now = new Date();
 	const todayStr = options?.activeDateStr ?? toLocalDateString(now, timeZone);
 	const rolloverMinutes = options?.rolloverMinutes ?? 0;
+	const includeHistory = options?.includeHistory ?? true;
 	const weekStartStr = startOfIsoWeek(todayStr);
 	const { year, month } = getMonthYear(todayStr);
 	const monthStartStr = startOfMonth(year, month);
@@ -194,15 +195,17 @@ export async function getRoutinesPageData(
 			.leftJoin(activities, eq(routines.activityId, activities.id))
 			.where(and(eq(routines.userId, userId), isNull(routines.archivedAt)))
 			.orderBy(asc(routines.name)),
-		db
-			.select({
-				routineId: routineCompletions.routineId,
-				completedDate: routineCompletions.completedDate,
-				actualDurationSeconds: routineCompletions.actualDurationSeconds,
-				onTime: routineCompletions.onTime
-			})
-			.from(routineCompletions)
-			.where(eq(routineCompletions.userId, userId)),
+		includeHistory
+			? db
+					.select({
+						routineId: routineCompletions.routineId,
+						completedDate: routineCompletions.completedDate,
+						actualDurationSeconds: routineCompletions.actualDurationSeconds,
+						onTime: routineCompletions.onTime
+					})
+					.from(routineCompletions)
+					.where(eq(routineCompletions.userId, userId))
+			: Promise.resolve([]),
 		db
 			.select({
 				id: categories.id,
@@ -457,12 +460,25 @@ export async function getRoutinesPageData(
 	const averageDurationMinutes =
 		durationCount > 0 ? Math.round((durationSumSec / durationCount / 60) * 10) / 10 : null;
 
-	const initialHeatmap = buildConsistencyHeatmap({
-		completions: heatmapRawCompletions,
-		todayStr,
-		weeks: 26,
-		routineId: null
-	});
+	const initialHeatmap: HeatmapResult = includeHistory
+		? buildConsistencyHeatmap({
+				completions: heatmapRawCompletions,
+				todayStr,
+				weeks: 26,
+				routineId: null
+			})
+		: {
+				startDate: todayStr,
+				endDate: todayStr,
+				weeks: [],
+				countsByDate: {},
+				stats: {
+					currentStreak: 0,
+					longestStreak: 0,
+					totalCompletions: 0,
+					activeDays: 0
+				}
+			};
 
 	return {
 		routines: views,

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
@@ -80,7 +80,7 @@ export async function listActivitiesWithSummary(
 	const weekStartUtc = zonedDateTimeToUtc(mondayStr, 0, 0, 0, timeZone);
 	const weekEndUtc = zonedDateTimeToUtc(addDays(mondayStr, 7), 0, 0, 0, timeZone);
 
-	const [actRows, sessionRows, openTodosMap] = await Promise.all([
+	const [actRows, totalSessionRows, weekOrActiveSessions, openTodosMap] = await Promise.all([
 		db
 			.select({
 				id: activities.id,
@@ -101,13 +101,30 @@ export async function listActivitiesWithSummary(
 		db
 			.select({
 				activityId: activitySessions.activityId,
+				totalSeconds: sql<number>`coalesce(sum(greatest(0, floor(extract(epoch from (coalesce(${activitySessions.endAt}, now()) - ${activitySessions.startAt}))))), 0)::int`
+			})
+			.from(activitySessions)
+			.where(and(eq(activitySessions.userId, userId), isNotNull(activitySessions.activityId)))
+			.groupBy(activitySessions.activityId),
+		db
+			.select({
+				activityId: activitySessions.activityId,
 				startAt: activitySessions.startAt,
 				endAt: activitySessions.endAt,
 				todoTitle: activityTodos.title
 			})
 			.from(activitySessions)
 			.leftJoin(activityTodos, eq(activitySessions.todoId, activityTodos.id))
-			.where(eq(activitySessions.userId, userId)),
+			.where(
+				and(
+					eq(activitySessions.userId, userId),
+					isNotNull(activitySessions.activityId),
+					or(
+						isNull(activitySessions.endAt),
+						and(lt(activitySessions.startAt, weekEndUtc), gte(activitySessions.endAt, weekStartUtc))
+					)
+				)
+			),
 		listOpenTodosByActivity(userId)
 	]);
 
@@ -121,7 +138,17 @@ export async function listActivitiesWithSummary(
 		}
 	>();
 
-	for (const s of sessionRows) {
+	for (const row of totalSessionRows) {
+		if (!row.activityId) continue;
+		agg.set(row.activityId, {
+			activeStart: null,
+			activeTodoTitle: null,
+			weekSec: 0,
+			totalSec: Number(row.totalSeconds) || 0
+		});
+	}
+
+	for (const s of weekOrActiveSessions) {
 		if (!s.activityId) continue;
 		let entry = agg.get(s.activityId);
 		if (!entry) {
@@ -132,8 +159,6 @@ export async function listActivitiesWithSummary(
 			entry.activeStart = s.startAt.toISOString();
 			entry.activeTodoTitle = s.todoTitle ?? null;
 		}
-		const end = s.endAt ?? now;
-		entry.totalSec += Math.max(0, Math.floor((end.getTime() - s.startAt.getTime()) / 1000));
 		entry.weekSec += clipSessionSecondsToRange(s, weekStartUtc, weekEndUtc, now);
 	}
 

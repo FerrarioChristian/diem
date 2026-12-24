@@ -207,7 +207,8 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		listActiveSessions(user.id),
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: todayStr,
-			rolloverMinutes: dayCycle.rolloverMinutes
+			rolloverMinutes: dayCycle.rolloverMinutes,
+			includeHistory: false
 		}),
 		listPlannedTodosForRange({
 			userId: user.id,

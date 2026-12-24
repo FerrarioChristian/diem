@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+	ne,
+	or,
+	sql
+} from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
@@ -157,13 +171,42 @@ export async function listOpenTodosByActivity(
 	return map;
 }
 
+async function getTrackedSecondsByTodoIds(
+	userId: string,
+	todoIds: string[]
+): Promise<Map<string, number>> {
+	if (todoIds.length === 0) return new Map();
+
+	const rows = await db
+		.select({
+			todoId: activitySessions.todoId,
+			totalSeconds: sql<number>`coalesce(sum(greatest(0, floor(extract(epoch from (coalesce(${activitySessions.endAt}, now()) - ${activitySessions.startAt}))))), 0)::int`
+		})
+		.from(activitySessions)
+		.where(and(eq(activitySessions.userId, userId), inArray(activitySessions.todoId, todoIds)))
+		.groupBy(activitySessions.todoId);
+
+	const map = new Map<string, number>();
+	for (const r of rows) {
+		if (r.todoId) map.set(r.todoId, Number(r.totalSeconds) || 0);
+	}
+	return map;
+}
+
 export async function listPlannedTodosForRange(params: {
 	userId: string;
 	rangeStart: string;
 	rangeEnd: string;
 	includeOverdueOpenBefore?: string;
+	includeTrackedSeconds?: boolean;
 }): Promise<ActivityTodoView[]> {
-	const { userId, rangeStart, rangeEnd, includeOverdueOpenBefore } = params;
+	const {
+		userId,
+		rangeStart,
+		rangeEnd,
+		includeOverdueOpenBefore,
+		includeTrackedSeconds = true
+	} = params;
 
 	const dateFilter = includeOverdueOpenBefore
 		? or(
@@ -211,23 +254,12 @@ export async function listPlannedTodosForRange(params: {
 
 	if (rows.length === 0) return [];
 
-	const sessionRows = await db
-		.select({
-			todoId: activitySessions.todoId,
-			startAt: activitySessions.startAt,
-			endAt: activitySessions.endAt
-		})
-		.from(activitySessions)
-		.where(and(eq(activitySessions.userId, userId), isNotNull(activitySessions.todoId)));
-
-	const nowMs = Date.now();
-	const secondsByTodo = new Map<string, number>();
-	for (const s of sessionRows) {
-		if (!s.todoId) continue;
-		const endMs = s.endAt ? s.endAt.getTime() : nowMs;
-		const sec = Math.max(0, Math.floor((endMs - s.startAt.getTime()) / 1000));
-		secondsByTodo.set(s.todoId, (secondsByTodo.get(s.todoId) ?? 0) + sec);
-	}
+	const secondsByTodo = includeTrackedSeconds
+		? await getTrackedSecondsByTodoIds(
+				userId,
+				rows.map((r) => r.id)
+			)
+		: new Map<string, number>();
 
 	return rows.map((t) => ({
 		id: t.id,
@@ -298,23 +330,10 @@ export async function listCompletedTodosInRange(
 
 	if (rows.length === 0) return [];
 
-	const sessionRows = await db
-		.select({
-			todoId: activitySessions.todoId,
-			startAt: activitySessions.startAt,
-			endAt: activitySessions.endAt
-		})
-		.from(activitySessions)
-		.where(and(eq(activitySessions.userId, userId), isNotNull(activitySessions.todoId)));
-
-	const nowMs = Date.now();
-	const secondsByTodo = new Map<string, number>();
-	for (const s of sessionRows) {
-		if (!s.todoId) continue;
-		const endMs = s.endAt ? s.endAt.getTime() : nowMs;
-		const sec = Math.max(0, Math.floor((endMs - s.startAt.getTime()) / 1000));
-		secondsByTodo.set(s.todoId, (secondsByTodo.get(s.todoId) ?? 0) + sec);
-	}
+	const secondsByTodo = await getTrackedSecondsByTodoIds(
+		userId,
+		rows.map((r) => r.id)
+	);
 
 	return rows.map((t) => ({
 		id: t.id,

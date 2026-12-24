@@ -161,18 +161,21 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 	] = await Promise.all([
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: todayStr,
-			rolloverMinutes: dayCycle.rolloverMinutes
+			rolloverMinutes: dayCycle.rolloverMinutes,
+			includeHistory: false
 		}),
 		listPlannedTodosForRange({
 			userId: user.id,
 			rangeStart: tomorrowStr,
-			rangeEnd: tomorrowStr
+			rangeEnd: tomorrowStr,
+			includeTrackedSeconds: false
 		}),
 		listPlannedTodosForRange({
 			userId: user.id,
 			rangeStart: todayStr,
 			rangeEnd: todayStr,
-			includeOverdueOpenBefore: todayStr
+			includeOverdueOpenBefore: todayStr,
+			includeTrackedSeconds: false
 		}),
 		listUnscheduledOpenTodos(user.id),
 		db
