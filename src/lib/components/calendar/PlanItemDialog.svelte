@@ -31,13 +31,30 @@
 		notes?: string | null;
 	}
 
-	type DialogMode = 'WORK_BLOCK' | 'TODO' | 'EVENT';
+	export type PlanItemDialogMode = 'WORK_BLOCK' | 'TODO' | 'EVENT';
 
 	interface Props {
 		open: boolean;
 		defaultDate: string;
 		defaultStartTime?: string;
-		defaultMode?: DialogMode;
+		defaultMode?: PlanItemDialogMode;
+		lockDate?: boolean;
+		durationFieldName?: string;
+		formActions?: {
+			createTodo?: string;
+			createPlan?: string;
+			updatePlan?: string;
+		};
+		dialogTitle?: string;
+		dialogDescription?: string;
+		submitLabel?: string;
+		notesPlaceholder?: string;
+		toasts?: {
+			todoCreated?: string;
+			blockCreated?: string;
+			eventCreated?: string;
+			saveError?: string;
+		};
 		activities: Array<{
 			id: string;
 			name: string;
@@ -59,6 +76,14 @@
 		defaultDate,
 		defaultStartTime = '',
 		defaultMode = 'WORK_BLOCK',
+		lockDate = false,
+		durationFieldName = 'plannedMinutes',
+		formActions,
+		dialogTitle,
+		dialogDescription,
+		submitLabel,
+		notesPlaceholder,
+		toasts,
 		activities,
 		categories,
 		editing = null,
@@ -66,7 +91,7 @@
 	}: Props = $props();
 
 	let date = $state('');
-	let mode = $state<DialogMode>('WORK_BLOCK');
+	let mode = $state<PlanItemDialogMode>('WORK_BLOCK');
 	let title = $state('');
 	let durationMinutes = $state('60');
 	let activityId = $state('');
@@ -82,17 +107,17 @@
 	let todoBtnEl = $state<HTMLButtonElement | null>(null);
 	let eventBtnEl = $state<HTMLButtonElement | null>(null);
 
-	let modeOptions = $derived<readonly DialogMode[]>(
+	let modeOptions = $derived<readonly PlanItemDialogMode[]>(
 		editing?.id ? ['WORK_BLOCK', 'EVENT'] : ['WORK_BLOCK', 'TODO', 'EVENT']
 	);
 
-	function getModeButton(target: DialogMode): HTMLButtonElement | null {
+	function getModeButton(target: PlanItemDialogMode): HTMLButtonElement | null {
 		if (target === 'WORK_BLOCK') return workBtnEl;
 		if (target === 'TODO') return todoBtnEl;
 		return eventBtnEl;
 	}
 
-	function selectMode(next: DialogMode) {
+	function selectMode(next: PlanItemDialogMode) {
 		mode = next;
 		if (next === 'WORK_BLOCK' && !durationMinutes) {
 			durationMinutes = defaultDurationForActivity(activityId, '60');
@@ -157,7 +182,11 @@
 	});
 
 	let formAction = $derived(
-		editing?.id ? '?/updatePlanItem' : mode === 'TODO' ? '?/createCalendarTodo' : '?/createPlanItem'
+		editing?.id
+			? (formActions?.updatePlan ?? '?/updatePlanItem')
+			: mode === 'TODO'
+				? (formActions?.createTodo ?? '?/createCalendarTodo')
+				: (formActions?.createPlan ?? '?/createPlanItem')
 	);
 </script>
 
@@ -183,8 +212,11 @@
 	>
 		<Dialog.Header>
 			<Dialog.Title>
-				{editing?.id ? m.calendar_edit_item() : m.calendar_new_item()}
+				{dialogTitle ?? (editing?.id ? m.calendar_edit_item() : m.calendar_new_item())}
 			</Dialog.Title>
+			{#if dialogDescription}
+				<Dialog.Description>{dialogDescription}</Dialog.Description>
+			{/if}
 		</Dialog.Header>
 
 		<form
@@ -200,14 +232,16 @@
 							editing?.id
 								? m.calendar_plan_updated_toast()
 								: mode === 'TODO'
-									? m.calendar_plan_todo_toast()
+									? (toasts?.todoCreated ?? m.calendar_plan_todo_toast())
 									: mode === 'WORK_BLOCK'
-										? m.calendar_plan_block_toast()
-										: m.calendar_plan_event_toast()
+										? (toasts?.blockCreated ?? m.calendar_plan_block_toast())
+										: (toasts?.eventCreated ?? m.calendar_plan_event_toast())
 						);
 						onClose();
 					} else if (result.type === 'failure') {
-						toast.error(String(result.data?.error ?? m.calendar_plan_save_error()));
+						toast.error(
+							String(result.data?.error ?? toasts?.saveError ?? m.calendar_plan_save_error())
+						);
 					}
 					await update();
 				};
@@ -216,6 +250,9 @@
 		>
 			{#if editing?.id}
 				<input type="hidden" name="id" value={editing.id} />
+			{/if}
+			{#if lockDate}
+				<input type="hidden" name="date" value={date} />
 			{/if}
 			<input
 				type="hidden"
@@ -341,17 +378,19 @@
 				</div>
 			{/if}
 
-			<div class="grid grid-cols-3 gap-3">
-				<div class="space-y-1.5">
-					<Label for="plan-date">{m.common_date()}</Label>
-					<DatePicker
-						id="plan-date"
-						name="date"
-						bind:value={date}
-						clearable={false}
-						class="w-full"
-					/>
-				</div>
+			<div class="grid gap-3 {lockDate ? 'grid-cols-2' : 'grid-cols-3'}">
+				{#if !lockDate}
+					<div class="space-y-1.5">
+						<Label for="plan-date">{m.common_date()}</Label>
+						<DatePicker
+							id="plan-date"
+							name="date"
+							bind:value={date}
+							clearable={false}
+							class="w-full"
+						/>
+					</div>
+				{/if}
 
 				<div class="space-y-1.5">
 					<Label for="plan-duration">
@@ -360,7 +399,7 @@
 					<Input
 						bind:ref={durationInputEl}
 						id="plan-duration"
-						name="plannedMinutes"
+						name={durationFieldName}
 						type="number"
 						min={1}
 						max={720}
@@ -390,9 +429,11 @@
 							<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each TIME_SLOTS as slot (slot)}
-								<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-							{/each}
+							<Select.Group>
+								{#each TIME_SLOTS as slot (slot)}
+									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -400,7 +441,14 @@
 
 			<div class="space-y-1.5">
 				<Label for="plan-notes">{m.common_notes()} ({m.common_optional()})</Label>
-				<Textarea id="plan-notes" name="notes" rows={2} maxlength={1000} bind:value={notes} />
+				<Textarea
+					id="plan-notes"
+					name="notes"
+					rows={2}
+					maxlength={1000}
+					bind:value={notes}
+					placeholder={notesPlaceholder}
+				/>
 			</div>
 
 			<Dialog.Footer class="pt-2">
@@ -409,7 +457,7 @@
 					type="submit"
 					disabled={submitting || ((mode === 'WORK_BLOCK' || mode === 'TODO') && !activityId)}
 				>
-					{editing?.id ? m.common_save() : m.common_create()}
+					{submitLabel ?? (editing?.id ? m.common_save() : m.common_create())}
 				</Button>
 			</Dialog.Footer>
 		</form>
