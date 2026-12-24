@@ -1,7 +1,7 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
 import type { ScheduleItemKind, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
-import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+import { postJson, toastWithUndo } from '#lib/client/toast.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export async function toggleItemAllowOverlap(

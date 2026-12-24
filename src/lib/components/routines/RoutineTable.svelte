@@ -36,7 +36,7 @@
 		getFocusMeta,
 		type FocusLevel
 	} from '#lib/utils/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import type { TagRef } from '#lib/server/services/tag.service.js';

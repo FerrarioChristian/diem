@@ -26,7 +26,7 @@
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
 	import { formatMinSec } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';

@@ -41,7 +41,7 @@
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDateTime } from '#lib/utils/i18n.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';

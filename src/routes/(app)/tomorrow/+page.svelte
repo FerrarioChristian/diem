@@ -36,8 +36,8 @@
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import { getFocusMeta, type FocusLevel } from '#lib/utils/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { patchJson, postJson, toastWithUndo } from '#lib/utils/toast.js';
-	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/utils/schedule-actions.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
 		computeAdjacentSwapSchedule,
 		computeDirectSwapSchedule,

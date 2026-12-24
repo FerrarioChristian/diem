@@ -26,7 +26,7 @@
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
 	import { formatDeltaSeconds, formatDuration } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';

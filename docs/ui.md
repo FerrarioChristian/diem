@@ -18,7 +18,7 @@
 - **Built-in variants & typography**: Use `Button` sizes (`default`, `sm`, `xs`, `lg`, `icon`, `icon-sm`, `icon-xs`) and `AlertDialog.Action` `variant="destructive"` rather than overriding heights/colors via `class`. Avoid arbitrary micro-sizes (`text-[10px]`, `text-[11px]`), custom shadows, or custom active sidebar colors.
 - **Avoid over-cardification**: Prefer flat `<section>` blocks with crisp headings, `border-y`/`border-t`, and `divide-y` rows; reserve `Card` for genuinely grouped containers (such as Routine Session Groups or chart cards).
 - **Consistent terminology**: Across Tomorrow, Calendar, and Today dialogs, always use **Activity Block**, **Activity Todo**, **Event**, **Duration (min)**, and **Start time (optional)** (avoid _Work Target_, _Work Block_, _Personal Task_, _Planned Hours_, or _Estimated time_).
-- **Sonner toasts with Undo**: Use neutral `<Toaster />` (no `richColors`) and `toastWithUndo()` (`src/lib/utils/toast.ts`) for reversible user actions.
+- **Sonner toasts with Undo**: Use neutral `<Toaster />` (no `richColors`) and `toastWithUndo()` (`src/lib/client/toast.ts`) for reversible user actions.
 
 ---
 

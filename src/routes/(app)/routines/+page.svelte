@@ -27,7 +27,7 @@
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
