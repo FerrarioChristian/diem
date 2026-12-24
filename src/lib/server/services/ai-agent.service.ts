@@ -2,7 +2,7 @@ import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { validateAiEndpointUrl } from '#lib/domain/ai/url-guard.js';
 import { shouldSendThinkingKwargs, type AiProviderConfig } from '#lib/schemas/ai.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import {
 	getServerAiDefaults,
 	type DecryptedUserAiSettings

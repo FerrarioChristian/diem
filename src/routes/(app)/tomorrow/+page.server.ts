@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { todoSchema } from '#lib/schemas/todo.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { createPlanItem, deletePlanItem } from '#lib/server/services/calendar.service.js';
 import {
 	postponeRoutine,

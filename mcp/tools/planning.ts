@@ -5,7 +5,7 @@ import { db } from '#lib/server/db/index.js';
 import { activities, activityTodos, dailyPlanItems, routines } from '#lib/server/db/schema.js';
 import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
 import { sleepLogSchema } from '#lib/schemas/sleep.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { createPlanItem, reschedulePlanItem } from '#lib/server/services/calendar.service.js';
 import { completeRoutine, postponeRoutine } from '#lib/server/services/routine.service.js';
 import { upsertSleepLog } from '#lib/server/services/sleep.service.js';

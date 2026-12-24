@@ -4,7 +4,7 @@ import {
 	computeSkipUntilDate,
 	describeRecurrence,
 	evaluateRoutine
-} from '../../src/lib/server/domain/recurrence.js';
+} from '#lib/domain/recurrence.js';
 
 describe('Routine recurrence engine', () => {
 	const today = '2026-11-25'; // Wednesday (ISO weekday 3)

@@ -7,7 +7,7 @@ import { listActiveRoutineTimers } from '#lib/server/services/routine-timer.serv
 import { getUserAiSettingsView } from '#lib/server/services/ai-settings.service.js';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, routines } from '#lib/server/db/schema.js';
-import { evaluateRoutine } from '#lib/server/domain/recurrence.js';
+import { evaluateRoutine } from '#lib/domain/recurrence.js';
 import { toLocalDateString } from '#lib/utils/date.js';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => {

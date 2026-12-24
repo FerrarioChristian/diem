@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { zonedDateTimeToUtc } from '#lib/utils/date.js';
-import { splitSessionByDay } from '#lib/server/domain/duration.js';
+import { splitSessionByDay } from '#lib/domain/intervals.js';
 
 function formatLocal(date: Date, timeZone: string): string {
 	const parts = new Intl.DateTimeFormat('en-US', {

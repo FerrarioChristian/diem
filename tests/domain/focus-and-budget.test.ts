@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { evaluateFocusCompatibility } from '#lib/domain/focus.js';
-import { computeClockSpanMinutes, computeDailyBudget } from '../../src/lib/server/domain/budget.js';
+import { computeClockSpanMinutes, computeDailyBudget } from '#lib/domain/budget.js';
 import {
 	computeRawSecondsInRange,
 	computeWallClockSecondsInRange,
 	mergeTimeIntervals
-} from '../../src/lib/server/domain/duration.js';
+} from '#lib/domain/intervals.js';
 import { zonedDateTimeToUtc } from '../../src/lib/utils/date.js';
 
 describe('Focus compatibility rules', () => {

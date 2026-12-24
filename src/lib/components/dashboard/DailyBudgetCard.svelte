@@ -5,7 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import type { DailyBudgetResult, DayPaceStatus } from '#lib/server/domain/budget.js';
+	import type { DailyBudgetResult, DayPaceStatus } from '#lib/domain/budget.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

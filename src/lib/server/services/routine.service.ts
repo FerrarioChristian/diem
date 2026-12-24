@@ -22,8 +22,8 @@ import {
 	evaluateRoutine,
 	normalizeTargetWeekdays,
 	type RoutineStatus
-} from '#lib/server/domain/recurrence.js';
-import { getDayCycleOffsetMinutes } from '#lib/server/domain/day-cycle.js';
+} from '#lib/domain/recurrence.js';
+import { getDayCycleOffsetMinutes } from '#lib/domain/day-cycle.js';
 import {
 	buildConsistencyHeatmap,
 	type HeatmapCompletionInput,

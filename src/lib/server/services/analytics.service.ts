@@ -14,8 +14,8 @@ import type { SessionUser } from '#lib/server/auth/session.js';
 import {
 	clipSessionSecondsToRange,
 	computeWallClockSecondsInRange
-} from '#lib/server/domain/duration.js';
-import type { CategoryBreakdownItem } from '#lib/server/domain/stats.js';
+} from '#lib/domain/intervals.js';
+import type { CategoryBreakdownItem } from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import { getRoutinesPageData, type RoutineStatsView } from './routine.service.js';
 import { getSleepSummary, type SleepSummary } from './sleep.service.js';

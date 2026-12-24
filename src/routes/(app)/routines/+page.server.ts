@@ -21,7 +21,7 @@ import {
 	undoLastRoutineCompletion,
 	updateRoutine
 } from '#lib/server/services/routine.service.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { addDays } from '#lib/utils/date.js';
 
 function parseJsonArray<T>(raw: FormDataEntryValue | null, fallback: T[]): T[] {

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, dailyPlanItems, routines } from '#lib/server/db/schema.js';
 import type { SessionUser } from '#lib/server/auth/session.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import {
 	buildIntentRouterQuestionSpec,
 	DEFAULT_INTENT_ROUTER_POLICY,

@@ -7,7 +7,7 @@
 	import type {
 		PlannedDayBudgetResult,
 		PlannerCapacityStatus
-	} from '#lib/server/domain/planner.js';
+	} from '#lib/domain/planner.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {

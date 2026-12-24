@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { BarChart } from 'layerchart';
 	import * as Chart from '#lib/components/ui/chart/index.js';
-	import type { CategoryBreakdownItem } from '#lib/server/domain/stats.js';
+	import type { CategoryBreakdownItem } from '#lib/domain/stats.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { getCategoryColor } from '#lib/utils/colors.js';
 	import * as m from '#lib/paraglide/messages.js';

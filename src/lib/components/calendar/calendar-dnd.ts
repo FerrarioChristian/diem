@@ -1,10 +1,10 @@
-import type { PlannerCapacityStatus } from '#lib/server/domain/planner.js';
+import type { PlannerCapacityStatus } from '#lib/domain/planner.js';
 import type {
 	CalendarDayView,
 	CalendarPlanEventView,
 	CalendarWorkTargetView
 } from '#lib/server/services/calendar.service.js';
-import type { ProjectedRoutineEvent } from '#lib/server/domain/projection.js';
+import type { ProjectedRoutineEvent } from '#lib/domain/projection.js';
 import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 import type { FocusLevel } from '#lib/utils/focus.js';
 import * as m from '#lib/paraglide/messages.js';

@@ -14,15 +14,15 @@ import {
 	getDayCycleOffsetMinutes,
 	isAfterMidnightInDayCycle,
 	resolveActiveDay
-} from '#lib/server/domain/day-cycle.js';
+} from '#lib/domain/day-cycle.js';
 import {
 	computePlannedDayBudget,
 	detectTimeBlockOverlaps,
 	type PlannedBudgetItem,
 	type PlannedDayBudgetResult,
 	type PlannerItemCategory
-} from '#lib/server/domain/planner.js';
-import { projectRoutinesForRange } from '#lib/server/domain/projection.js';
+} from '#lib/domain/planner.js';
+import { projectRoutinesForRange } from '#lib/domain/projection.js';
 import { addDays, diffDays } from '#lib/utils/date.js';
 import { getRoutinesPageData, type RoutineView } from './routine.service.js';
 import {

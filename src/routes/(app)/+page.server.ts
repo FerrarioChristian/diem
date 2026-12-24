@@ -10,7 +10,7 @@ import {
 } from '#lib/server/services/routine.service.js';
 import { postponeTodo, toggleTodoStatus } from '#lib/server/services/todo.service.js';
 import { deletePlanItem, togglePlanItem } from '#lib/server/services/calendar.service.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { addDays } from '#lib/utils/date.js';
 
 export const load: PageServerLoad = async ({ locals }) => {

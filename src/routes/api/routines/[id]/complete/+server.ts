@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { isValidUuid } from '#lib/schemas/common.js';
 import { completeRoutine } from '#lib/server/services/routine.service.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 const completeRoutineApiSchema = z.object({
 	actualDurationSeconds: z.number().int().positive().max(86400).nullable().optional(),

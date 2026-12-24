@@ -15,18 +15,18 @@ import {
 	computeDailyBudget,
 	type CommittedBudgetItem,
 	type DailyBudgetResult
-} from '#lib/server/domain/budget.js';
+} from '#lib/domain/budget.js';
 import {
 	computeDayRolloverMinutes,
 	formatMinutesToHHMM,
 	getDayCycleOffsetMinutes,
 	isAfterMidnightInDayCycle,
 	resolveActiveDay
-} from '#lib/server/domain/day-cycle.js';
+} from '#lib/domain/day-cycle.js';
 import {
 	computeRawSecondsInRange,
 	computeWallClockSecondsInRange
-} from '#lib/server/domain/duration.js';
+} from '#lib/domain/intervals.js';
 import { DEMO_USERNAME, ensureFreshDemoSessions } from './demo-seeder.service.js';
 import { findUserByUsername } from './auth.service.js';
 import { listActiveSessions, type ActiveSessionView } from './session.service.js';

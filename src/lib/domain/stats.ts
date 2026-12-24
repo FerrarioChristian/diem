@@ -11,7 +11,7 @@ import {
 	clipSessionSecondsToRange,
 	computeWallClockSecondsInRange,
 	splitSessionByDay
-} from './duration.js';
+} from './intervals.js';
 
 export interface SessionWithCategory {
 	id: string;

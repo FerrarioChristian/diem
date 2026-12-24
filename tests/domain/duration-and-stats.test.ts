@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { formatClock, formatDeltaSeconds, formatDuration } from '../../src/lib/utils/duration.js';
-import { splitSessionByDay } from '../../src/lib/server/domain/duration.js';
+import { splitSessionByDay } from '#lib/domain/intervals.js';
 import {
 	computeActivityDetailStats,
 	computeDashboardStats,
 	computeGoalProgress
-} from '../../src/lib/server/domain/stats.js';
+} from '#lib/domain/stats.js';
 import { zonedDateTimeToUtc } from '../../src/lib/utils/date.js';
 
 describe('Duration formatters & midnight splitting', () => {

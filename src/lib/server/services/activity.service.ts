@@ -8,8 +8,8 @@ import {
 	categories,
 	type FocusLevel
 } from '#lib/server/db/schema.js';
-import { clipSessionSecondsToRange } from '#lib/server/domain/duration.js';
-import { computeActivityDetailStats, type ActivityDetailStats } from '#lib/server/domain/stats.js';
+import { clipSessionSecondsToRange } from '#lib/domain/intervals.js';
+import { computeActivityDetailStats, type ActivityDetailStats } from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import { getOrCreateCategory } from './category.service.js';
 import { listTagsForActivities, resolveOrCreateTagIds, type TagRef } from './tag.service.js';

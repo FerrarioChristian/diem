@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	projectRoutinesForRange,
 	type ProjectableRoutine
-} from '../../src/lib/server/domain/projection.js';
+} from '#lib/domain/projection.js';
 import { buildFilteredDayItems } from '../../src/lib/components/calendar/calendar-dnd.js';
 
 describe('Calendar routine projection', () => {

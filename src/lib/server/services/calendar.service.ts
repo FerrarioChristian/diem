@@ -8,16 +8,16 @@ import {
 	dailyPlanItems,
 	type DailyPlanType
 } from '#lib/server/db/schema.js';
-import { computeWallClockSecondsInRange, splitSessionByDay } from '#lib/server/domain/duration.js';
+import { computeWallClockSecondsInRange, splitSessionByDay } from '#lib/domain/intervals.js';
 import {
 	computePlannedDayBudget,
 	type PlannerCapacityStatus,
 	type PlannedBudgetItem
-} from '#lib/server/domain/planner.js';
+} from '#lib/domain/planner.js';
 import {
 	projectRoutinesForRange,
 	type ProjectedRoutineEvent
-} from '#lib/server/domain/projection.js';
+} from '#lib/domain/projection.js';
 import type { FocusLevel } from '#lib/domain/focus.js';
 import { getRoutinesAndCompletionsForCalendar } from './routine.service.js';
 import { listPlannedTodosForRange, type ActivityTodoView } from './todo.service.js';

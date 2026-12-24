@@ -9,7 +9,7 @@ import {
 	type GoalPeriod,
 	type GoalType
 } from '#lib/server/db/schema.js';
-import { computeGoalProgress } from '#lib/server/domain/stats.js';
+import { computeGoalProgress } from '#lib/domain/stats.js';
 import {
 	addDays,
 	getMonthYear,

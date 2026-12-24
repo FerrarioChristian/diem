@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { batchSessionCompletionSchema } from '#lib/schemas/routine.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { completeBatchRoutineSession } from '#lib/server/services/routine.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
