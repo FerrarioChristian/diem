@@ -17,7 +17,6 @@ export default defineConfig(
 			'src/lib/components/ui/**',
 			'src/lib/hooks/**',
 			'drizzle/**',
-			'tests/**',
 			'*.config.js',
 			'*.config.ts'
 		]
