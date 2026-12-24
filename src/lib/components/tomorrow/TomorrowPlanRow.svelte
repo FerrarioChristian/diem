@@ -23,7 +23,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { formatHotkeyInline, isMacPlatform } from '#lib/shortcuts/format.js';
 	import { SHORTCUT_DEFS } from '#lib/shortcuts/registry.js';
@@ -104,6 +106,83 @@
 		if (item.kind === 'PLAN' && item.activityId) return `/activities/${item.activityId}`;
 		return null;
 	});
+	const menuEntries = $derived.by<ActionMenuInput[]>(() => [
+		snapAfterTime &&
+			onSnapToTime && {
+				label: m.tomorrow_row_start_after_prev({ time: snapAfterTime }),
+				icon: ArrowDownToLine,
+				shortcut: 'tomorrow.snapAfterPrev',
+				onSelect: () => onSnapToTime(item, snapAfterTime)
+			},
+		{
+			label: item.time ? m.tomorrow_row_change_start_time() : m.tomorrow_row_set_start_time(),
+			icon: Clock,
+			shortcut: 'tomorrow.changeTime',
+			onSelect: () => onChangeTime(item)
+		},
+		onStartSwap && {
+			label: m.schedule_swap_with(),
+			icon: ArrowLeftRight,
+			shortcut: 'tomorrow.swap',
+			onSelect: () => onStartSwap(item)
+		},
+		onToggleAllowOverlap && {
+			label: item.allowOverlap
+				? m.schedule_allow_overlap_disable()
+				: m.schedule_allow_overlap_enable(),
+			icon: Layers2,
+			onSelect: () => onToggleAllowOverlap(item)
+		},
+		{
+			label: m.tomorrow_row_edit_duration_menu(),
+			icon: SlidersHorizontal,
+			shortcut: 'tomorrow.editDuration',
+			onSelect: () => onEditEstimate(item)
+		},
+		{ type: 'separator' },
+		{
+			label: m.tomorrow_row_push_day_after(),
+			icon: CalendarArrowUp,
+			shortcut: 'tomorrow.pushNextDay',
+			onSelect: () => onPostponePlusOne(item)
+		},
+		{
+			label: m.tomorrow_row_move_to_date(),
+			icon: CalendarDays,
+			shortcut: 'tomorrow.moveDate',
+			onSelect: () => onPostponeDate(item)
+		},
+		item.kind === 'TODO' &&
+			onUnplanTodo && {
+				label: m.tomorrow_row_move_to_backlog(),
+				icon: CalendarOff,
+				shortcut: 'tomorrow.removeOrUnplan',
+				onSelect: () => onUnplanTodo(item)
+			},
+		item.kind === 'ROUTINE' &&
+			onSkipRoutine && {
+				label: m.tomorrow_row_skip_tomorrow(),
+				icon: FastForward,
+				shortcut: 'tomorrow.removeOrUnplan',
+				onSelect: () => onSkipRoutine(item)
+			},
+		detailHref && { type: 'separator' as const },
+		detailHref && {
+			label: m.tomorrow_row_open_details(),
+			icon: ExternalLink,
+			shortcut: 'list.open',
+			onSelect: () => void goto(detailHref)
+		},
+		item.kind === 'PLAN' && onDeletePlanItem && { type: 'separator' as const },
+		item.kind === 'PLAN' &&
+			onDeletePlanItem && {
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive' as const,
+				shortcut: 'tomorrow.removeOrUnplan',
+				onSelect: () => onDeletePlanItem(item)
+			}
+	]);
 </script>
 
 <ContextMenu.Root>
@@ -322,99 +401,7 @@
 								{/snippet}
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Content align="end">
-								{#if snapAfterTime && onSnapToTime}
-									<DropdownMenu.Item onclick={() => onSnapToTime(item, snapAfterTime)}>
-										<ArrowDownToLine class="size-4" />
-										{m.tomorrow_row_start_after_prev({ time: snapAfterTime })}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="tomorrow.snapAfterPrev" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								<DropdownMenu.Item onclick={() => onChangeTime(item)}>
-									<Clock class="size-4" />
-									{item.time ? m.tomorrow_row_change_start_time() : m.tomorrow_row_set_start_time()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="tomorrow.changeTime" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								{#if onStartSwap}
-									<DropdownMenu.Item onclick={() => onStartSwap(item)}>
-										<ArrowLeftRight class="size-4" />
-										{m.schedule_swap_with()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="tomorrow.swap" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								{#if onToggleAllowOverlap}
-									<DropdownMenu.Item onclick={() => onToggleAllowOverlap(item)}>
-										<Layers2 class="size-4" />
-										{item.allowOverlap
-											? m.schedule_allow_overlap_disable()
-											: m.schedule_allow_overlap_enable()}
-									</DropdownMenu.Item>
-								{/if}
-								<DropdownMenu.Item onclick={() => onEditEstimate(item)}>
-									<SlidersHorizontal class="size-4" />
-									{m.tomorrow_row_edit_duration_menu()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="tomorrow.editDuration" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								<DropdownMenu.Separator />
-								<DropdownMenu.Item onclick={() => onPostponePlusOne(item)}>
-									<CalendarArrowUp class="size-4" />
-									{m.tomorrow_row_push_day_after()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="tomorrow.pushNextDay" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item onclick={() => onPostponeDate(item)}>
-									<CalendarDays class="size-4" />
-									{m.tomorrow_row_move_to_date()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="tomorrow.moveDate" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								{#if item.kind === 'TODO' && onUnplanTodo}
-									<DropdownMenu.Item onclick={() => onUnplanTodo(item)}>
-										<CalendarOff class="size-4" />
-										{m.tomorrow_row_move_to_backlog()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								{#if item.kind === 'ROUTINE' && onSkipRoutine}
-									<DropdownMenu.Item onclick={() => onSkipRoutine(item)}>
-										<FastForward class="size-4" />
-										{m.tomorrow_row_skip_tomorrow()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								{#if detailHref}
-									<DropdownMenu.Separator />
-									<DropdownMenu.Item onclick={() => goto(detailHref!)}>
-										<ExternalLink class="size-4" />
-										{m.tomorrow_row_open_details()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="list.open" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								{#if item.kind === 'PLAN' && onDeletePlanItem}
-									<DropdownMenu.Separator />
-									<DropdownMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
-										<Trash2 class="size-4" />
-										{m.common_delete()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
+								<ActionMenuItems variant="dropdown" entries={menuEntries} />
 							</DropdownMenu.Content>
 						</DropdownMenu.Root>
 					</div>
@@ -424,96 +411,6 @@
 	</ContextMenu.Trigger>
 
 	<ContextMenu.Content>
-		{#if snapAfterTime && onSnapToTime}
-			<ContextMenu.Item onclick={() => onSnapToTime(item, snapAfterTime)}>
-				<ArrowDownToLine class="size-4" />
-				{m.tomorrow_row_start_after_prev({ time: snapAfterTime })}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="tomorrow.snapAfterPrev" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		<ContextMenu.Item onclick={() => onChangeTime(item)}>
-			<Clock class="size-4" />
-			{item.time ? m.tomorrow_row_change_start_time() : m.tomorrow_row_set_start_time()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="tomorrow.changeTime" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if onStartSwap}
-			<ContextMenu.Item onclick={() => onStartSwap(item)}>
-				<ArrowLeftRight class="size-4" />
-				{m.schedule_swap_with()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="tomorrow.swap" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		{#if onToggleAllowOverlap}
-			<ContextMenu.Item onclick={() => onToggleAllowOverlap(item)}>
-				<Layers2 class="size-4" />
-				{item.allowOverlap ? m.schedule_allow_overlap_disable() : m.schedule_allow_overlap_enable()}
-			</ContextMenu.Item>
-		{/if}
-		<ContextMenu.Item onclick={() => onEditEstimate(item)}>
-			<SlidersHorizontal class="size-4" />
-			{m.tomorrow_row_edit_duration_menu()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="tomorrow.editDuration" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Separator />
-		<ContextMenu.Item onclick={() => onPostponePlusOne(item)}>
-			<CalendarArrowUp class="size-4" />
-			{m.tomorrow_row_push_day_after()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="tomorrow.pushNextDay" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => onPostponeDate(item)}>
-			<CalendarDays class="size-4" />
-			{m.tomorrow_row_move_to_date()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="tomorrow.moveDate" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if item.kind === 'TODO' && onUnplanTodo}
-			<ContextMenu.Item onclick={() => onUnplanTodo(item)}>
-				<CalendarOff class="size-4" />
-				{m.tomorrow_row_move_to_backlog()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		{#if item.kind === 'ROUTINE' && onSkipRoutine}
-			<ContextMenu.Item onclick={() => onSkipRoutine(item)}>
-				<FastForward class="size-4" />
-				{m.tomorrow_row_skip_tomorrow()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		{#if detailHref}
-			<ContextMenu.Separator />
-			<ContextMenu.Item onclick={() => goto(detailHref!)}>
-				<ExternalLink class="size-4" />
-				{m.tomorrow_row_open_details()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="list.open" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		{#if item.kind === 'PLAN' && onDeletePlanItem}
-			<ContextMenu.Separator />
-			<ContextMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
-				<Trash2 class="size-4" />
-				{m.common_delete()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="tomorrow.removeOrUnplan" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
+		<ActionMenuItems variant="context" entries={menuEntries} />
 	</ContextMenu.Content>
 </ContextMenu.Root>

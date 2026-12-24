@@ -20,7 +20,9 @@
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
@@ -86,6 +88,82 @@
 	function liveElapsed(startIso: string | null): number {
 		if (!startIso) return 0;
 		return Math.max(0, Math.floor((nowMs - new Date(startIso).getTime()) / 1000));
+	}
+	function buildActivityMenuEntries(
+		activity: ActivitySummaryItem,
+		isRunning: boolean,
+		includePrimary: boolean
+	): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						!activity.archivedAt &&
+							(isRunning
+								? {
+										label: m.activities_stop(),
+										icon: Square,
+										iconClass: 'fill-current text-destructive',
+										shortcut: 'workspace.timer' as const,
+										onSelect: () => timerFlow.requestStopByActivityId(activity.id, activity.name)
+									}
+								: {
+										label: m.activities_start(),
+										icon: Play,
+										shortcut: 'workspace.timer' as const,
+										onSelect: () =>
+											timerFlow.requestStart({
+												activityId: activity.id,
+												activityName: activity.name,
+												focusLevel: activity.focusLevel,
+												openTodos: activity.openTodos
+											})
+									}),
+						!activity.archivedAt && {
+							label: m.activities_pomodoro(),
+							icon: Timer,
+							iconClass: 'text-amber-500',
+							shortcut: 'workspace.countdown' as const,
+							onSelect: () =>
+								pomodoro.openForActivity(activity.id, activity.name, {
+									focusLevel: activity.focusLevel,
+									openTodos: activity.openTodos
+								})
+						},
+						{
+							label: m.common_open_details(),
+							icon: ExternalLink,
+							shortcut: 'list.open' as const,
+							onSelect: () => void goto(`/activities/${activity.id}`)
+						},
+						{ type: 'separator' as const }
+					]
+				: []),
+			{
+				label: activity.isFavorite ? m.today_unpin_quick_start() : m.today_pin_quick_start(),
+				icon: Star,
+				iconClass: activity.isFavorite ? 'fill-amber-400 text-amber-400' : '',
+				shortcut: 'activities.favorite',
+				onSelect: () => void toggleFavorite(activity)
+			},
+			{
+				label: m.common_edit(),
+				icon: Pencil,
+				shortcut: 'workspace.edit',
+				onSelect: () => onEdit(activity)
+			},
+			{
+				label: activity.archivedAt ? m.common_restore() : m.common_archive(),
+				icon: activity.archivedAt ? ArchiveRestore : Archive,
+				onSelect: () => triggerArchive(activity)
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive',
+				onSelect: () => onDelete(activity)
+			}
+		];
 	}
 </script>
 
@@ -298,43 +376,10 @@
 															{/snippet}
 														</DropdownMenu.Trigger>
 														<DropdownMenu.Content align="end">
-															<DropdownMenu.Item onclick={() => toggleFavorite(activity)}>
-																<Star
-																	class="size-4 {activity.isFavorite
-																		? 'fill-amber-400 text-amber-400'
-																		: ''}"
-																/>
-																{activity.isFavorite
-																	? m.today_unpin_quick_start()
-																	: m.today_pin_quick_start()}
-																<DropdownMenu.Shortcut>
-																	<ShortcutHint id="activities.favorite" variant="menu" />
-																</DropdownMenu.Shortcut>
-															</DropdownMenu.Item>
-															<DropdownMenu.Item onclick={() => onEdit(activity)}>
-																<Pencil class="size-4" />
-																{m.common_edit()}
-																<DropdownMenu.Shortcut>
-																	<ShortcutHint id="workspace.edit" variant="menu" />
-																</DropdownMenu.Shortcut>
-															</DropdownMenu.Item>
-															<DropdownMenu.Item onclick={() => triggerArchive(activity)}>
-																{#if activity.archivedAt}
-																	<ArchiveRestore class="size-4" />
-																	{m.common_restore()}
-																{:else}
-																	<Archive class="size-4" />
-																	{m.common_archive()}
-																{/if}
-															</DropdownMenu.Item>
-															<DropdownMenu.Separator />
-															<DropdownMenu.Item
-																variant="destructive"
-																onclick={() => onDelete(activity)}
-															>
-																<Trash2 class="size-4" />
-																{m.common_delete()}
-															</DropdownMenu.Item>
+															<ActionMenuItems
+																variant="dropdown"
+																entries={buildActivityMenuEntries(activity, isRunning, false)}
+															/>
 														</DropdownMenu.Content>
 													</DropdownMenu.Root>
 												</div>
@@ -343,87 +388,10 @@
 									{/snippet}
 								</ContextMenu.Trigger>
 								<ContextMenu.Content>
-									{#if !activity.archivedAt}
-										{#if isRunning}
-											<ContextMenu.Item
-												onclick={() =>
-													timerFlow.requestStopByActivityId(activity.id, activity.name)}
-											>
-												<Square class="size-4 fill-current text-destructive" />
-												{m.activities_stop()}
-												<ContextMenu.Shortcut>
-													<ShortcutHint id="workspace.timer" variant="menu" />
-												</ContextMenu.Shortcut>
-											</ContextMenu.Item>
-										{:else}
-											<ContextMenu.Item
-												onclick={() =>
-													timerFlow.requestStart({
-														activityId: activity.id,
-														activityName: activity.name,
-														focusLevel: activity.focusLevel,
-														openTodos: activity.openTodos
-													})}
-											>
-												<Play class="size-4" />
-												{m.activities_start()}
-												<ContextMenu.Shortcut>
-													<ShortcutHint id="workspace.timer" variant="menu" />
-												</ContextMenu.Shortcut>
-											</ContextMenu.Item>
-										{/if}
-										<ContextMenu.Item
-											onclick={() =>
-												pomodoro.openForActivity(activity.id, activity.name, {
-													focusLevel: activity.focusLevel,
-													openTodos: activity.openTodos
-												})}
-										>
-											<Timer class="size-4 text-amber-500" />
-											{m.activities_pomodoro()}
-											<ContextMenu.Shortcut>
-												<ShortcutHint id="workspace.countdown" variant="menu" />
-											</ContextMenu.Shortcut>
-										</ContextMenu.Item>
-									{/if}
-									<ContextMenu.Item onclick={() => goto(`/activities/${activity.id}`)}>
-										<ExternalLink class="size-4" />
-										{m.common_open_details()}
-										<ContextMenu.Shortcut>
-											<ShortcutHint id="list.open" variant="menu" />
-										</ContextMenu.Shortcut>
-									</ContextMenu.Item>
-									<ContextMenu.Separator />
-									<ContextMenu.Item onclick={() => toggleFavorite(activity)}>
-										<Star
-											class="size-4 {activity.isFavorite ? 'fill-amber-400 text-amber-400' : ''}"
-										/>
-										{activity.isFavorite ? m.today_unpin_quick_start() : m.today_pin_quick_start()}
-										<ContextMenu.Shortcut>
-											<ShortcutHint id="activities.favorite" variant="menu" />
-										</ContextMenu.Shortcut>
-									</ContextMenu.Item>
-									<ContextMenu.Item onclick={() => onEdit(activity)}>
-										<Pencil class="size-4" />
-										{m.common_edit()}
-										<ContextMenu.Shortcut>
-											<ShortcutHint id="workspace.edit" variant="menu" />
-										</ContextMenu.Shortcut>
-									</ContextMenu.Item>
-									<ContextMenu.Item onclick={() => triggerArchive(activity)}>
-										{#if activity.archivedAt}
-											<ArchiveRestore class="size-4" />
-											{m.common_restore()}
-										{:else}
-											<Archive class="size-4" />
-											{m.common_archive()}
-										{/if}
-									</ContextMenu.Item>
-									<ContextMenu.Separator />
-									<ContextMenu.Item variant="destructive" onclick={() => onDelete(activity)}>
-										<Trash2 class="size-4" />
-										{m.common_delete()}
-									</ContextMenu.Item>
+									<ActionMenuItems
+										variant="context"
+										entries={buildActivityMenuEntries(activity, isRunning, true)}
+									/>
 								</ContextMenu.Content>
 							</ContextMenu.Root>
 						{/each}

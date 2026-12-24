@@ -21,7 +21,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
@@ -81,6 +83,84 @@
 		} else {
 			toast.error(m.routines_undo_error());
 		}
+	}
+	function buildMenuEntries(includePrimary: boolean): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						{
+							label: m.routines_quick_complete(),
+							icon: Check,
+							iconClass: 'text-emerald-600',
+							shortcut: 'routines.complete' as const,
+							onSelect: () => completeForm?.requestSubmit()
+						},
+						{
+							label: m.routines_timer(),
+							icon: Timer,
+							shortcut: 'routines.openTimer' as const,
+							onSelect: () => onOpenTimer(routine)
+						},
+						{
+							label: m.timer_start_countdown(),
+							icon: Clock,
+							iconClass: 'text-amber-500',
+							shortcut: 'workspace.countdown' as const,
+							onSelect: () => void routineTimer.startDirect(routine, 'countdown')
+						},
+						{
+							label: m.common_open_details(),
+							icon: ExternalLink,
+							shortcut: 'list.open' as const,
+							onSelect: () => void goto(`/routines/${routine.id}`)
+						},
+						{ type: 'separator' as const }
+					]
+				: []),
+			routine.isDueOrOverdue && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'routines.postpone',
+				onSelect: () => submitPostpone('')
+			},
+			routine.isDueOrOverdue && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				onSelect: () => {
+					postponeUntilDate = '';
+					postponeDialogOpen = true;
+				}
+			},
+			routine.isDueOrOverdue && {
+				label: m.routines_skip_occurrence(),
+				icon: FastForward,
+				onSelect: () => skipForm?.requestSubmit()
+			},
+			!routine.isDueOrOverdue &&
+				routine.status !== 'COMPLETED_TODAY' && {
+					label: m.routines_pull_today(),
+					icon: CalendarPlus,
+					onSelect: () => pullForm?.requestSubmit()
+				},
+			routine.lastCompletedDate && {
+				label: m.routines_undo_last(),
+				icon: Undo2,
+				onSelect: handleUndoLast
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_edit(),
+				icon: Pencil,
+				shortcut: 'workspace.edit',
+				onSelect: () => onEdit(routine)
+			},
+			onDelete && {
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive' as const,
+				onSelect: () => onDelete(routine)
+			}
+		];
 	}
 </script>
 
@@ -323,53 +403,7 @@
 							{/snippet}
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Content align="end">
-							{#if routine.isDueOrOverdue}
-								<DropdownMenu.Item onclick={() => submitPostpone('')}>
-									<CalendarArrowUp class="size-4" />
-									{m.routines_postpone_tomorrow()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="routines.postpone" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item
-									onclick={() => {
-										postponeUntilDate = '';
-										postponeDialogOpen = true;
-									}}
-								>
-									<CalendarDays class="size-4" />
-									{m.todos_postpone_date()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item onclick={() => skipForm?.requestSubmit()}>
-									<FastForward class="size-4" />
-									{m.routines_skip_occurrence()}
-								</DropdownMenu.Item>
-							{:else if routine.status !== 'COMPLETED_TODAY'}
-								<DropdownMenu.Item onclick={() => pullForm?.requestSubmit()}>
-									<CalendarPlus class="size-4" />
-									{m.routines_pull_today()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if routine.lastCompletedDate}
-								<DropdownMenu.Item onclick={handleUndoLast}>
-									<Undo2 class="size-4" />
-									{m.routines_undo_last()}
-								</DropdownMenu.Item>
-							{/if}
-							<DropdownMenu.Separator />
-							<DropdownMenu.Item onclick={() => onEdit(routine)}>
-								<Pencil class="size-4" />
-								{m.common_edit()}
-								<DropdownMenu.Shortcut>
-									<ShortcutHint id="workspace.edit" variant="menu" />
-								</DropdownMenu.Shortcut>
-							</DropdownMenu.Item>
-							{#if onDelete}
-								<DropdownMenu.Item variant="destructive" onclick={() => onDelete(routine)}>
-									<Trash2 class="size-4" />
-									{m.common_delete()}
-								</DropdownMenu.Item>
-							{/if}
+							<ActionMenuItems variant="dropdown" entries={buildMenuEntries(false)} />
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
 				</div>
@@ -378,82 +412,7 @@
 	</ContextMenu.Trigger>
 
 	<ContextMenu.Content>
-		<ContextMenu.Item onclick={() => completeForm?.requestSubmit()}>
-			<Check class="size-4 text-emerald-600" />
-			{m.routines_quick_complete()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="routines.complete" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => onOpenTimer(routine)}>
-			<Timer class="size-4" />
-			{m.routines_timer()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="routines.openTimer" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => void routineTimer.startDirect(routine, 'countdown')}>
-			<Clock class="size-4 text-amber-500" />
-			{m.timer_start_countdown()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="workspace.countdown" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => goto(`/routines/${routine.id}`)}>
-			<ExternalLink class="size-4" />
-			{m.common_open_details()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="list.open" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Separator />
-		{#if routine.isDueOrOverdue}
-			<ContextMenu.Item onclick={() => submitPostpone('')}>
-				<CalendarArrowUp class="size-4" />
-				{m.routines_postpone_tomorrow()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="routines.postpone" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-			<ContextMenu.Item
-				onclick={() => {
-					postponeUntilDate = '';
-					postponeDialogOpen = true;
-				}}
-			>
-				<CalendarDays class="size-4" />
-				{m.todos_postpone_date()}
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => skipForm?.requestSubmit()}>
-				<FastForward class="size-4" />
-				{m.routines_skip_occurrence()}
-			</ContextMenu.Item>
-		{:else if routine.status !== 'COMPLETED_TODAY'}
-			<ContextMenu.Item onclick={() => pullForm?.requestSubmit()}>
-				<CalendarPlus class="size-4" />
-				{m.routines_pull_today()}
-			</ContextMenu.Item>
-		{/if}
-		{#if routine.lastCompletedDate}
-			<ContextMenu.Item onclick={handleUndoLast}>
-				<Undo2 class="size-4" />
-				{m.routines_undo_last()}
-			</ContextMenu.Item>
-		{/if}
-		<ContextMenu.Separator />
-		<ContextMenu.Item onclick={() => onEdit(routine)}>
-			<Pencil class="size-4" />
-			{m.common_edit()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="workspace.edit" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if onDelete}
-			<ContextMenu.Item variant="destructive" onclick={() => onDelete(routine)}>
-				<Trash2 class="size-4" />
-				{m.common_delete()}
-			</ContextMenu.Item>
-		{/if}
+		<ActionMenuItems variant="context" entries={buildMenuEntries(true)} />
 	</ContextMenu.Content>
 </ContextMenu.Root>
 

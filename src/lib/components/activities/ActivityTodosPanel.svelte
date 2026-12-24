@@ -24,7 +24,9 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import DatePicker from '#lib/components/shared/DatePicker.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { TIME_SLOTS, TIME_SLOT_META, type FocusLevel, type TimeSlot } from '#lib/ui/focus.js';
@@ -204,6 +206,67 @@
 		},
 		{ when: () => todoNav.selectedItem !== null }
 	);
+	function buildTodoMenuEntries(
+		todo: ActivityTodoView,
+		isTrackingThis: boolean,
+		includePrimary: boolean
+	): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						todo.status !== 'DONE' &&
+							!isTrackingThis && {
+								label: m.todos_start_timer(),
+								icon: Play,
+								shortcut: 'workspace.timer' as const,
+								onSelect: () => startTodoTimer(todo)
+							},
+						todo.status !== 'DONE' && {
+							label: m.activities_pomodoro(),
+							icon: Timer,
+							iconClass: 'text-amber-500',
+							shortcut: 'workspace.countdown' as const,
+							onSelect: () => startTodoCountdown(todo)
+						}
+					]
+				: []),
+			{
+				label: todo.status === 'DONE' ? m.todos_reopen_btn() : m.todos_mark_done(),
+				icon: todo.status === 'DONE' ? RotateCcw : Check,
+				iconClass: todo.status === 'DONE' ? '' : 'text-emerald-600',
+				shortcut: 'today.complete',
+				onSelect: () => triggerToggle(todo)
+			},
+			todo.status !== 'DONE' && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'today.postponeTomorrow',
+				onSelect: () => void rescheduleTodoTo(todo, tomorrowStr(), true)
+			},
+			todo.status !== 'DONE' && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				shortcut: 'today.postponeDate',
+				onSelect: () => {
+					postponeTarget = todo;
+					postponeDate = todo.plannedDate ?? '';
+				}
+			},
+			{
+				label: m.common_open_details(),
+				icon: ExternalLink,
+				shortcut: 'list.open',
+				onSelect: () => void goto(`/activities/${activityId}/todos/${todo.id}`)
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive',
+				onSelect: () => triggerDelete(todo.id)
+			}
+		];
+	}
 </script>
 
 <form
@@ -414,58 +477,10 @@
 											{/snippet}
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="end">
-											<DropdownMenu.Item onclick={() => triggerToggle(todo)}>
-												{#if todo.status === 'DONE'}
-													<RotateCcw class="size-4" />
-													{m.todos_reopen_btn()}
-												{:else}
-													<Check class="size-4 text-emerald-600" />
-													{m.todos_mark_done()}
-												{/if}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="today.complete" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											{#if todo.status !== 'DONE'}
-												<DropdownMenu.Item
-													onclick={() => rescheduleTodoTo(todo, tomorrowStr(), true)}
-												>
-													<CalendarArrowUp class="size-4" />
-													{m.routines_postpone_tomorrow()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-												<DropdownMenu.Item
-													onclick={() => {
-														postponeTarget = todo;
-														postponeDate = todo.plannedDate ?? '';
-													}}
-												>
-													<CalendarDays class="size-4" />
-													{m.todos_postpone_date()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="today.postponeDate" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-											{/if}
-											<DropdownMenu.Item
-												onclick={() => goto(`/activities/${activityId}/todos/${todo.id}`)}
-											>
-												<ExternalLink class="size-4" />
-												{m.common_open_details()}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="list.open" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											<DropdownMenu.Separator />
-											<DropdownMenu.Item
-												variant="destructive"
-												onclick={() => triggerDelete(todo.id)}
-											>
-												<Trash2 class="size-4" />
-												{m.common_delete()}
-											</DropdownMenu.Item>
+											<ActionMenuItems
+												variant="dropdown"
+												entries={buildTodoMenuEntries(todo, isTrackingThis, false)}
+											/>
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								</div>
@@ -474,70 +489,10 @@
 					</ContextMenu.Trigger>
 
 					<ContextMenu.Content>
-						{#if todo.status !== 'DONE' && !isTrackingThis}
-							<ContextMenu.Item onclick={() => startTodoTimer(todo)}>
-								<Play class="size-4" />
-								{m.todos_start_timer()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="workspace.timer" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						{#if todo.status !== 'DONE'}
-							<ContextMenu.Item onclick={() => startTodoCountdown(todo)}>
-								<Timer class="size-4 text-amber-500" />
-								{m.activities_pomodoro()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="workspace.countdown" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Item onclick={() => triggerToggle(todo)}>
-							{#if todo.status === 'DONE'}
-								<RotateCcw class="size-4" />
-								{m.todos_reopen_btn()}
-							{:else}
-								<Check class="size-4 text-emerald-600" />
-								{m.todos_mark_done()}
-							{/if}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="today.complete" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => goto(`/activities/${activityId}/todos/${todo.id}`)}>
-							<ExternalLink class="size-4" />
-							{m.common_open_details()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="list.open" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						{#if todo.status !== 'DONE'}
-							<ContextMenu.Separator />
-							<ContextMenu.Item onclick={() => rescheduleTodoTo(todo, tomorrowStr(), true)}>
-								<CalendarArrowUp class="size-4" />
-								{m.routines_postpone_tomorrow()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-							<ContextMenu.Item
-								onclick={() => {
-									postponeTarget = todo;
-									postponeDate = todo.plannedDate ?? '';
-								}}
-							>
-								<CalendarDays class="size-4" />
-								{m.todos_postpone_date()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="today.postponeDate" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Separator />
-						<ContextMenu.Item variant="destructive" onclick={() => triggerDelete(todo.id)}>
-							<Trash2 class="size-4" />
-							{m.common_delete()}
-						</ContextMenu.Item>
+						<ActionMenuItems
+							variant="context"
+							entries={buildTodoMenuEntries(todo, isTrackingThis, true)}
+						/>
 					</ContextMenu.Content>
 				</ContextMenu.Root>
 			{/each}

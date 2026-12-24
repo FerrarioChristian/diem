@@ -25,6 +25,9 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
@@ -253,6 +256,84 @@
 			}
 		}
 	}
+	function buildRowMenuEntries(r: RoutineView, includePrimary: boolean): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						{
+							label: m.routines_quick_complete(),
+							icon: Check,
+							iconClass: 'text-emerald-600',
+							shortcut: 'routines.complete' as const,
+							onSelect: () => triggerRowAction('complete', r)
+						},
+						{
+							label: m.routines_timer(),
+							icon: Timer,
+							shortcut: 'routines.openTimer' as const,
+							onSelect: () => onOpenTimer(r)
+						},
+						{
+							label: m.timer_start_countdown(),
+							icon: Timer,
+							iconClass: 'text-amber-500',
+							shortcut: 'workspace.countdown' as const,
+							onSelect: () => void routineTimer.startDirect(r, 'countdown')
+						},
+						{
+							label: m.common_open_details(),
+							icon: ExternalLink,
+							shortcut: 'list.open' as const,
+							onSelect: () => void goto(`/routines/${r.id}`)
+						},
+						{ type: 'separator' as const }
+					]
+				: []),
+			!r.isDueOrOverdue &&
+				r.status !== 'COMPLETED_TODAY' && {
+					label: m.routines_pull_today(),
+					icon: CalendarPlus,
+					onSelect: () => triggerRowAction('pullToToday', r)
+				},
+			r.isDueOrOverdue && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'routines.postpone',
+				onSelect: () => triggerRowAction('postpone', r)
+			},
+			r.isDueOrOverdue && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				onSelect: () => {
+					postponeTarget = r;
+					postponeDialogDate = '';
+				}
+			},
+			r.isDueOrOverdue && {
+				label: m.routines_skip_occurrence(),
+				icon: FastForward,
+				onSelect: () => triggerRowAction('skip', r)
+			},
+			r.lastCompletedDate && {
+				label: m.routines_undo_last(),
+				icon: Undo2,
+				onSelect: () => triggerRowAction('undo', r)
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_edit(),
+				icon: Pencil,
+				shortcut: 'workspace.edit',
+				onSelect: () => onEdit(r)
+			},
+			{
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive',
+				onSelect: () => onDelete(r)
+			}
+		];
+	}
 </script>
 
 <div class="space-y-4">
@@ -480,52 +561,7 @@
 											{/snippet}
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="end">
-											{#if !r.isDueOrOverdue && r.status !== 'COMPLETED_TODAY'}
-												<DropdownMenu.Item onclick={() => triggerRowAction('pullToToday', r)}>
-													<CalendarPlus class="size-4" />
-													{m.routines_pull_today()}
-												</DropdownMenu.Item>
-											{/if}
-											{#if r.isDueOrOverdue}
-												<DropdownMenu.Item onclick={() => triggerRowAction('postpone', r)}>
-													<CalendarArrowUp class="size-4" />
-													{m.routines_postpone_tomorrow()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="routines.postpone" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-												<DropdownMenu.Item
-													onclick={() => {
-														postponeTarget = r;
-														postponeDialogDate = '';
-													}}
-												>
-													<CalendarDays class="size-4" />
-													{m.todos_postpone_date()}
-												</DropdownMenu.Item>
-												<DropdownMenu.Item onclick={() => triggerRowAction('skip', r)}>
-													<FastForward class="size-4" />
-													{m.routines_skip_occurrence()}
-												</DropdownMenu.Item>
-											{/if}
-											{#if r.lastCompletedDate}
-												<DropdownMenu.Item onclick={() => triggerRowAction('undo', r)}>
-													<Undo2 class="size-4" />
-													{m.routines_undo_last()}
-												</DropdownMenu.Item>
-											{/if}
-											<DropdownMenu.Separator />
-											<DropdownMenu.Item onclick={() => onEdit(r)}>
-												<Pencil class="size-4" />
-												{m.common_edit()}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="workspace.edit" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											<DropdownMenu.Item variant="destructive" onclick={() => onDelete(r)}>
-												<Trash2 class="size-4" />
-												{m.common_delete()}
-											</DropdownMenu.Item>
+											<ActionMenuItems variant="dropdown" entries={buildRowMenuEntries(r, false)} />
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								</div>
@@ -533,81 +569,7 @@
 						{/snippet}
 					</ContextMenu.Trigger>
 					<ContextMenu.Content>
-						<ContextMenu.Item onclick={() => triggerRowAction('complete', r)}>
-							<Check class="size-4 text-emerald-600" />
-							{m.routines_quick_complete()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="routines.complete" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => onOpenTimer(r)}>
-							<Timer class="size-4" />
-							{m.routines_timer()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="routines.openTimer" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => void routineTimer.startDirect(r, 'countdown')}>
-							<Timer class="size-4 text-amber-500" />
-							{m.timer_start_countdown()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="workspace.countdown" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => goto(`/routines/${r.id}`)}>
-							<ExternalLink class="size-4" />
-							{m.common_open_details()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="list.open" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Separator />
-						{#if !r.isDueOrOverdue && r.status !== 'COMPLETED_TODAY'}
-							<ContextMenu.Item onclick={() => triggerRowAction('pullToToday', r)}>
-								<CalendarPlus class="size-4" />
-								{m.routines_pull_today()}
-							</ContextMenu.Item>
-						{/if}
-						{#if r.isDueOrOverdue}
-							<ContextMenu.Item onclick={() => triggerRowAction('postpone', r)}>
-								<CalendarArrowUp class="size-4" />
-								{m.routines_postpone_tomorrow()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="routines.postpone" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-							<ContextMenu.Item
-								onclick={() => {
-									postponeTarget = r;
-									postponeDialogDate = '';
-								}}
-							>
-								<CalendarDays class="size-4" />
-								{m.todos_postpone_date()}
-							</ContextMenu.Item>
-							<ContextMenu.Item onclick={() => triggerRowAction('skip', r)}>
-								<FastForward class="size-4" />
-								{m.routines_skip_occurrence()}
-							</ContextMenu.Item>
-						{/if}
-						{#if r.lastCompletedDate}
-							<ContextMenu.Item onclick={() => triggerRowAction('undo', r)}>
-								<Undo2 class="size-4" />
-								{m.routines_undo_last()}
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Separator />
-						<ContextMenu.Item onclick={() => onEdit(r)}>
-							<Pencil class="size-4" />
-							{m.common_edit()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="workspace.edit" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item variant="destructive" onclick={() => onDelete(r)}>
-							<Trash2 class="size-4" />
-							{m.common_delete()}
-						</ContextMenu.Item>
+						<ActionMenuItems variant="context" entries={buildRowMenuEntries(r, true)} />
 					</ContextMenu.Content>
 				</ContextMenu.Root>
 			{/each}

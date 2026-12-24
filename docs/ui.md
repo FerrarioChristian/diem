@@ -39,5 +39,6 @@ To prevent visual clutter and color collisions:
 
 - Runes mode is **strictly enforced** in `vite.config.ts` (`$state`, `$derived`, writable `$derived`, `$props`, `$effect`, `{#snippet}`).
 - Keep `+page.svelte` files thin: delegate sections, rows, and dialogs to focused components under `src/lib/components/<feature>/` and shared primitives under `src/lib/components/shared/`.
+- **Single source of truth for row menus**: Never duplicate item lists between `DropdownMenu.Content` and `ContextMenu.Content` — always render shared entries via `src/lib/components/shared/ActionMenuItems.svelte`.
 - Remember Svelte 5 `{@const}` must be an immediate child of `{#if}`, `{#each}`, `{#snippet}`, or a component (not a plain HTML element).
 - In `layerchart`'s `BarChart`, bind `c="category"` + `cRange={colorRange}` rather than passing raw hex strings, and always provide an empty state.
