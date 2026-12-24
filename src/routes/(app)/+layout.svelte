@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import AppSidebar from '#lib/components/layout/AppSidebar.svelte';
 	import TopHeader from '#lib/components/layout/TopHeader.svelte';
@@ -14,12 +15,32 @@
 	import { createAiAssistantContext } from '#lib/stores/ai-assistant.svelte.js';
 	import type { LayoutProps } from './$types';
 
+	const STALE_TAB_REFRESH_MS = 30_000;
+
 	let { data, children }: LayoutProps = $props();
 
 	const aiAssistant = createAiAssistantContext((() => data.aiSettings)());
 
 	$effect(() => {
 		aiAssistant.hydrateSettings(data.aiSettings);
+	});
+
+	$effect(() => {
+		let hiddenAtMs: number | null = null;
+
+		function handleVisibilityChange() {
+			if (document.visibilityState === 'hidden') {
+				hiddenAtMs = Date.now();
+				return;
+			}
+			if (hiddenAtMs !== null && Date.now() - hiddenAtMs >= STALE_TAB_REFRESH_MS) {
+				void invalidateAll();
+			}
+			hiddenAtMs = null;
+		}
+
+		document.addEventListener('visibilitychange', handleVisibilityChange);
+		return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
 	});
 </script>
 
