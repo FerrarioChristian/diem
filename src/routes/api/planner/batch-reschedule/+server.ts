@@ -1,9 +1,7 @@
 import { json } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { db } from '#lib/server/db/index.js';
-import { activityTodos, dailyPlanItems, routines } from '#lib/server/db/schema.js';
+import { batchReschedulePlannerItems } from '#lib/server/services/planner.service.js';
 
 const timeSchema = z
 	.string()
@@ -40,27 +38,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		return json({ error: 'Invalid batch reschedule payload' }, { status: 400 });
 	}
 
-	const userId = locals.user.id;
-	await db.transaction(async (tx) => {
-		for (const entry of parsed.data.updates) {
-			if (entry.kind === 'TODO') {
-				await tx
-					.update(activityTodos)
-					.set({ preferredTime: entry.time })
-					.where(and(eq(activityTodos.id, entry.id), eq(activityTodos.userId, userId)));
-			} else if (entry.kind === 'PLAN') {
-				await tx
-					.update(dailyPlanItems)
-					.set({ startTime: entry.time })
-					.where(and(eq(dailyPlanItems.id, entry.id), eq(dailyPlanItems.userId, userId)));
-			} else {
-				await tx
-					.update(routines)
-					.set({ preferredTime: entry.time })
-					.where(and(eq(routines.id, entry.id), eq(routines.userId, userId)));
-			}
-		}
-	});
+	const updatedCount = await batchReschedulePlannerItems(locals.user.id, parsed.data.updates);
 
-	return json({ ok: true, updatedCount: parsed.data.updates.length });
+	return json({ ok: true, updatedCount });
 };

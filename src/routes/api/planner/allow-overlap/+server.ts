@@ -1,9 +1,7 @@
 import { json } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { db } from '#lib/server/db/index.js';
-import { activityTodos, dailyPlanItems, routines } from '#lib/server/db/schema.js';
+import { setPlannerItemAllowOverlap } from '#lib/server/services/planner.service.js';
 
 const schema = z.object({
 	kind: z.enum(['TODO', 'PLAN', 'ROUTINE']),
@@ -28,25 +26,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		return json({ error: 'Invalid allow-overlap payload' }, { status: 400 });
 	}
 
-	const userId = locals.user.id;
-	const { kind, id, allowOverlap } = parsed.data;
-
-	if (kind === 'TODO') {
-		await db
-			.update(activityTodos)
-			.set({ allowOverlap })
-			.where(and(eq(activityTodos.id, id), eq(activityTodos.userId, userId)));
-	} else if (kind === 'PLAN') {
-		await db
-			.update(dailyPlanItems)
-			.set({ allowOverlap })
-			.where(and(eq(dailyPlanItems.id, id), eq(dailyPlanItems.userId, userId)));
-	} else {
-		await db
-			.update(routines)
-			.set({ allowOverlap })
-			.where(and(eq(routines.id, id), eq(routines.userId, userId)));
-	}
+	await setPlannerItemAllowOverlap({
+		userId: locals.user.id,
+		...parsed.data
+	});
 
 	return json({ ok: true });
 };
