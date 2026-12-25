@@ -42,3 +42,17 @@ To prevent visual clutter and color collisions:
 - **Single source of truth for row menus**: Never duplicate item lists between `DropdownMenu.Content` and `ContextMenu.Content` — always render shared entries via `src/lib/components/shared/ActionMenuItems.svelte`.
 - Remember Svelte 5 `{@const}` must be an immediate child of `{#if}`, `{#each}`, `{#snippet}`, or a component (not a plain HTML element).
 - In `layerchart`'s `BarChart`, bind `c="category"` + `cRange={colorRange}` rather than passing raw hex strings, and always provide an empty state.
+
+---
+
+## 4. Global Timers, Pomodoro Alerts & Live Today
+
+- **Shared reactive clock (`src/lib/stores/clock.svelte.ts`)**: `liveClock.nowMs` ticks at 1 Hz only while at least one active timer observes it; `liveClock.minuteMs` ticks aligned to wall-clock minute boundaries for Today's live `DailyBudgetCard` and "Up Next" highlighting without 1 Hz churn when idle.
+- **Unified 3-Mode Timer Dialog (`TimerDialog.svelte` + `src/lib/stores/timer-dialog.svelte.ts`)**:
+  - Activities, Todos, Plan Items, and Routines all share a single `TimerDialog` with three distinct modes: **Stopwatch** (open-ended), **Countdown** (single block pre-filled with the task's estimate), and **Pomodoro** (rhythm presets `25/5m` & `50/10m`, single configurable break duration, and cycle count automatically derived from the task's estimated duration via `computePomodoroCycles`).
+  - Switching between Stopwatch and Countdown while active preserves `active_timers.target_seconds` (never resets or shifts the target).
+  - In Pomodoro mode, pressing **Pause** triggers the inter-cycle break directly while keeping the DB `activity_sessions` open continuously so the entire focus session is logged as one whole (short breaks included), advancing to a fresh focus cycle on resume.
+  - Both `ActiveTimerPill` (neutral `bg-secondary/70` surface) and `ActiveSessionsStrip` (neutral `bg-card` surface with a 2px bottom progress bar) show a single timer readout (elapsed for stopwatch, remaining for countdown/Pomodoro/break) and no colored category badges on Today.
+  - Audio chimes (Web Audio API `AudioContext`, enabled by default) and opt-in Web Notifications live in `src/lib/client/timer-alerts.svelte.ts` and are configurable both in Settings (`PomodoroPreferencesCard`) and in `TimerDialog`; `DocumentTitleSync.svelte` mirrors the active timer into `document.title`.
+- **Forgotten timer protection**: Timers running ≥8 hours (`FORGOTTEN_TIMER_THRESHOLD_SECONDS` in `src/lib/domain/timer.ts`) surface an amber warning in `ActiveSessionsStrip` and `SessionWrapUpDialog`, allowing users to clamp/override the stop duration (`overrideEndAt`) or discard the open segment (`discard: true`) cleanly.
+- **Unified Quick Add (`PlanItemDialog`)**: Today (`C`), Tomorrow, and Calendar all share `PlanItemDialog` backed by single-source-of-truth REST endpoints (`POST /api/plan-items`, `PATCH /api/plan-items/[id]`, `POST /api/todos`).

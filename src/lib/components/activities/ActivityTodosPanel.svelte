@@ -34,7 +34,7 @@
 	import { addDays } from '#lib/utils/date.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -126,19 +126,10 @@
 		}
 	}
 
-	function startTodoTimer(todo: ActivityTodoView) {
-		timerFlow.requestStart({
+	function openTodoTimer(todo: ActivityTodoView) {
+		timerDialog.openForActivity({
 			activityId,
-			activityName,
-			focusLevel: todo.focusLevel ?? activityFocusLevel,
-			preselectedTodoId: todo.id
-		});
-	}
-
-	function startTodoCountdown(todo: ActivityTodoView) {
-		void pomodoro.startDirect({
-			activityId,
-			activityName,
+			title: activityName,
 			focusLevel: todo.focusLevel ?? activityFocusLevel,
 			preselectedTodoId: todo.id,
 			defaultMinutes: todo.estimatedMinutes ?? 25
@@ -170,7 +161,7 @@
 			},
 			'workspace.timer': {
 				run: () => {
-					if (todoNav.selectedItem) startTodoTimer(todoNav.selectedItem);
+					if (todoNav.selectedItem) openTodoTimer(todoNav.selectedItem);
 				},
 				when: () =>
 					Boolean(
@@ -178,12 +169,6 @@
 						todoNav.selectedItem.status !== 'DONE' &&
 						activeTodoId !== todoNav.selectedItem.id
 					)
-			},
-			'workspace.countdown': {
-				run: () => {
-					if (todoNav.selectedItem) startTodoCountdown(todoNav.selectedItem);
-				},
-				when: () => Boolean(todoNav.selectedItem && todoNav.selectedItem.status !== 'DONE')
 			},
 			'today.postponeTomorrow': {
 				run: () => {
@@ -215,18 +200,11 @@
 				? [
 						todo.status !== 'DONE' &&
 							!isTrackingThis && {
-								label: m.todos_start_timer(),
-								icon: Play,
+								label: m.routines_timer(),
+								icon: Timer,
 								shortcut: 'workspace.timer' as const,
-								onSelect: () => startTodoTimer(todo)
-							},
-						todo.status !== 'DONE' && {
-							label: m.activities_pomodoro(),
-							icon: Timer,
-							iconClass: 'text-amber-500',
-							shortcut: 'workspace.countdown' as const,
-							onSelect: () => startTodoCountdown(todo)
-						}
+								onSelect: () => openTodoTimer(todo)
+							}
 					]
 				: []),
 			{
@@ -441,7 +419,7 @@
 											variant="outline"
 											size="xs"
 											disabled={timerFlow.busy}
-											onclick={() => startTodoTimer(todo)}
+											onclick={() => openTodoTimer(todo)}
 										>
 											<Play class="size-3" />
 											{m.activities_start()}

@@ -2,11 +2,10 @@
 	import { invalidateAll } from '$app/navigation';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import AppSidebar from '#lib/components/layout/AppSidebar.svelte';
+	import DocumentTitleSync from '#lib/components/layout/DocumentTitleSync.svelte';
 	import TopHeader from '#lib/components/layout/TopHeader.svelte';
-	import PomodoroOverlay from '#lib/components/layout/PomodoroOverlay.svelte';
-	import RoutineTimerDialog from '#lib/components/routines/RoutineTimerDialog.svelte';
+	import TimerDialog from '#lib/components/layout/TimerDialog.svelte';
 	import FocusConflictDialog from '#lib/components/layout/FocusConflictDialog.svelte';
-	import StartSessionDialog from '#lib/components/layout/StartSessionDialog.svelte';
 	import SessionWrapUpDialog from '#lib/components/layout/SessionWrapUpDialog.svelte';
 	import KeyboardShortcutsProvider from '#lib/components/layout/KeyboardShortcutsProvider.svelte';
 	import CommandPalette from '#lib/components/layout/CommandPalette.svelte';
@@ -60,10 +59,9 @@
 </Sidebar.Provider>
 
 <CommandPalette activities={data.quickJumpActivities} routines={data.quickJumpRoutines} />
+<DocumentTitleSync />
 <AiAssistantSheet />
 <ShortcutsCheatsheetDialog />
-<PomodoroOverlay />
-<RoutineTimerDialog />
-<StartSessionDialog />
+<TimerDialog />
 <FocusConflictDialog />
 <SessionWrapUpDialog />

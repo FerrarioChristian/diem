@@ -42,11 +42,6 @@
 	defaultDate={tomorrowStr}
 	defaultMode={initialMode}
 	lockDate
-	durationFieldName="estimatedMinutes"
-	formActions={{
-		createTodo: '?/createTomorrowTodo',
-		createPlan: '?/createTomorrowPlan'
-	}}
 	dialogTitle={m.tomorrow_quick_add_title()}
 	dialogDescription={m.tomorrow_quick_add_desc({ date: tomorrowStr })}
 	submitLabel={m.tomorrow_add_btn()}

@@ -29,6 +29,7 @@
 	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -42,13 +43,7 @@
 
 	useShortcuts({
 		'workspace.timer': () => {
-			void routineTimer.startDirect(routine, 'stopwatch');
-		},
-		'routines.openTimer': () => {
-			routineTimer.openForRoutine(routine);
-		},
-		'workspace.countdown': () => {
-			void routineTimer.startDirect(routine, 'countdown');
+			timerDialog.openForRoutine(routine);
 		},
 		'routines.complete': () => {
 			void handleComplete();
@@ -264,15 +259,15 @@
 			</Button>
 
 			<Button
-				variant={routineTimer.isTracking(routine.id) ? 'default' : 'outline'}
+				variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
 				size="sm"
-				class={routineTimer.isTracking(routine.id)
+				class={routineTimer.isActive(routine.id)
 					? 'bg-emerald-600 text-white hover:bg-emerald-700'
 					: ''}
-				onclick={() => routineTimer.openForRoutine(routine)}
+				onclick={() => timerDialog.openForRoutine(routine)}
 			>
 				<Timer class="size-4" />
-				{routineTimer.isTracking(routine.id) ? m.timer_pill_active() : m.routines_timer()}
+				{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
 			</Button>
 
 			<DropdownMenu.Root>

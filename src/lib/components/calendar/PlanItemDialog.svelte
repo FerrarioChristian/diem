@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import Briefcase from '@lucide/svelte/icons/briefcase';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import ListTodo from '@lucide/svelte/icons/list-todo';
@@ -39,12 +39,6 @@
 		defaultStartTime?: string;
 		defaultMode?: PlanItemDialogMode;
 		lockDate?: boolean;
-		durationFieldName?: string;
-		formActions?: {
-			createTodo?: string;
-			createPlan?: string;
-			updatePlan?: string;
-		};
 		dialogTitle?: string;
 		dialogDescription?: string;
 		submitLabel?: string;
@@ -77,8 +71,6 @@
 		defaultStartTime = '',
 		defaultMode = 'WORK_BLOCK',
 		lockDate = false,
-		durationFieldName = 'plannedMinutes',
-		formActions,
 		dialogTitle,
 		dialogDescription,
 		submitLabel,
@@ -183,13 +175,87 @@
 		wasOpen = open;
 	});
 
-	let formAction = $derived(
-		editing?.id
-			? (formActions?.updatePlan ?? '?/updatePlanItem')
-			: mode === 'TODO'
-				? (formActions?.createTodo ?? '?/createCalendarTodo')
-				: (formActions?.createPlan ?? '?/createPlanItem')
-	);
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		if (submitting) return;
+		submitting = true;
+		try {
+			const parsedMinutes = durationMinutes.trim() ? Math.round(Number(durationMinutes)) : null;
+			const safeMinutes =
+				parsedMinutes && Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? parsedMinutes : null;
+
+			let url: string;
+			let method: 'POST' | 'PATCH';
+			let payload: Record<string, unknown>;
+
+			if (editing?.id) {
+				url = `/api/plan-items/${editing.id}`;
+				method = 'PATCH';
+				payload = {
+					date,
+					title: mode === 'WORK_BLOCK' ? '' : title.trim(),
+					itemType: mode === 'WORK_BLOCK' ? 'WORK_TARGET' : 'EVENT',
+					plannedMinutes: safeMinutes,
+					activityId: mode === 'WORK_BLOCK' ? activityId || null : null,
+					categoryId: mode === 'EVENT' && categoryId !== '__none__' ? categoryId : null,
+					startTime: startTime.trim() || null,
+					notes: notes.trim() || null
+				};
+			} else if (mode === 'TODO') {
+				url = '/api/todos';
+				method = 'POST';
+				payload = {
+					activityId,
+					title: title.trim(),
+					notes: notes.trim() || null,
+					estimatedMinutes: safeMinutes,
+					plannedDate: date || null,
+					timeSlot,
+					preferredTime: startTime.trim() || null
+				};
+			} else {
+				url = '/api/plan-items';
+				method = 'POST';
+				payload = {
+					date,
+					title: mode === 'WORK_BLOCK' ? '' : title.trim(),
+					itemType: mode === 'WORK_BLOCK' ? 'WORK_TARGET' : 'EVENT',
+					plannedMinutes: safeMinutes,
+					activityId: mode === 'WORK_BLOCK' ? activityId || null : null,
+					categoryId: mode === 'EVENT' && categoryId !== '__none__' ? categoryId : null,
+					startTime: startTime.trim() || null,
+					notes: notes.trim() || null
+				};
+			}
+
+			const res = await fetch(url, {
+				method,
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(payload)
+			});
+
+			if (res.ok) {
+				toast.success(
+					editing?.id
+						? m.calendar_plan_updated_toast()
+						: mode === 'TODO'
+							? (toasts?.todoCreated ?? m.calendar_plan_todo_toast())
+							: mode === 'WORK_BLOCK'
+								? (toasts?.blockCreated ?? m.calendar_plan_block_toast())
+								: (toasts?.eventCreated ?? m.calendar_plan_event_toast())
+				);
+				onClose();
+				await invalidateAll();
+			} else {
+				const err = await res.json().catch(() => ({}));
+				toast.error(String(err.error ?? toasts?.saveError ?? m.calendar_plan_save_error()));
+			}
+		} catch {
+			toast.error(toasts?.saveError ?? m.calendar_plan_save_error());
+		} finally {
+			submitting = false;
+		}
+	}
 </script>
 
 <Dialog.Root bind:open>
@@ -221,54 +287,7 @@
 			{/if}
 		</Dialog.Header>
 
-		<form
-			bind:this={formEl}
-			method="POST"
-			action={formAction}
-			use:enhance={() => {
-				submitting = true;
-				return async ({ result, update }) => {
-					submitting = false;
-					if (result.type === 'success') {
-						toast.success(
-							editing?.id
-								? m.calendar_plan_updated_toast()
-								: mode === 'TODO'
-									? (toasts?.todoCreated ?? m.calendar_plan_todo_toast())
-									: mode === 'WORK_BLOCK'
-										? (toasts?.blockCreated ?? m.calendar_plan_block_toast())
-										: (toasts?.eventCreated ?? m.calendar_plan_event_toast())
-						);
-						onClose();
-					} else if (result.type === 'failure') {
-						toast.error(
-							String(result.data?.error ?? toasts?.saveError ?? m.calendar_plan_save_error())
-						);
-					}
-					await update();
-				};
-			}}
-			class="space-y-4 pt-2"
-		>
-			{#if editing?.id}
-				<input type="hidden" name="id" value={editing.id} />
-			{/if}
-			{#if lockDate}
-				<input type="hidden" name="date" value={date} />
-			{/if}
-			<input
-				type="hidden"
-				name="itemType"
-				value={mode === 'WORK_BLOCK' ? 'WORK_TARGET' : 'EVENT'}
-			/>
-			<input type="hidden" name="activityId" value={mode === 'EVENT' ? '' : activityId} />
-			<input
-				type="hidden"
-				name="categoryId"
-				value={mode === 'EVENT' && categoryId !== '__none__' ? categoryId : ''}
-			/>
-			<input type="hidden" name="timeSlot" value={timeSlot} />
-
+		<form bind:this={formEl} onsubmit={handleSubmit} class="space-y-4 pt-2">
 			<div
 				role="radiogroup"
 				tabindex={-1}
@@ -401,7 +420,6 @@
 					<Input
 						bind:ref={durationInputEl}
 						id="plan-duration"
-						name={durationFieldName}
 						type="number"
 						min={1}
 						max={720}

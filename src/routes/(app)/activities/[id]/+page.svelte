@@ -3,7 +3,6 @@
 	import { invalidateAll } from '$app/navigation';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
-	import Timer from '@lucide/svelte/icons/timer';
 	import Star from '@lucide/svelte/icons/star';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -30,7 +29,7 @@
 	import { postJson } from '#lib/client/toast.js';
 	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActivitySessionRow } from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -108,28 +107,18 @@
 		},
 		'workspace.timer': {
 			run: () => {
-				if (isRunning) {
-					void timerFlow.requestStopByActivityId(data.activity.id, data.activity.name);
+				const running = timerFlow.activeSessions.find((s) => s.activityId === data.activity.id);
+				if (running) {
+					timerDialog.openForActiveSession(running);
 				} else {
-					void timerFlow.requestStart({
+					timerDialog.openForActivity({
 						activityId: data.activity.id,
-						activityName: data.activity.name,
+						title: data.activity.name,
 						focusLevel: data.activity.focusLevel,
-						openTodos: openTodosCompact
+						openTodos: openTodosCompact,
+						defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
 					});
 				}
-			},
-			when: () => !data.activity.archivedAt
-		},
-		'workspace.countdown': {
-			run: () => {
-				void pomodoro.startDirect({
-					activityId: data.activity.id,
-					activityName: data.activity.name,
-					focusLevel: data.activity.focusLevel,
-					openTodos: openTodosCompact,
-					defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
-				});
 			},
 			when: () => !data.activity.archivedAt
 		}
@@ -172,8 +161,14 @@
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if isRunning}
-				<div
-					class="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-medium text-emerald-700 tabular-nums dark:text-emerald-300"
+				<button
+					type="button"
+					onclick={() => {
+						const running = timerFlow.activeSessions.find((s) => s.activityId === data.activity.id);
+						if (running) timerDialog.openForActiveSession(running);
+					}}
+					class="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-medium text-emerald-700 tabular-nums transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+					title={m.timer_dialog_title()}
 				>
 					<span class="size-2 animate-pulse rounded-full bg-emerald-500"></span>
 					{formatClock(liveElapsed)}
@@ -182,7 +177,7 @@
 							· {data.activity.activeTodoTitle}
 						</span>
 					{/if}
-				</div>
+				</button>
 				<Button
 					variant="destructive"
 					size="sm"
@@ -207,27 +202,16 @@
 					size="sm"
 					disabled={timerFlow.busy}
 					onclick={() =>
-						timerFlow.requestStart({
+						timerDialog.openForActivity({
 							activityId: data.activity.id,
-							activityName: data.activity.name,
+							title: data.activity.name,
 							focusLevel: data.activity.focusLevel,
-							openTodos: openTodosCompact
+							openTodos: openTodosCompact,
+							defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
 						})}
 				>
 					<Play class="size-3.5" />
-					{m.activities_start()}
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					onclick={() =>
-						pomodoro.openForActivity(data.activity.id, data.activity.name, {
-							focusLevel: data.activity.focusLevel,
-							openTodos: openTodosCompact
-						})}
-				>
-					<Timer class="size-3.5 text-amber-500" />
-					{m.activities_pomodoro()}
+					{m.routines_timer()}
 				</Button>
 			{/if}
 

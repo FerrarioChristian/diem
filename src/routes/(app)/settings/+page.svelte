@@ -33,6 +33,7 @@
 	import AiAssistantSettingsCard from '#lib/components/settings/AiAssistantSettingsCard.svelte';
 	import DecisionModelSettingsCard from '#lib/components/settings/DecisionModelSettingsCard.svelte';
 	import McpConnectionPanel from '#lib/components/settings/McpConnectionPanel.svelte';
+	import PomodoroPreferencesCard from '#lib/components/settings/PomodoroPreferencesCard.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
 
@@ -289,6 +290,8 @@
 					/>
 				</Card.Content>
 			</Card.Root>
+
+			<PomodoroPreferencesCard />
 
 			<Card.Root>
 				<Card.Header>

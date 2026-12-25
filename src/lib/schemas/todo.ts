@@ -14,6 +14,10 @@ export const todoSchema = z.object({
 	focusLevelOverride: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional().nullable()
 });
 
+export const createTodoApiSchema = todoSchema.extend({
+	activityId: uuidSchema
+});
+
 export const startSessionApiSchema = z
 	.object({
 		activityId: uuidSchema.optional().nullable(),
@@ -30,7 +34,9 @@ export const startSessionApiSchema = z
 export const updatePomodoroSchema = z.object({
 	durationMinutes: z.number().int().min(1).max(240).optional(),
 	extendMinutes: z.number().int().min(1).max(120).optional(),
-	clear: z.boolean().optional()
+	clear: z.boolean().optional(),
+	resumeCountdown: z.boolean().optional(),
+	resetFromNow: z.boolean().optional()
 });
 
 export const stopSessionWrapUpSchema = z.object({
@@ -43,5 +49,7 @@ export const stopSessionWrapUpSchema = z.object({
 	nextTodoEstimatedMinutes: z.preprocess(
 		(v) => (v === '' || v === null || v === undefined ? null : Number(v)),
 		z.number().int().min(1).max(720).nullable().optional()
-	)
+	),
+	discard: z.boolean().optional(),
+	overrideEndAt: z.iso.datetime().optional().nullable()
 });

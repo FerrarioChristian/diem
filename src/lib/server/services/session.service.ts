@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { computeElapsedSeconds } from '#lib/domain/timer.js';
+import { clampOverrideEndAt, computeElapsedSeconds } from '#lib/domain/timer.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	activeTimers,
@@ -620,11 +620,17 @@ export async function resumeSessionTimer(
 	});
 }
 
-/** Updates, extends, or clears the countdown attached to a live (running or paused) session timer. */
+/** Updates, extends, resumes, or switches mode on a live (running or paused) session timer. */
 export async function updateSessionPomodoro(
 	userId: string,
 	targetId: string,
-	input: { durationMinutes?: number; extendMinutes?: number; clear?: boolean }
+	input: {
+		durationMinutes?: number;
+		extendMinutes?: number;
+		clear?: boolean;
+		resumeCountdown?: boolean;
+		resetFromNow?: boolean;
+	}
 ): Promise<{ ok: true } | { ok: false; error: 'NOT_ACTIVE' }> {
 	return db.transaction(async (tx) => {
 		const [timer] = await tx
@@ -655,9 +661,26 @@ export async function updateSessionPomodoro(
 		);
 
 		if (input.clear) {
+			// Preserve targetSeconds so switching back to countdown resumes without resetting
 			await tx
 				.update(activeTimers)
-				.set({ mode: 'stopwatch', targetSeconds: null, updatedAt: now })
+				.set({ mode: 'stopwatch', updatedAt: now })
+				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+			return { ok: true };
+		}
+
+		if (input.resumeCountdown) {
+			const fallbackTarget = Math.max(
+				currentElapsed + 60,
+				Math.max(1, Math.round(input.durationMinutes ?? 25)) * 60
+			);
+			const nextTarget =
+				timer.targetSeconds !== null && timer.targetSeconds > 0
+					? timer.targetSeconds
+					: fallbackTarget;
+			await tx
+				.update(activeTimers)
+				.set({ mode: 'countdown', targetSeconds: nextTarget, updatedAt: now })
 				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
 			return { ok: true };
 		}
@@ -680,11 +703,14 @@ export async function updateSessionPomodoro(
 		}
 
 		const mins = Math.max(1, Math.round(input.durationMinutes ?? 25));
+		const nextTarget = input.resetFromNow
+			? currentElapsed + mins * 60
+			: Math.max(currentElapsed + 60, mins * 60);
 		await tx
 			.update(activeTimers)
 			.set({
 				mode: 'countdown',
-				targetSeconds: currentElapsed + mins * 60,
+				targetSeconds: nextTarget,
 				updatedAt: now
 			})
 			.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
@@ -704,6 +730,8 @@ export async function stopActivitySession(
 		nextTodoTitle?: string | null;
 		nextTodoPlannedDate?: string | null;
 		nextTodoEstimatedMinutes?: number | null;
+		discard?: boolean;
+		overrideEndAt?: string | null;
 	}
 ): Promise<{ ok: true; sessionId: string } | { ok: false; error: 'NOT_ACTIVE' }> {
 	return db.transaction(async (tx) => {
@@ -731,6 +759,38 @@ export async function stopActivitySession(
 		const now = new Date();
 		let closedSessionId = timer.activeSessionId ?? timer.id;
 
+		if (opts?.discard) {
+			if (timer.activeSessionId) {
+				await tx
+					.delete(activitySessions)
+					.where(
+						and(
+							eq(activitySessions.id, timer.activeSessionId),
+							eq(activitySessions.userId, userId),
+							isNull(activitySessions.endAt)
+						)
+					);
+			}
+			await tx
+				.delete(activeTimers)
+				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
+			if (timer.todoId) {
+				await tx
+					.update(activityTodos)
+					.set({ status: 'OPEN' })
+					.where(
+						and(
+							eq(activityTodos.id, timer.todoId),
+							eq(activityTodos.userId, userId),
+							eq(activityTodos.status, 'IN_PROGRESS')
+						)
+					);
+			}
+
+			return { ok: true, sessionId: closedSessionId };
+		}
+
 		if (timer.activeSessionId) {
 			const [seg] = await tx
 				.select({ id: activitySessions.id, startAt: activitySessions.startAt })
@@ -745,7 +805,13 @@ export async function stopActivitySession(
 				.limit(1);
 
 			if (seg) {
-				const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+				const parsedOverride = opts?.overrideEndAt ? new Date(opts.overrideEndAt) : null;
+				const endAt =
+					parsedOverride && Number.isFinite(parsedOverride.getTime())
+						? clampOverrideEndAt(seg.startAt.getTime(), parsedOverride.getTime(), now.getTime())
+						: now.getTime() < seg.startAt.getTime()
+							? seg.startAt
+							: now;
 				await tx
 					.update(activitySessions)
 					.set({

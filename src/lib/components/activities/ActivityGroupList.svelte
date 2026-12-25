@@ -28,7 +28,7 @@
 	import { postJson } from '#lib/client/toast.js';
 	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActivitySummaryItem } from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -77,6 +77,16 @@
 		if (!startIso) return 0;
 		return Math.max(0, Math.floor((nowMs - new Date(startIso).getTime()) / 1000));
 	}
+	function openActivityTimer(activity: ActivitySummaryItem) {
+		timerDialog.openForActivity({
+			activityId: activity.id,
+			title: activity.name,
+			focusLevel: activity.focusLevel,
+			openTodos: activity.openTodos,
+			defaultMinutes: activity.defaultEstimatedMinutes ?? 25
+		});
+	}
+
 	function buildActivityMenuEntries(
 		activity: ActivitySummaryItem,
 		isRunning: boolean,
@@ -95,28 +105,11 @@
 										onSelect: () => timerFlow.requestStopByActivityId(activity.id, activity.name)
 									}
 								: {
-										label: m.activities_start(),
-										icon: Play,
+										label: m.routines_timer(),
+										icon: Timer,
 										shortcut: 'workspace.timer' as const,
-										onSelect: () =>
-											timerFlow.requestStart({
-												activityId: activity.id,
-												activityName: activity.name,
-												focusLevel: activity.focusLevel,
-												openTodos: activity.openTodos
-											})
+										onSelect: () => openActivityTimer(activity)
 									}),
-						!activity.archivedAt && {
-							label: m.activities_pomodoro(),
-							icon: Timer,
-							iconClass: 'text-amber-500',
-							shortcut: 'workspace.countdown' as const,
-							onSelect: () =>
-								pomodoro.openForActivity(activity.id, activity.name, {
-									focusLevel: activity.focusLevel,
-									openTodos: activity.openTodos
-								})
-						},
 						{
 							label: m.common_open_details(),
 							icon: ExternalLink,
@@ -125,7 +118,14 @@
 						},
 						{ type: 'separator' as const }
 					]
-				: []),
+				: [
+						!activity.archivedAt && {
+							label: m.routines_timer(),
+							icon: Timer,
+							shortcut: 'workspace.timer' as const,
+							onSelect: () => openActivityTimer(activity)
+						}
+					]),
 			{
 				label: activity.isFavorite ? m.today_unpin_quick_start() : m.today_pin_quick_start(),
 				icon: Star,
@@ -221,16 +221,10 @@
 															variant="default"
 															size="icon"
 															disabled={timerFlow.busy}
-															onclick={() =>
-																timerFlow.requestStart({
-																	activityId: activity.id,
-																	activityName: activity.name,
-																	focusLevel: activity.focusLevel,
-																	openTodos: activity.openTodos
-																})}
+															onclick={() => openActivityTimer(activity)}
 															class="mt-0.5 shrink-0"
-															title={m.activities_start()}
-															aria-label={m.activities_start()}
+															title={m.timer_start_timer()}
+															aria-label={m.timer_start_timer()}
 														>
 															<Play class="size-3.5 fill-current" />
 														</Button>
@@ -314,23 +308,6 @@
 												</div>
 
 												<div class="flex items-center gap-0.5">
-													{#if !activity.archivedAt}
-														<Button
-															variant="ghost"
-															size="icon"
-															class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
-															onclick={() =>
-																pomodoro.openForActivity(activity.id, activity.name, {
-																	focusLevel: activity.focusLevel,
-																	openTodos: activity.openTodos
-																})}
-															title={m.activities_pomodoro()}
-															aria-label={m.activities_pomodoro()}
-														>
-															<Timer class="size-4 text-amber-500" />
-														</Button>
-													{/if}
-
 													<DropdownMenu.Root>
 														<DropdownMenu.Trigger>
 															{#snippet child({ props })}

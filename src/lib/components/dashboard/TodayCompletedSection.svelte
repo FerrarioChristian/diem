@@ -6,19 +6,31 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
+	import type { TodayPlanItemView } from '#lib/server/services/today.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		completedRoutines: RoutineView[];
 		completedTodos: ActivityTodoView[];
+		completedPlanItems?: TodayPlanItemView[];
 		onUndoRoutine: (routineId: string, routineName: string) => void;
 		onReopenTodo: (todoId: string, todoTitle: string) => void;
+		onReopenPlanItem?: (planItemId: string, title: string) => void;
 	}
 
-	let { completedRoutines, completedTodos, onUndoRoutine, onReopenTodo }: Props = $props();
+	let {
+		completedRoutines,
+		completedTodos,
+		completedPlanItems = [],
+		onUndoRoutine,
+		onReopenTodo,
+		onReopenPlanItem
+	}: Props = $props();
 
 	let open = $state(false);
-	const totalCount = $derived(completedRoutines.length + completedTodos.length);
+	const totalCount = $derived(
+		completedRoutines.length + completedTodos.length + completedPlanItems.length
+	);
 </script>
 
 {#if totalCount > 0}
@@ -61,6 +73,27 @@
 							<Undo2 class="size-3.5" />
 							{m.today_undo_btn()}
 						</Button>
+					</div>
+				{/each}
+				{#each completedPlanItems as p (p.id)}
+					{@const label = p.itemType === 'WORK_TARGET' && p.activityName ? p.activityName : p.title}
+					<div class="flex items-center justify-between gap-2 py-2 text-sm">
+						{#if p.activityId}
+							<a
+								href="/activities/{p.activityId}"
+								class="truncate text-muted-foreground line-through hover:text-foreground"
+							>
+								{label}
+							</a>
+						{:else}
+							<span class="truncate text-muted-foreground line-through">{label}</span>
+						{/if}
+						{#if onReopenPlanItem}
+							<Button variant="ghost" size="xs" onclick={() => onReopenPlanItem(p.id, label)}>
+								<Undo2 class="size-3.5" />
+								{m.today_undo_btn()}
+							</Button>
+						{/if}
 					</div>
 				{/each}
 			</Collapsible.Content>

@@ -19,10 +19,13 @@
 	import TodayQuickStartCard from '#lib/components/dashboard/TodayQuickStartCard.svelte';
 	import TodayRoutineGroupsSidebar from '#lib/components/dashboard/TodayRoutineGroupsSidebar.svelte';
 	import LogRoutineDurationDialog from '#lib/components/dashboard/LogRoutineDurationDialog.svelte';
+	import PlanItemDialog from '#lib/components/calendar/PlanItemDialog.svelte';
 	import SessionRunnerDialog from '#lib/components/routines/SessionRunnerDialog.svelte';
 	import SleepLogDialog from '#lib/components/sleep/SleepLogDialog.svelte';
 	import ScheduleSettingsDialog from '#lib/components/sleep/ScheduleSettingsDialog.svelte';
-	import { addDays } from '#lib/utils/date.js';
+	import { computeDailyBudget } from '#lib/domain/budget.js';
+	import { getDayCycleOffsetMinutes } from '#lib/domain/day-cycle.js';
+	import { addDays, formatLocalTimeHm } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, postJson, toastWithUndo } from '#lib/client/toast.js';
@@ -35,8 +38,9 @@
 		toggleItemAllowOverlap
 	} from '#lib/client/schedule-actions.js';
 	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
@@ -58,6 +62,7 @@
 
 	let sleepDialogOpen = $state(false);
 	let scheduleDialogOpen = $state(false);
+	let quickAddOpen = $state(false);
 	let runnerSession = $state<RoutineSessionSummary | null>(null);
 	let runnerOpen = $state(false);
 
@@ -124,63 +129,39 @@
 		return null;
 	}
 
-	function handleToggleAgendaTimer(item: TodayAgendaItem) {
+	function handleOpenAgendaTimer(item: TodayAgendaItem) {
 		if (item.kind === 'ROUTINE' && item.routine) {
-			void routineTimer.startDirect(item.routine, 'stopwatch');
+			timerDialog.openForRoutine(item.routine);
 			return;
 		}
 		if (item.kind === 'PLAN' && item.planItemId) {
-			const running = timerFlow.activeSessions.some((s) => s.planItemId === item.planItemId);
+			const running = timerFlow.activeSessions.find((s) => s.planItemId === item.planItemId);
 			if (running) {
-				void timerFlow.requestStopByPlanItemId(item.planItemId, item.title);
+				timerDialog.openForActiveSession(running);
 			} else {
-				void timerFlow.requestStartPlanItem({
+				timerDialog.openForPlanItem({
 					planItemId: item.planItemId,
 					activityId: item.activityId,
 					title: item.title,
-					focusLevel: item.focusLevel
-				});
-			}
-			return;
-		}
-		if (item.activityId) {
-			const running = timerFlow.activeSessions.some((s) => s.activityId === item.activityId);
-			if (running) {
-				void timerFlow.requestStopByActivityId(item.activityId, item.activityName ?? item.title);
-			} else {
-				void timerFlow.requestStart({
-					activityId: item.activityId,
-					activityName: item.activityName ?? item.title,
 					focusLevel: item.focusLevel,
-					preselectedTodoId: item.todoId
+					defaultMinutes: item.estimatedMinutes ?? 25
 				});
 			}
-		}
-	}
-
-	function handleStartAgendaCountdown(item: TodayAgendaItem) {
-		if (item.kind === 'ROUTINE' && item.routine) {
-			void routineTimer.startDirect(item.routine, 'countdown');
-			return;
-		}
-		if (item.kind === 'PLAN' && item.planItemId) {
-			void pomodoro.startDirect({
-				planItemId: item.planItemId,
-				activityId: item.activityId,
-				activityName: item.title,
-				focusLevel: item.focusLevel,
-				defaultMinutes: item.estimatedMinutes ?? 25
-			});
 			return;
 		}
 		if (item.activityId) {
-			void pomodoro.startDirect({
-				activityId: item.activityId,
-				activityName: item.activityName ?? item.title,
-				focusLevel: item.focusLevel,
-				preselectedTodoId: item.todoId,
-				defaultMinutes: item.estimatedMinutes ?? 25
-			});
+			const running = timerFlow.activeSessions.find((s) => s.activityId === item.activityId);
+			if (running) {
+				timerDialog.openForActiveSession(running);
+			} else {
+				timerDialog.openForActivity({
+					activityId: item.activityId,
+					title: item.activityName ?? item.title,
+					focusLevel: item.focusLevel,
+					preselectedTodoId: item.todoId,
+					defaultMinutes: item.estimatedMinutes ?? 25
+				});
+			}
 		}
 	}
 
@@ -283,6 +264,12 @@
 		}
 	});
 
+	useShortcuts({
+		'page.create': () => {
+			quickAddOpen = true;
+		}
+	});
+
 	useShortcuts(
 		{
 			'list.clear': () => {
@@ -299,23 +286,7 @@
 			},
 			'today.timer': {
 				run: () => {
-					if (agendaNav.selectedItem) handleToggleAgendaTimer(agendaNav.selectedItem);
-				},
-				when: () => {
-					const item = agendaNav.selectedItem;
-					return Boolean(item && (item.kind === 'ROUTINE' || item.activityId || item.planItemId));
-				}
-			},
-			'today.openTimer': {
-				run: () => {
-					if (agendaNav.selectedItem) handleOpenRoutineTimer(agendaNav.selectedItem);
-				},
-				when: () =>
-					Boolean(agendaNav.selectedItem?.kind === 'ROUTINE' && agendaNav.selectedItem.routine)
-			},
-			'today.countdown': {
-				run: () => {
-					if (agendaNav.selectedItem) handleStartAgendaCountdown(agendaNav.selectedItem);
+					if (agendaNav.selectedItem) handleOpenAgendaTimer(agendaNav.selectedItem);
 				},
 				when: () => {
 					const item = agendaNav.selectedItem;
@@ -366,12 +337,51 @@
 		{ when: () => agendaNav.selectedItem !== null }
 	);
 
+	// Live minute-by-minute clock for DailyBudgetCard and "Up Next"
+	let liveCurrentTimeHHMM = $derived.by(() => {
+		const tz = data.user?.timezone;
+		if (!tz) return data.today.currentTimeHHMM;
+		return formatLocalTimeHm(new Date(liveClock.minuteMs), tz);
+	});
+
+	let liveDayOffsetMinutes = $derived(
+		getDayCycleOffsetMinutes(liveCurrentTimeHHMM, data.today.dayCycle.rolloverMinutes)
+	);
+
+	let liveBudget = $derived.by(() => {
+		const ctx = data.today.budgetContext;
+		const elapsedSinceLoadSec = Math.max(
+			0,
+			Math.floor((liveClock.minuteMs - ctx.computedAtMs) / 1000)
+		);
+		const runningActivitiesCount = timerFlow.activeSessions.filter(
+			(s) => s.segmentStartedAt !== null
+		).length;
+		const runningRoutinesCount = routineTimer.activeTimers.filter(
+			(rt) => rt.segmentStartedAt !== null
+		).length;
+		const totalRunning = runningActivitiesCount + runningRoutinesCount;
+		const wallDelta = totalRunning > 0 ? elapsedSinceLoadSec : 0;
+		const rawDelta = totalRunning * elapsedSinceLoadSec;
+
+		return computeDailyBudget({
+			wakeTime: data.today.schedule.wakeTime,
+			bedTime: data.today.schedule.bedTime,
+			effectiveWakeTime: ctx.effectiveWakeTime,
+			currentTimeHHMM: liveCurrentTimeHHMM,
+			rolloverMinutes: data.today.dayCycle.rolloverMinutes,
+			sleepTargetMinutes: data.today.schedule.sleepTargetMinutes,
+			loggedSleepMinutes: ctx.loggedSleepMinutes,
+			trackedWallClockSeconds: ctx.trackedWallClockSeconds + wallDelta,
+			trackedRawSeconds: ctx.trackedRawSeconds + rawDelta,
+			committedItems: ctx.committedItems
+		});
+	});
+
 	let nextScheduledId = $derived(
 		filteredScheduled.find(
 			(i) =>
-				!i.completed &&
-				i.dayOffsetMinutes !== null &&
-				i.dayOffsetMinutes >= data.today.dayCycle.currentDayOffsetMinutes
+				!i.completed && i.dayOffsetMinutes !== null && i.dayOffsetMinutes >= liveDayOffsetMinutes
 		)?.id ??
 			filteredScheduled[0]?.id ??
 			null
@@ -549,11 +559,6 @@
 		);
 	}
 
-	function handleOpenRoutineTimer(item: TodayAgendaItem) {
-		if (!item.routine) return;
-		routineTimer.openForRoutine(item.routine);
-	}
-
 	function handleRunGroup(groupId: string) {
 		const summary = data.today.dueSessionGroups.find((g) => g.groupId === groupId);
 		if (!summary || summary.dueRoutines.length === 0) {
@@ -695,6 +700,16 @@
 		}
 	}
 
+	async function reopenPlanItem(planItemId: string, title: string) {
+		const ok = await postJson(`/api/plan-items/${planItemId}/toggle`);
+		if (ok) {
+			await invalidateAll();
+			toast(m.todos_reopened_toast({ title }));
+		} else {
+			toast.error(m.today_update_item_error());
+		}
+	}
+
 	async function handleDeletePlanItem(item: TodayAgendaItem) {
 		if (!item.planItemId) return;
 		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
@@ -718,11 +733,12 @@
 		formattedDate={formattedToday}
 		isAfterMidnightNow={data.today.dayCycle.isAfterMidnightNow}
 		rolloverHHMM={data.today.dayCycle.rolloverHHMM}
-		budget={data.today.budget}
+		budget={liveBudget}
 		wakeTime={data.today.schedule.wakeTime}
 		bedTime={data.today.schedule.bedTime}
 		onOpenSchedule={() => (scheduleDialogOpen = true)}
 		onOpenSleep={() => (sleepDialogOpen = true)}
+		onQuickAdd={() => (quickAddOpen = true)}
 	/>
 
 	{#if !data.today.sleep.todayLog}
@@ -831,8 +847,7 @@
 									onToggleAllowOverlap={handleToggleAllowOverlap}
 									onCompleteItem={handleCompleteItem}
 									onLogDuration={handleOpenLogDuration}
-									onOpenRoutineTimer={handleOpenRoutineTimer}
-									onStartCountdown={handleStartAgendaCountdown}
+									onOpenTimer={handleOpenAgendaTimer}
 									onRunGroup={handleRunGroup}
 									onChangeTime={handleOpenChangeTime}
 									onPostponeTomorrow={handlePostponeTomorrow}
@@ -870,8 +885,7 @@
 									onToggleAllowOverlap={handleToggleAllowOverlap}
 									onCompleteItem={handleCompleteItem}
 									onLogDuration={handleOpenLogDuration}
-									onOpenRoutineTimer={handleOpenRoutineTimer}
-									onStartCountdown={handleStartAgendaCountdown}
+									onOpenTimer={handleOpenAgendaTimer}
 									onRunGroup={handleRunGroup}
 									onChangeTime={handleOpenChangeTime}
 									onPostponeTomorrow={handlePostponeTomorrow}
@@ -888,8 +902,10 @@
 			<TodayCompletedSection
 				completedRoutines={data.today.completedRoutinesToday}
 				completedTodos={data.today.completedTodosToday}
+				completedPlanItems={data.today.completedPlanItemsToday}
 				onUndoRoutine={undoRoutineCompletion}
 				onReopenTodo={reopenTodo}
+				onReopenPlanItem={reopenPlanItem}
 			/>
 		</div>
 
@@ -983,4 +999,15 @@
 	currentBedTime={data.today.schedule.bedTime}
 	currentSleepTargetMinutes={data.today.schedule.sleepTargetMinutes}
 	onClose={() => (scheduleDialogOpen = false)}
+/>
+
+<PlanItemDialog
+	bind:open={quickAddOpen}
+	defaultDate={data.today.todayStr}
+	lockDate
+	dialogTitle={m.today_quick_add_title()}
+	dialogDescription={m.today_quick_add_desc({ date: formattedToday })}
+	activities={data.today.quickActivities}
+	categories={data.today.categories}
+	onClose={() => (quickAddOpen = false)}
 />
