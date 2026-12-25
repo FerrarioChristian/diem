@@ -19,6 +19,7 @@
 	import { formatClock } from '#lib/utils/duration.js';
 	import { getIntlLocale } from '#lib/utils/i18n.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ParaglideMessage } from '@inlang/paraglide-js-svelte';
@@ -96,13 +97,21 @@
 		return new Date(targetMs).toISOString();
 	}
 
+	async function submitStop(opts?: Parameters<typeof timerFlow.confirmStop>[0]) {
+		const sess = timerFlow.stoppingSession;
+		const ok = await timerFlow.confirmStop(opts);
+		if (ok && sess) {
+			timerDialog.clearPomodoroForSession(sess);
+		}
+	}
+
 	function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		const est = nextTodoEstimatedMinutes.trim() ? Number(nextTodoEstimatedMinutes) : null;
 		const selectedIds = [...completedTodoIds];
 		const focusedTodoId = timerFlow.stoppingSession?.todoId ?? null;
 		const overrideEndAt = buildOverrideEndAt();
-		void timerFlow.confirmStop({
+		void submitStop({
 			notes: notes.trim() || null,
 			markTodoDone: Boolean(focusedTodoId && completedTodoIds.has(focusedTodoId)),
 			completedTodoIds: selectedIds,
@@ -326,7 +335,7 @@
 								variant="ghost"
 								class="text-destructive hover:text-destructive"
 								disabled={timerFlow.busy}
-								onclick={() => void timerFlow.confirmStop({ discard: true })}
+								onclick={() => void submitStop({ discard: true })}
 							>
 								<Trash2 class="size-3.5" />
 								{m.timer_discard()}
@@ -336,7 +345,7 @@
 								type="button"
 								variant="ghost"
 								disabled={timerFlow.busy}
-								onclick={() => void timerFlow.confirmStop()}
+								onclick={() => void submitStop()}
 							>
 								<Square class="size-3.5 fill-current" />
 								{m.session_wrap_skip_stop()}

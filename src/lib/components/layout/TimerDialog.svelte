@@ -402,137 +402,6 @@
 							</Tabs.Trigger>
 						</Tabs.List>
 					</Tabs.Root>
-
-					<!-- Countdown idle duration selector -->
-					{#if timerDialog.mode === 'countdown' && !timerDialog.isActive}
-						<div class="flex flex-wrap items-center justify-center gap-1.5">
-							{#each countdownPresets as mins (mins)}
-								<Button
-									type="button"
-									size="xs"
-									variant={timerDialog.draftCountdownMinutes === mins ? 'default' : 'outline'}
-									onclick={() => timerDialog.setCountdownMinutes(mins)}
-								>
-									{mins}m
-								</Button>
-							{/each}
-							<Input
-								type="number"
-								min={1}
-								max={240}
-								value={timerDialog.draftCountdownMinutes}
-								onchange={(e) =>
-									timerDialog.setCountdownMinutes(
-										Number((e.currentTarget as HTMLInputElement).value)
-									)}
-								aria-label={m.picker_duration_label()}
-								class="h-7 w-16 text-center text-xs tabular-nums"
-							/>
-						</div>
-					{/if}
-
-					<!-- Pomodoro idle rhythm & cycles selector -->
-					{#if timerDialog.mode === 'pomodoro' && !timerDialog.isActive}
-						<div class="space-y-2.5">
-							<div class="flex flex-wrap items-center justify-center gap-1.5">
-								{#each pomodoroPresets as preset (`${preset.work}-${preset.brk}`)}
-									{@const selected =
-										timerDialog.draftPomodoroWorkMinutes === preset.work &&
-										timerDialog.draftPomodoroBreakMinutes === preset.brk}
-									<Button
-										type="button"
-										size="xs"
-										variant={selected ? 'default' : 'outline'}
-										onclick={() => timerDialog.setPomodoroPreset(preset.work, preset.brk)}
-									>
-										{preset.work}/{preset.brk}m
-									</Button>
-								{/each}
-							</div>
-
-							<div class="grid grid-cols-2 gap-2">
-								<div class="space-y-1">
-									<Label for="pomo-draft-work" class="text-xs text-muted-foreground">
-										{m.timer_pomodoro_focus_min()}
-									</Label>
-									<Input
-										id="pomo-draft-work"
-										type="number"
-										min={5}
-										max={120}
-										value={timerDialog.draftPomodoroWorkMinutes}
-										onchange={(e) =>
-											timerDialog.setPomodoroPreset(
-												Number((e.currentTarget as HTMLInputElement).value),
-												timerDialog.draftPomodoroBreakMinutes
-											)}
-										class="h-8 text-xs tabular-nums"
-									/>
-								</div>
-								<div class="space-y-1">
-									<Label for="pomo-draft-break" class="text-xs text-muted-foreground">
-										{m.timer_pomodoro_break_min()}
-									</Label>
-									<Input
-										id="pomo-draft-break"
-										type="number"
-										min={1}
-										max={30}
-										value={timerDialog.draftPomodoroBreakMinutes}
-										onchange={(e) =>
-											timerDialog.setPomodoroPreset(
-												timerDialog.draftPomodoroWorkMinutes,
-												Number((e.currentTarget as HTMLInputElement).value)
-											)}
-										class="h-8 text-xs tabular-nums"
-									/>
-								</div>
-							</div>
-
-							{#if timerDialog.draftPomodoroCycles !== null}
-								<div
-									class="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs"
-								>
-									<span class="text-muted-foreground">
-										{#if estimatedTaskMinutes}
-											{m.timer_pomodoro_cycles_for_estimate({
-												duration: formatDuration(estimatedTaskMinutes * 60)
-											})}
-										{:else}
-											{m.timer_pomodoro_cycles_label()}
-										{/if}
-									</span>
-									<div class="flex items-center gap-1 tabular-nums">
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											onclick={() => timerDialog.adjustPomodoroCycles(-1)}
-											aria-label="-1"
-										>
-											<Minus class="size-3" />
-										</Button>
-										<span class="min-w-12 text-center font-medium">
-											{timerDialog.draftPomodoroCycles === 1
-												? m.timer_pomodoro_cycles_one()
-												: m.timer_pomodoro_cycles_count({
-														count: String(timerDialog.draftPomodoroCycles)
-													})}
-										</span>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											onclick={() => timerDialog.adjustPomodoroCycles(1)}
-											aria-label="+1"
-										>
-											<Plus class="size-3" />
-										</Button>
-									</div>
-								</div>
-							{/if}
-						</div>
-					{/if}
 				{/if}
 
 				<!-- Progress Ring -->
@@ -618,6 +487,134 @@
 						</Button>
 					{/if}
 				</div>
+
+				<!-- Idle Mode Settings (positioned below the timer ring) -->
+				{#if !timerDialog.isActive && timerDialog.mode === 'countdown'}
+					<div class="flex flex-wrap items-center justify-center gap-1.5">
+						{#each countdownPresets as mins (mins)}
+							<Button
+								type="button"
+								size="xs"
+								variant={timerDialog.draftCountdownMinutes === mins ? 'default' : 'outline'}
+								onclick={() => timerDialog.setCountdownMinutes(mins)}
+							>
+								{mins}m
+							</Button>
+						{/each}
+						<Input
+							type="number"
+							min={1}
+							max={240}
+							value={timerDialog.draftCountdownMinutes}
+							onchange={(e) =>
+								timerDialog.setCountdownMinutes(
+									Number((e.currentTarget as HTMLInputElement).value)
+								)}
+							aria-label={m.picker_duration_label()}
+							class="h-7 w-16 text-center text-xs tabular-nums"
+						/>
+					</div>
+				{:else if !timerDialog.isActive && timerDialog.mode === 'pomodoro'}
+					<div class="space-y-2.5">
+						<div class="flex flex-wrap items-center justify-center gap-1.5">
+							{#each pomodoroPresets as preset (`${preset.work}-${preset.brk}`)}
+								{@const selected =
+									timerDialog.draftPomodoroWorkMinutes === preset.work &&
+									timerDialog.draftPomodoroBreakMinutes === preset.brk}
+								<Button
+									type="button"
+									size="xs"
+									variant={selected ? 'default' : 'outline'}
+									onclick={() => timerDialog.setPomodoroPreset(preset.work, preset.brk)}
+								>
+									{preset.work}/{preset.brk}m
+								</Button>
+							{/each}
+						</div>
+
+						<div class="grid grid-cols-2 gap-2">
+							<div class="space-y-1">
+								<Label for="pomo-draft-work" class="text-xs text-muted-foreground">
+									{m.timer_pomodoro_focus_min()}
+								</Label>
+								<Input
+									id="pomo-draft-work"
+									type="number"
+									min={5}
+									max={120}
+									value={timerDialog.draftPomodoroWorkMinutes}
+									onchange={(e) =>
+										timerDialog.setPomodoroPreset(
+											Number((e.currentTarget as HTMLInputElement).value),
+											timerDialog.draftPomodoroBreakMinutes
+										)}
+									class="h-8 text-xs tabular-nums"
+								/>
+							</div>
+							<div class="space-y-1">
+								<Label for="pomo-draft-break" class="text-xs text-muted-foreground">
+									{m.timer_pomodoro_break_min()}
+								</Label>
+								<Input
+									id="pomo-draft-break"
+									type="number"
+									min={1}
+									max={30}
+									value={timerDialog.draftPomodoroBreakMinutes}
+									onchange={(e) =>
+										timerDialog.setPomodoroPreset(
+											timerDialog.draftPomodoroWorkMinutes,
+											Number((e.currentTarget as HTMLInputElement).value)
+										)}
+									class="h-8 text-xs tabular-nums"
+								/>
+							</div>
+						</div>
+
+						{#if timerDialog.draftPomodoroCycles !== null}
+							<div
+								class="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs"
+							>
+								<span class="text-muted-foreground">
+									{#if estimatedTaskMinutes}
+										{m.timer_pomodoro_cycles_for_estimate({
+											duration: formatDuration(estimatedTaskMinutes * 60)
+										})}
+									{:else}
+										{m.timer_pomodoro_cycles_label()}
+									{/if}
+								</span>
+								<div class="flex items-center gap-1 tabular-nums">
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										onclick={() => timerDialog.adjustPomodoroCycles(-1)}
+										aria-label="-1"
+									>
+										<Minus class="size-3" />
+									</Button>
+									<span class="min-w-12 text-center font-medium">
+										{timerDialog.draftPomodoroCycles === 1
+											? m.timer_pomodoro_cycles_one()
+											: m.timer_pomodoro_cycles_count({
+													count: String(timerDialog.draftPomodoroCycles)
+												})}
+									</span>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										onclick={() => timerDialog.adjustPomodoroCycles(1)}
+										aria-label="+1"
+									>
+										<Plus class="size-3" />
+									</Button>
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
 
 				<!-- Primary Controls (single uncluttered row) -->
 				{#if !timerDialog.isActive}

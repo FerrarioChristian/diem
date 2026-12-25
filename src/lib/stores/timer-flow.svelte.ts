@@ -423,11 +423,11 @@ class TimerFlowStore {
 		nextTodoEstimatedMinutes?: number | null;
 		discard?: boolean;
 		overrideEndAt?: string | null;
-	}) {
-		if (!this.stoppingSession || this.busy) return;
+	}): Promise<boolean> {
+		if (!this.stoppingSession || this.busy) return false;
 		const session = this.stoppingSession;
 		const targetId = session.activityId ?? session.planItemId;
-		if (!targetId) return;
+		if (!targetId) return false;
 		this.busy = true;
 		try {
 			const res = await fetch(`/api/sessions/${targetId}/stop`, {
@@ -445,8 +445,10 @@ class TimerFlowStore {
 				this.stoppingSession = null;
 				this.adjustDurationMode = false;
 				await invalidateAll();
+				return true;
 			} else {
 				toast.error(m.timer_stop_error());
+				return false;
 			}
 		} finally {
 			this.busy = false;

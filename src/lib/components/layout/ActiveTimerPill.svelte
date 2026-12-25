@@ -149,10 +149,7 @@
 					size="icon-xs"
 					class="text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
 					disabled={timerFlow.busy}
-					onclick={() => {
-						timerDialog.clearPomodoroForSession(s);
-						timerFlow.requestStop(s);
-					}}
+					onclick={() => timerFlow.requestStop(s)}
 					aria-label={m.activities_stop()}
 					title={m.activities_stop()}
 				>
@@ -338,10 +335,7 @@
 									variant="destructive"
 									size="xs"
 									disabled={timerFlow.busy}
-									onclick={() => {
-										timerDialog.clearPomodoroForSession(s);
-										timerFlow.requestStop(s);
-									}}
+									onclick={() => timerFlow.requestStop(s)}
 								>
 									<Square class="size-2.5 fill-current" />
 									{m.activities_stop()}

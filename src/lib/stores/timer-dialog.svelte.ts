@@ -50,6 +50,8 @@ export type TimerDialogTarget =
  */
 export interface ActivePomodoroMeta {
 	targetKey: string;
+	timerId?: string | null;
+	enabled?: boolean;
 	workMinutes: number;
 	breakMinutes: number;
 	currentCycle: number;
@@ -184,12 +186,31 @@ class TimerDialogStore {
 		savePomodoroSessions(next);
 	}
 
+	private getStashedPomodoro(
+		key: string,
+		currentTimerId: string | null
+	): ActivePomodoroMeta | null {
+		const meta = this.pomodoroByKey[key];
+		if (!meta) return null;
+		if (meta.timerId && currentTimerId && meta.timerId !== currentTimerId) return null;
+		return meta;
+	}
+
 	getPomodoroForSession(session: ActiveSessionView): ActivePomodoroMeta | null {
-		return this.pomodoroByKey[getSessionTargetKey(session)] ?? null;
+		if (session.mode !== 'countdown') return null;
+		const meta = this.pomodoroByKey[getSessionTargetKey(session)];
+		if (!meta || meta.enabled === false) return null;
+		if (meta.timerId && meta.timerId !== session.id) return null;
+		return meta;
 	}
 
 	getPomodoroForRoutine(routineId: string): ActivePomodoroMeta | null {
-		return this.pomodoroByKey[getRoutineTargetKey(routineId)] ?? null;
+		const rt = routineTimer.getTimer(routineId);
+		if (!rt || rt.mode !== 'countdown') return null;
+		const meta = this.pomodoroByKey[getRoutineTargetKey(routineId)];
+		if (!meta || meta.enabled === false) return null;
+		if (meta.timerId && meta.timerId !== rt.id) return null;
+		return meta;
 	}
 
 	getBreakSnapshotForMeta(meta: ActivePomodoroMeta | null, nowMs = liveClock.nowMs) {
@@ -210,13 +231,21 @@ class TimerDialogStore {
 
 	/** All active Pomodoro metas currently in a break across any running timer. */
 	get activeBreaks(): ActivePomodoroMeta[] {
-		const liveKeys = new Set<string>([
-			...timerFlow.activeSessions.map(getSessionTargetKey),
-			...routineTimer.activeTimers.map((rt) => getRoutineTargetKey(rt.routineId))
+		const liveTimerIdByKey = new Map<string, string>([
+			...timerFlow.activeSessions
+				.filter((s) => s.mode === 'countdown')
+				.map((s) => [getSessionTargetKey(s), s.id] as const),
+			...routineTimer.activeTimers
+				.filter((rt) => rt.mode === 'countdown')
+				.map((rt) => [getRoutineTargetKey(rt.routineId), rt.id] as const)
 		]);
-		return Object.values(this.pomodoroByKey).filter(
-			(meta) => meta.breakEndAtMs !== null && liveKeys.has(meta.targetKey)
-		);
+		return Object.values(this.pomodoroByKey).filter((meta) => {
+			if (meta.enabled === false || meta.breakEndAtMs === null) return false;
+			const liveId = liveTimerIdByKey.get(meta.targetKey);
+			if (!liveId) return false;
+			if (meta.timerId && meta.timerId !== liveId) return false;
+			return true;
+		});
 	}
 
 	get targetKey(): string | null {
@@ -243,8 +272,9 @@ class TimerDialogStore {
 	}
 
 	get activePomodoro(): ActivePomodoroMeta | null {
-		if (!this.isActive || !this.targetKey) return null;
-		return this.pomodoroByKey[this.targetKey] ?? null;
+		if (this.activeSession) return this.getPomodoroForSession(this.activeSession);
+		if (this.activeRoutine) return this.getPomodoroForRoutine(this.activeRoutine.routineId);
+		return null;
 	}
 
 	get isBreakActive(): boolean {
@@ -521,37 +551,72 @@ class TimerDialogStore {
 		if (this.mode === nextMode || !this.targetKey) return;
 
 		const key = this.targetKey;
+		const currentTimerId = this.activeSession?.id ?? this.activeRoutine?.id ?? null;
 		const currentElapsed = this.elapsedSeconds;
+		const currentDbMode = this.activeSession?.mode ?? this.activeRoutine?.mode;
+		const currentTargetSeconds =
+			this.activeSession?.targetSeconds ?? this.activeRoutine?.targetSeconds ?? null;
 
-		// Switching into Pomodoro attaches cycle metadata and starts a fresh focus block
+		// 1. Switching INTO Pomodoro
 		if (nextMode === 'pomodoro') {
+			const stashed = this.getStashedPomodoro(key, currentTimerId);
+
+			// Returning to a stashed Pomodoro on the same active timer: preserve remaining time & cycle!
+			if (stashed && currentTargetSeconds !== null && currentTargetSeconds > 0) {
+				const ok =
+					currentDbMode === 'countdown'
+						? true
+						: this.activeRoutine
+							? await routineTimer.setModeForRoutine(this.activeRoutine.routineId, 'countdown')
+							: this.activeSession
+								? await this.updateSessionPomodoroRemote(
+										this.activeSession.planItemId ?? this.activeSession.activityId!,
+										{ resumeCountdown: true, durationMinutes: stashed.workMinutes }
+									)
+								: false;
+				if (ok) {
+					this.setPomodoroMeta(key, {
+						...stashed,
+						timerId: currentTimerId,
+						enabled: true
+					});
+				}
+				return;
+			}
+
+			// First time enabling Pomodoro on an already-running Stopwatch or Countdown session:
+			// keep elapsed time counting toward cycle 1 if we haven't already exceeded workMinutes.
 			const workMins = timerAlerts.pomodoroWorkMinutes;
 			const breakMins = timerAlerts.pomodoroBreakMinutes;
 			const est =
 				this.target?.kind === 'ROUTINE'
 					? this.target.routine.estimatedMinutes
 					: this.target?.defaultMinutes;
+			const alreadyPastFirstBlock = currentElapsed >= workMins * 60;
+
 			const ok = this.activeRoutine
 				? await routineTimer.setModeForRoutine(
 						this.activeRoutine.routineId,
 						'countdown',
 						workMins,
-						true
+						alreadyPastFirstBlock
 					)
 				: this.activeSession
 					? await this.updateSessionPomodoroRemote(
 							this.activeSession.planItemId ?? this.activeSession.activityId!,
-							{ durationMinutes: workMins, resetFromNow: true }
+							{ durationMinutes: workMins, resetFromNow: alreadyPastFirstBlock }
 						)
 					: false;
 			if (ok) {
 				this.setPomodoroMeta(key, {
 					targetKey: key,
+					timerId: currentTimerId,
+					enabled: true,
 					workMinutes: workMins,
 					breakMinutes: breakMins,
 					currentCycle: 1,
 					totalCycles: computePomodoroCycles(est, workMins, breakMins),
-					cycleStartedElapsedSeconds: currentElapsed,
+					cycleStartedElapsedSeconds: alreadyPastFirstBlock ? currentElapsed : 0,
 					breakEndAtMs: null,
 					breakTotalSeconds: breakMins * 60
 				});
@@ -559,26 +624,46 @@ class TimerDialogStore {
 			return;
 		}
 
-		// Leaving Pomodoro clears cycle metadata
-		if (this.activePomodoro) {
-			this.setPomodoroMeta(key, null);
-		}
-
-		if (this.activeRoutine) {
-			// Preserves existing targetSeconds without resetting!
-			await routineTimer.setModeForRoutine(this.activeRoutine.routineId, nextMode);
+		// 2. Switching to Countdown when DB is already in countdown with a valid target -> instant, zero reset
+		if (
+			nextMode === 'countdown' &&
+			currentDbMode === 'countdown' &&
+			currentTargetSeconds !== null &&
+			currentTargetSeconds > 0
+		) {
+			if (this.activePomodoro) {
+				this.setPomodoroMeta(key, {
+					...this.activePomodoro,
+					timerId: currentTimerId,
+					enabled: false
+				});
+			}
 			return;
 		}
 
-		if (this.activeSession) {
+		// 3. Switching DB mode between stopwatch and countdown (preserving targetSeconds)
+		const prevPomodoro = this.activePomodoro;
+		let ok = false;
+
+		if (this.activeRoutine) {
+			ok = await routineTimer.setModeForRoutine(this.activeRoutine.routineId, nextMode);
+		} else if (this.activeSession) {
 			const targetId = this.activeSession.planItemId ?? this.activeSession.activityId;
 			if (!targetId) return;
-			await this.updateSessionPomodoroRemote(
+			ok = await this.updateSessionPomodoroRemote(
 				targetId,
 				nextMode === 'countdown'
 					? { resumeCountdown: true, durationMinutes: this.draftCountdownMinutes }
 					: { clear: true }
 			);
+		}
+
+		if (ok && prevPomodoro) {
+			this.setPomodoroMeta(key, {
+				...prevPomodoro,
+				timerId: currentTimerId,
+				enabled: false
+			});
 		}
 	}
 
@@ -610,6 +695,8 @@ class TimerDialogStore {
 		if (isPomodoro) {
 			this.setPomodoroMeta(key, {
 				targetKey: key,
+				timerId: null,
+				enabled: true,
 				workMinutes: this.draftPomodoroWorkMinutes,
 				breakMinutes: this.draftPomodoroBreakMinutes,
 				currentCycle: 1,
@@ -692,10 +779,17 @@ class TimerDialogStore {
 	/** Triggers a break for a specific active Pomodoro session (usable from pills/strip too). */
 	startPomodoroBreakForKey(targetKey: string) {
 		const meta = this.pomodoroByKey[targetKey];
-		if (!meta) return;
+		if (!meta || meta.enabled === false) return;
+		const sess = timerFlow.activeSessions.find((s) => getSessionTargetKey(s) === targetKey);
+		const rt = routineTimer.activeTimers.find(
+			(t) => getRoutineTargetKey(t.routineId) === targetKey
+		);
+		const timerId = sess?.id ?? rt?.id ?? meta.timerId ?? null;
 		const totalSeconds = Math.max(60, meta.breakMinutes * 60);
 		this.setPomodoroMeta(targetKey, {
 			...meta,
+			timerId,
+			enabled: true,
 			breakEndAtMs: Date.now() + totalSeconds * 1000,
 			breakTotalSeconds: totalSeconds
 		});
@@ -727,6 +821,8 @@ class TimerDialogStore {
 			if (ok) {
 				this.setPomodoroMeta(targetKey, {
 					...meta,
+					timerId: sess.id,
+					enabled: true,
 					currentCycle: meta.currentCycle + 1,
 					cycleStartedElapsedSeconds: currentElapsed,
 					breakEndAtMs: null
@@ -746,6 +842,8 @@ class TimerDialogStore {
 			if (ok) {
 				this.setPomodoroMeta(targetKey, {
 					...meta,
+					timerId: rt.id,
+					enabled: true,
 					currentCycle: meta.currentCycle + 1,
 					cycleStartedElapsedSeconds: currentElapsed,
 					breakEndAtMs: null
@@ -838,7 +936,6 @@ class TimerDialogStore {
 
 		if (this.activeSession) {
 			const sess = this.activeSession;
-			this.clearPomodoroForSession(sess);
 			this.open = false;
 			timerFlow.requestStop(sess);
 		}

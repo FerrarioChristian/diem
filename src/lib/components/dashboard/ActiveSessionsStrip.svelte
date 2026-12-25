@@ -265,10 +265,7 @@
 								variant="destructive"
 								size="xs"
 								disabled={timerFlow.busy}
-								onclick={() => {
-									timerDialog.clearPomodoroForSession(s);
-									timerFlow.requestStop(s);
-								}}
+								onclick={() => timerFlow.requestStop(s)}
 							>
 								<Square class="size-2.5 fill-current" />
 								{m.activities_stop()}
