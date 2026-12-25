@@ -28,13 +28,14 @@
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
-	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
-		computeAdjacentSwapSchedule,
-		computeDirectSwapSchedule,
-		type SchedulableItem,
-		type ScheduleTimeChange
-	} from '#lib/domain/schedule-reorder.js';
+		applyScheduleChanges,
+		moveScheduledItem,
+		rescheduleItemTime,
+		swapScheduledItems,
+		toggleItemAllowOverlap
+	} from '#lib/client/schedule-actions.js';
+	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
 	import type {
 		TomorrowPlanItem,
 		TomorrowUnfinishedTodayItem
@@ -180,19 +181,12 @@
 	);
 
 	async function handleMoveScheduled(item: TomorrowPlanItem, direction: -1 | 1) {
-		const changes = computeAdjacentSwapSchedule(
+		await moveScheduledItem(
 			scheduledSchedulablesTomorrow,
 			item.id,
+			item.title,
 			direction,
 			data.tomorrow.dayCycle.rolloverMinutes
-		);
-		if (changes.length === 0) return;
-		const other = changes.find((c) => c.rowId !== item.id);
-		await applyScheduleChanges(
-			changes,
-			other
-				? m.schedule_swapped_toast({ a: item.title, b: other.title })
-				: m.schedule_cascaded_toast({ count: String(changes.length) })
 		);
 	}
 
@@ -203,12 +197,7 @@
 		const a = toSchedulable(source);
 		const b = toSchedulable(target);
 		if (!a || !b) return;
-		const changes = computeDirectSwapSchedule(a, b, data.tomorrow.dayCycle.rolloverMinutes);
-		if (changes.length === 0) return;
-		await applyScheduleChanges(
-			changes,
-			m.schedule_swapped_toast({ a: source.title, b: target.title })
-		);
+		await swapScheduledItems(a, b, data.tomorrow.dayCycle.rolloverMinutes);
 	}
 
 	async function handleSubmitCascade(changes: ScheduleTimeChange[]) {
@@ -387,51 +376,19 @@
 	}
 
 	async function updateItemTime(target: TomorrowPlanItem, nextTime: string | null) {
-		const prevTime = target.time;
-
-		let ok = false;
-		if (target.kind === 'ROUTINE' && target.routineId) {
-			ok = await postJson(`/api/routines/${target.routineId}/reschedule-time`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'TODO' && target.todoId) {
-			ok = await postJson(`/api/todos/${target.todoId}/reschedule`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'PLAN' && target.planItemId) {
-			ok = await postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-				startTime: nextTime
-			});
-		}
-
-		if (ok) {
-			if (changeTimeTarget?.id === target.id) {
-				changeTimeTarget = null;
-			}
-			await invalidateAll();
-			toastWithUndo(
-				nextTime
-					? m.tomorrow_scheduled_at_toast({ title: target.title, time: nextTime })
-					: m.tomorrow_moved_anytime_toast({ title: target.title }),
-				() => {
-					if (target.kind === 'ROUTINE' && target.routineId) {
-						return postJson(`/api/routines/${target.routineId}/reschedule-time`, {
-							preferredTime: prevTime
-						});
-					}
-					if (target.kind === 'TODO' && target.todoId) {
-						return postJson(`/api/todos/${target.todoId}/reschedule`, {
-							preferredTime: prevTime
-						});
-					}
-					return postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-						startTime: prevTime
-					});
-				},
-				{ undoSuccessMessage: m.today_restored_time_toast({ title: target.title }) }
-			);
-		} else {
-			toast.error(m.common_update_time_error());
+		const sched = toSchedulable(target);
+		if (!sched) return;
+		const ok = await rescheduleItemTime({
+			kind: sched.kind,
+			entityId: sched.entityId,
+			prevTime: sched.time,
+			nextTime,
+			setMessage: m.tomorrow_scheduled_at_toast({ title: sched.title, time: nextTime ?? '' }),
+			clearedMessage: m.tomorrow_moved_anytime_toast({ title: sched.title }),
+			restoredMessage: m.today_restored_time_toast({ title: sched.title })
+		});
+		if (ok && changeTimeTarget?.id === target.id) {
+			changeTimeTarget = null;
 		}
 	}
 

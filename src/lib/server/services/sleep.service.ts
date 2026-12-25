@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { sleepLogs, users } from '#lib/server/db/schema.js';
-import { addDays, diffDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import { addDays, diffDays, formatLocalTimeHm, zonedDateTimeToUtc } from '#lib/utils/date.js';
 
 export interface SleepLogView {
 	id: string;
@@ -25,15 +25,6 @@ export interface SleepSummary {
 	todayLog: SleepLogView | null;
 	average7dMinutes: number | null;
 	trend14Days: SleepTrendPoint[];
-}
-
-function formatHm(date: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(date);
 }
 
 export async function getSleepSummary(
@@ -96,8 +87,8 @@ export async function getSleepSummary(
 			? {
 					id: todayRow.id,
 					date: todayRow.date,
-					bedTimeLabel: todayRow.bedAt ? formatHm(todayRow.bedAt, timeZone) : null,
-					wakeTimeLabel: todayRow.wakeAt ? formatHm(todayRow.wakeAt, timeZone) : null,
+					bedTimeLabel: todayRow.bedAt ? formatLocalTimeHm(todayRow.bedAt, timeZone) : null,
+					wakeTimeLabel: todayRow.wakeAt ? formatLocalTimeHm(todayRow.wakeAt, timeZone) : null,
 					durationMinutes: todayRow.durationMinutes,
 					quality: todayRow.quality,
 					notes: todayRow.notes

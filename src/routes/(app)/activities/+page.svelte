@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import { toast } from 'svelte-sonner';
@@ -15,6 +15,7 @@
 	import ActivityFormDialog from '#lib/components/activities/ActivityFormDialog.svelte';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import { toggleActivityFavorite as toggleFavoriteApi } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -102,22 +103,7 @@
 	let selectableActivities = $derived(groupedActivities.flatMap((g) => g.items));
 
 	async function toggleActivityFavorite(activity: ActivitySummaryItem) {
-		const res = await fetch(`/api/activities/${activity.id}/favorite`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{}'
-		});
-		if (res.ok) {
-			const json = await res.json().catch(() => ({}));
-			toast(
-				json.isFavorite
-					? m.activities_pinned_toast({ name: activity.name })
-					: m.activities_unpinned_toast({ name: activity.name })
-			);
-			await invalidateAll();
-		} else {
-			toast.error(m.activities_favorite_error());
-		}
+		await toggleFavoriteApi(activity.id, activity.name);
 	}
 
 	function toggleActivityTimer(activity: ActivitySummaryItem) {

@@ -26,6 +26,7 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { postJson } from '#lib/client/toast.js';
+	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -69,22 +70,7 @@
 	}
 
 	async function toggleFavorite(activity: ActivitySummaryItem) {
-		const res = await fetch(`/api/activities/${activity.id}/favorite`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{}'
-		});
-		if (res.ok) {
-			const data = await res.json().catch(() => ({}));
-			toast(
-				data.isFavorite
-					? m.activities_pinned_toast({ name: activity.name })
-					: m.activities_unpinned_toast({ name: activity.name })
-			);
-			await invalidateAll();
-		} else {
-			toast.error(m.activities_favorite_error());
-		}
+		await toggleActivityFavorite(activity.id, activity.name);
 	}
 
 	function liveElapsed(startIso: string | null): number {

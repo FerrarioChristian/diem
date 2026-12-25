@@ -14,17 +14,8 @@ import {
 	updateSession
 } from '#lib/server/services/session.service.js';
 import { createTodo, deleteTodo } from '#lib/server/services/todo.service.js';
+import { parseFormStringArray } from '#lib/server/http/api.js';
 import { listTags } from '#lib/server/services/tag.service.js';
-
-function parseTagNames(raw: FormDataEntryValue | null): string[] {
-	if (!raw || typeof raw !== 'string') return [];
-	try {
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-	} catch {
-		return [];
-	}
-}
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const user = locals.user!;
@@ -51,7 +42,7 @@ export const actions: Actions = {
 			newCategoryName: fd.get('newCategoryName') || null,
 			focusLevel: fd.get('focusLevel') || 'HIGH',
 			defaultEstimatedMinutes: fd.get('defaultEstimatedMinutes') || null,
-			tagNames: parseTagNames(fd.get('tagNames'))
+			tagNames: parseFormStringArray(fd.get('tagNames'))
 		});
 		if (!parsed.success) {
 			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });

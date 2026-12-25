@@ -115,6 +115,18 @@ export function addMinutesToHm(
 }
 
 /**
+ * Formats a `Date` as local `'HH:MM'` (24h) in the given IANA timezone.
+ */
+export function formatLocalTimeHm(date: Date, timeZone: string = 'Europe/Rome'): string {
+	return new Intl.DateTimeFormat('en-GB', {
+		timeZone: resolveSafeTimeZone(timeZone),
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	}).format(date);
+}
+
+/**
  * Returns the UTC Date corresponding to `YYYY-MM-DD HH:mm:ss` in the given IANA timezone.
  */
 export function zonedDateTimeToUtc(

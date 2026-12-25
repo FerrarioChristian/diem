@@ -23,6 +23,7 @@
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { rescheduleItemTime } from '#lib/client/schedule-actions.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -219,51 +220,28 @@
 	async function submitChangeTime() {
 		if (!changeTimeTarget) return;
 		const target = changeTimeTarget;
-		const prevTime = target.time;
+		const resolved =
+			target.kind === 'ROUTINE' && target.rawRoutine
+				? { kind: 'ROUTINE' as const, entityId: target.rawRoutine.routineId }
+				: target.kind === 'TODO' && target.rawTodo
+					? { kind: 'TODO' as const, entityId: target.rawTodo.id }
+					: (target.kind === 'WORK_BLOCK' || target.kind === 'EVENT') && target.planItemId
+						? { kind: 'PLAN' as const, entityId: target.planItemId }
+						: null;
+		if (!resolved) return;
+
 		const nextTime = changeTimeValue.trim() || null;
-
-		let ok = false;
-		if (target.kind === 'ROUTINE' && target.rawRoutine) {
-			ok = await postJson(`/api/routines/${target.rawRoutine.routineId}/reschedule-time`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'TODO' && target.rawTodo) {
-			ok = await postJson(`/api/todos/${target.rawTodo.id}/reschedule`, {
-				preferredTime: nextTime
-			});
-		} else if ((target.kind === 'WORK_BLOCK' || target.kind === 'EVENT') && target.planItemId) {
-			ok = await postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-				startTime: nextTime
-			});
-		}
-
-		if (ok) {
-			changeTimeTarget = null;
-			await invalidateAll();
-			toastWithUndo(
-				nextTime
-					? m.tomorrow_scheduled_at_toast({ title: target.title, time: nextTime })
-					: m.calendar_cleared_time_toast({ title: target.title }),
-				() => {
-					if (target.kind === 'ROUTINE' && target.rawRoutine) {
-						return postJson(`/api/routines/${target.rawRoutine.routineId}/reschedule-time`, {
-							preferredTime: prevTime
-						});
-					}
-					if (target.kind === 'TODO' && target.rawTodo) {
-						return postJson(`/api/todos/${target.rawTodo.id}/reschedule`, {
-							preferredTime: prevTime
-						});
-					}
-					return postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-						startTime: prevTime
-					});
-				},
-				{ undoSuccessMessage: m.calendar_restored_time_toast({ title: target.title }) }
-			);
-		} else {
-			toast.error(m.calendar_update_time_error());
-		}
+		const ok = await rescheduleItemTime({
+			kind: resolved.kind,
+			entityId: resolved.entityId,
+			prevTime: target.time,
+			nextTime,
+			setMessage: m.tomorrow_scheduled_at_toast({ title: target.title, time: nextTime ?? '' }),
+			clearedMessage: m.calendar_cleared_time_toast({ title: target.title }),
+			restoredMessage: m.calendar_restored_time_toast({ title: target.title }),
+			errorMessage: m.calendar_update_time_error()
+		});
+		if (ok) changeTimeTarget = null;
 	}
 
 	function handleOpenEditDuration(item: UnifiedCalendarItem) {

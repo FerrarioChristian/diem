@@ -11,6 +11,7 @@ import {
 import { clipSessionSecondsToRange } from '#lib/domain/intervals.js';
 import { computeActivityDetailStats, type ActivityDetailStats } from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import { verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import { getOrCreateCategory } from './category.service.js';
 import { stopActivitySession } from './session.service.js';
 import { listTagsForActivities, resolveOrCreateTagIds, type TagRef } from './tag.service.js';
@@ -280,15 +281,7 @@ async function resolveCategoryIdForUser(
 	if (newCategoryName && newCategoryName.trim().length > 0) {
 		return getOrCreateCategory(userId, newCategoryName);
 	}
-	if (!categoryId) return null;
-
-	const [owned] = await db
-		.select({ id: categories.id })
-		.from(categories)
-		.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-		.limit(1);
-
-	return owned ? owned.id : null;
+	return verifyOwnedCategoryId(userId, categoryId);
 }
 
 export async function createActivity(

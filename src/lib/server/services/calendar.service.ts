@@ -26,6 +26,7 @@ import {
 	addDays,
 	endOfIsoWeek,
 	endOfMonth,
+	formatLocalTimeHm,
 	getMonthYear,
 	startOfIsoWeek,
 	startOfMonth,
@@ -150,15 +151,6 @@ const MONTH_NAMES_SHORT = [
 	'Nov',
 	'Dec'
 ];
-
-function formatTimeHm(date: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(date);
-}
 
 export async function getCalendarRangeView(params: {
 	userId: string;
@@ -373,7 +365,7 @@ export async function getCalendarRangeView(params: {
 				categoryIcon: s.categoryIcon ?? s.planCategoryIcon ?? 'folder',
 				startTimeLabel:
 					slice.date === toLocalDateString(s.startAt, timeZone)
-						? formatTimeHm(s.startAt, timeZone)
+						? formatLocalTimeHm(s.startAt, timeZone)
 						: '00:00',
 				durationSeconds: slice.seconds,
 				isActive: s.endAt === null

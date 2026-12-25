@@ -12,17 +12,8 @@ import {
 	getRoutineDetails,
 	updateRoutine
 } from '#lib/server/services/routine.service.js';
+import { parseFormJsonArray } from '#lib/server/http/api.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
-
-function parseJsonArray<T>(raw: FormDataEntryValue | null, fallback: T[]): T[] {
-	if (!raw || typeof raw !== 'string') return fallback;
-	try {
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? (parsed as T[]) : fallback;
-	} catch {
-		return fallback;
-	}
-}
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const user = locals.user!;
@@ -63,7 +54,7 @@ export const actions: Actions = {
 		const parsed = routineSchema.safeParse({
 			name: fd.get('name'),
 			description: fd.get('description') || null,
-			groupIds: parseJsonArray<string>(fd.get('groupIds'), []),
+			groupIds: parseFormJsonArray<string>(fd.get('groupIds'), []),
 			newGroupName: fd.get('newGroupName') || null,
 			categoryId: fd.get('categoryId') || null,
 			focusLevel: fd.get('focusLevel') || 'LOW',
@@ -72,10 +63,10 @@ export const actions: Actions = {
 			estimatedMinutes: fd.get('estimatedMinutes'),
 			recurrenceType: fd.get('recurrenceType') || 'DAYS_INTERVAL',
 			frequencyDays: fd.get('frequencyDays') || null,
-			targetDaysOfWeek: parseJsonArray<number>(fd.get('targetDaysOfWeek'), []),
+			targetDaysOfWeek: parseFormJsonArray<number>(fd.get('targetDaysOfWeek'), []),
 			activityId: fd.get('activityId') || null,
-			checklistItems: parseJsonArray<string>(fd.get('checklistItems'), []),
-			tagNames: parseJsonArray<string>(fd.get('tagNames'), [])
+			checklistItems: parseFormJsonArray<string>(fd.get('checklistItems'), []),
+			tagNames: parseFormJsonArray<string>(fd.get('tagNames'), [])
 		});
 		if (!parsed.success) {
 			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });

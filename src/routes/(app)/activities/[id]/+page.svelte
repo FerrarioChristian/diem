@@ -28,6 +28,7 @@
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { postJson } from '#lib/client/toast.js';
+	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -66,22 +67,7 @@
 		if (togglingFav) return;
 		togglingFav = true;
 		try {
-			const res = await fetch(`/api/activities/${data.activity.id}/favorite`, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: '{}'
-			});
-			if (res.ok) {
-				const json = await res.json().catch(() => ({}));
-				toast(
-					json.isFavorite
-						? m.activities_pinned_toast({ name: data.activity.name })
-						: m.activities_unpinned_toast({ name: data.activity.name })
-				);
-				await invalidateAll();
-			} else {
-				toast.error(m.activities_favorite_error());
-			}
+			await toggleActivityFavorite(data.activity.id, data.activity.name);
 		} finally {
 			togglingFav = false;
 		}

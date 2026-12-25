@@ -7,7 +7,7 @@ import {
 	getServerAiDefaults,
 	type DecryptedUserAiSettings
 } from '#lib/server/services/ai-settings.service.js';
-import { addDays } from '#lib/utils/date.js';
+import { addDays, formatLocalTimeHm } from '#lib/utils/date.js';
 
 export interface ResolvedAiConfig {
 	baseUrl: string;
@@ -118,12 +118,7 @@ export function buildAssistantSystemPrompt(params: {
 		params.bedTime ?? '23:00'
 	);
 	const tomorrowStr = addDays(activeDateStr, 1);
-	const timeHm = new Intl.DateTimeFormat('en-GB', {
-		timeZone: params.timezone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(now);
+	const timeHm = formatLocalTimeHm(now, params.timezone);
 	const weekday = new Intl.DateTimeFormat('en-US', {
 		timeZone: params.timezone,
 		weekday: 'long'

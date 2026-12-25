@@ -26,13 +26,15 @@
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, postJson, toastWithUndo } from '#lib/client/toast.js';
-	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
-		computeAdjacentSwapSchedule,
-		computeDirectSwapSchedule,
-		type SchedulableItem,
-		type ScheduleTimeChange
-	} from '#lib/domain/schedule-reorder.js';
+		applyScheduleChanges,
+		moveScheduledItem,
+		rescheduleItemTime,
+		swapScheduledItems,
+		toggleActivityFavorite,
+		toggleItemAllowOverlap
+	} from '#lib/client/schedule-actions.js';
+	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -223,19 +225,12 @@
 	);
 
 	async function handleMoveScheduled(item: TodayAgendaItem, direction: -1 | 1) {
-		const changes = computeAdjacentSwapSchedule(
+		await moveScheduledItem(
 			scheduledSchedulablesToday,
 			item.id,
+			item.title,
 			direction,
 			data.today.dayCycle.rolloverMinutes
-		);
-		if (changes.length === 0) return;
-		const other = changes.find((c) => c.rowId !== item.id);
-		await applyScheduleChanges(
-			changes,
-			other
-				? m.schedule_swapped_toast({ a: item.title, b: other.title })
-				: m.schedule_cascaded_toast({ count: String(changes.length) })
 		);
 	}
 
@@ -246,12 +241,7 @@
 		const a = toSchedulable(source);
 		const b = toSchedulable(target);
 		if (!a || !b) return;
-		const changes = computeDirectSwapSchedule(a, b, data.today.dayCycle.rolloverMinutes);
-		if (changes.length === 0) return;
-		await applyScheduleChanges(
-			changes,
-			m.schedule_swapped_toast({ a: source.title, b: target.title })
-		);
+		await swapScheduledItems(a, b, data.today.dayCycle.rolloverMinutes);
 	}
 
 	async function handleSubmitCascade(changes: ScheduleTimeChange[]) {
@@ -581,52 +571,19 @@
 
 	async function submitChangeTime() {
 		if (!changeTimeTarget) return;
-		const target = changeTimeTarget;
-		const prevTime = target.time;
+		const sched = toSchedulable(changeTimeTarget);
+		if (!sched) return;
 		const nextTime = changeTimeValue.trim() || null;
-
-		let ok = false;
-		if (target.kind === 'ROUTINE' && target.routineId) {
-			ok = await postJson(`/api/routines/${target.routineId}/reschedule-time`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'TODO' && target.todoId) {
-			ok = await postJson(`/api/todos/${target.todoId}/reschedule`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'PLAN' && target.planItemId) {
-			ok = await postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-				startTime: nextTime
-			});
-		}
-
-		if (ok) {
-			changeTimeTarget = null;
-			await invalidateAll();
-			toastWithUndo(
-				nextTime
-					? m.today_moved_time_toast({ title: target.title, time: nextTime })
-					: m.today_removed_time_toast({ title: target.title }),
-				() => {
-					if (target.kind === 'ROUTINE' && target.routineId) {
-						return postJson(`/api/routines/${target.routineId}/reschedule-time`, {
-							preferredTime: prevTime
-						});
-					}
-					if (target.kind === 'TODO' && target.todoId) {
-						return postJson(`/api/todos/${target.todoId}/reschedule`, {
-							preferredTime: prevTime
-						});
-					}
-					return postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-						startTime: prevTime
-					});
-				},
-				{ undoSuccessMessage: m.today_restored_time_toast({ title: target.title }) }
-			);
-		} else {
-			toast.error(m.common_update_time_error());
-		}
+		const ok = await rescheduleItemTime({
+			kind: sched.kind,
+			entityId: sched.entityId,
+			prevTime: sched.time,
+			nextTime,
+			setMessage: m.today_moved_time_toast({ title: sched.title, time: nextTime ?? '' }),
+			clearedMessage: m.today_removed_time_toast({ title: sched.title }),
+			restoredMessage: m.today_restored_time_toast({ title: sched.title })
+		});
+		if (ok) changeTimeTarget = null;
 	}
 
 	async function rescheduleItemToDate(
@@ -748,22 +705,7 @@
 	}
 
 	async function toggleQuickFavorite(act: QuickStartActivityView) {
-		const res = await fetch(`/api/activities/${act.id}/favorite`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{}'
-		});
-		if (res.ok) {
-			const json = await res.json().catch(() => ({}));
-			toast(
-				json.isFavorite
-					? m.activities_pinned_toast({ name: act.name })
-					: m.activities_unpinned_toast({ name: act.name })
-			);
-			await invalidateAll();
-		} else {
-			toast.error(m.activities_favorite_error());
-		}
+		await toggleActivityFavorite(act.id, act.name);
 	}
 </script>
 

@@ -97,3 +97,17 @@ export async function parseOptionalJsonBody<S extends z.ZodType>(
 
 	return { ok: true, data: parsed.data };
 }
+
+export function parseFormJsonArray<T>(raw: FormDataEntryValue | null, fallback: T[] = []): T[] {
+	if (!raw || typeof raw !== 'string') return fallback;
+	try {
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+export function parseFormStringArray(raw: FormDataEntryValue | null): string[] {
+	return parseFormJsonArray<unknown>(raw, []).filter((v): v is string => typeof v === 'string');
+}

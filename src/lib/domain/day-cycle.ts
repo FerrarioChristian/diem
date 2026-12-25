@@ -1,4 +1,10 @@
-import { addDays, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import {
+	addDays,
+	formatLocalTimeHm,
+	formatMinutesToHm,
+	toLocalDateString,
+	zonedDateTimeToUtc
+} from '#lib/utils/date.js';
 import { parseTimeToMinutes } from './budget.js';
 
 export interface ActiveDayCycle {
@@ -23,19 +29,11 @@ export interface ActiveDayCycle {
 }
 
 export function formatMinutesToHHMM(totalMinutes: number): string {
-	const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
-	const h = Math.floor(normalized / 60);
-	const m = normalized % 60;
-	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+	return formatMinutesToHm(totalMinutes);
 }
 
 export function getLocalTimeHHMM(date: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(date);
+	return formatLocalTimeHm(date, timeZone);
 }
 
 /**
