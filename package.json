@@ -18,6 +18,7 @@
 		"format": "prettier --write .",
 		"test": "bun run test:unit",
 		"test:unit": "bun test tests/domain",
+		"test:services": "bun test tests/integration",
 		"test:integration": "bun test tests/mcp",
 		"mcp": "bun mcp/server.ts",
 		"mcp:http": "bun mcp/http.ts",
