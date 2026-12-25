@@ -15,8 +15,8 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -165,22 +165,25 @@
 								{/if}
 							</div>
 							<div class="mt-0.5 flex items-center gap-2 text-xs">
-								<span
-									class="font-semibold tabular-nums {snap.status === 'paused'
+								<button
+									type="button"
+									onclick={() => timerDialog.openForActiveSession(s)}
+									class="font-semibold tabular-nums hover:underline {snap.status === 'paused'
 										? 'text-muted-foreground'
 										: 'text-emerald-700 dark:text-emerald-300'}"
+									title={m.timer_dialog_title()}
 								>
 									{formatClock(snap.elapsedSeconds)}
-								</span>
+								</button>
 								{#if snap.status === 'paused'}
 									<span class="text-muted-foreground">{m.active_sessions_paused()}</span>
 								{/if}
 								{#if isCountdown}
 									<button
 										type="button"
-										onclick={() => pomodoro.openForSession(s)}
-										class="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
-										title={m.timer_open_pomodoro()}
+										onclick={() => timerDialog.openForActiveSession(s)}
+										class="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
+										title={m.timer_dialog_title()}
 									>
 										<Timer class="size-3" />
 										{snap.remainingSeconds > 0
@@ -242,7 +245,7 @@
 								></span>
 								<button
 									type="button"
-									onclick={() => routineTimer.openActiveById(rt.routineId)}
+									onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 									class="truncate text-left text-sm font-medium hover:underline"
 									title={m.timer_open_routine()}
 								>
@@ -258,7 +261,7 @@
 							<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
 								<button
 									type="button"
-									onclick={() => routineTimer.openActiveById(rt.routineId)}
+									onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 									class="font-semibold tabular-nums hover:underline {status === 'running'
 										? 'text-emerald-700 dark:text-emerald-300'
 										: 'text-muted-foreground'}"
@@ -268,8 +271,8 @@
 								{#if rt.mode === 'countdown'}
 									<button
 										type="button"
-										onclick={() => routineTimer.openActiveById(rt.routineId)}
-										class="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
+										onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
+										class="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
 										title={m.timer_open_routine_countdown()}
 									>
 										<Timer class="size-3" />

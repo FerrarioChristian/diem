@@ -27,7 +27,6 @@
 	import ActionMenuItems, {
 		type ActionMenuInput
 	} from '#lib/components/shared/ActionMenuItems.svelte';
-	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
@@ -216,15 +215,7 @@
 	useShortcuts(
 		{
 			'workspace.timer': () => {
-				if (tableNav.selectedItem)
-					void routineTimer.startDirect(tableNav.selectedItem, 'stopwatch');
-			},
-			'routines.openTimer': () => {
 				if (tableNav.selectedItem) onOpenTimer(tableNav.selectedItem);
-			},
-			'workspace.countdown': () => {
-				if (tableNav.selectedItem)
-					void routineTimer.startDirect(tableNav.selectedItem, 'countdown');
 			},
 			'routines.complete': {
 				run: () => {
@@ -275,15 +266,8 @@
 						{
 							label: m.routines_timer(),
 							icon: Timer,
-							shortcut: 'routines.openTimer' as const,
+							shortcut: 'workspace.timer' as const,
 							onSelect: () => onOpenTimer(r)
-						},
-						{
-							label: m.timer_start_countdown(),
-							icon: Timer,
-							iconClass: 'text-amber-500',
-							shortcut: 'workspace.countdown' as const,
-							onSelect: () => void routineTimer.startDirect(r, 'countdown')
 						},
 						{
 							label: m.common_open_details(),

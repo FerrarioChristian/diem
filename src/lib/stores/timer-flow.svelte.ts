@@ -24,6 +24,7 @@ export interface StartTimerRequest {
 	focusLevel: FocusLevel;
 	openTodos?: CompactTodoRef[];
 	preselectedTodoId?: string | null;
+	newTodoTitle?: string | null;
 	pomodoroMinutes?: number | null;
 	toastFeedback?: StartTimerToastFeedback;
 }
@@ -59,10 +60,6 @@ type PendingStartPayload =
 
 class TimerFlowStore {
 	busy = $state(false);
-
-	// Start with Todo picker
-	startDialogOpen = $state(false);
-	startRequest = $state<StartTimerRequest | null>(null);
 
 	// Soft Focus Conflict dialog
 	conflictDialogOpen = $state(false);
@@ -118,18 +115,13 @@ class TimerFlowStore {
 
 	async requestStart(req: StartTimerRequest) {
 		if (this.busy) return;
-		const openTodos = req.openTodos ?? [];
-		if (openTodos.length > 0 && req.preselectedTodoId === undefined) {
-			this.startRequest = req;
-			this.startDialogOpen = true;
-			return;
-		}
 		await this.proceedStart({
 			kind: 'ACTIVITY',
 			activityId: req.activityId,
 			activityName: req.activityName,
 			focusLevel: req.focusLevel,
 			todoId: req.preselectedTodoId ?? null,
+			newTodoTitle: req.newTodoTitle ?? null,
 			pomodoroMinutes: req.pomodoroMinutes ?? null,
 			toastFeedback: req.toastFeedback
 		});
@@ -185,23 +177,6 @@ class TimerFlowStore {
 			return;
 		}
 		await req.onProceed();
-	}
-
-	async confirmStartSelection(selection: { todoId?: string | null; newTodoTitle?: string | null }) {
-		if (!this.startRequest) return;
-		const req = this.startRequest;
-		this.startDialogOpen = false;
-		this.startRequest = null;
-		await this.proceedStart({
-			kind: 'ACTIVITY',
-			activityId: req.activityId,
-			activityName: req.activityName,
-			focusLevel: req.focusLevel,
-			todoId: selection.todoId ?? null,
-			newTodoTitle: selection.newTodoTitle ?? null,
-			pomodoroMinutes: req.pomodoroMinutes ?? null,
-			toastFeedback: req.toastFeedback
-		});
 	}
 
 	private async proceedStart(payload: Extract<PendingStartPayload, { kind: 'ACTIVITY' }>) {

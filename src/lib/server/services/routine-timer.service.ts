@@ -34,11 +34,11 @@ export interface ActiveRoutineTimerView {
 }
 
 export type RoutineTimerCommand =
-	| { action: 'start'; mode: RoutineTimerMode; checkedItemIds?: string[] }
+	| { action: 'start'; mode: RoutineTimerMode; targetMinutes?: number; checkedItemIds?: string[] }
 	| { action: 'pause' }
 	| { action: 'resume' }
 	| { action: 'reset' }
-	| { action: 'set_mode'; mode: RoutineTimerMode }
+	| { action: 'set_mode'; mode: RoutineTimerMode; targetMinutes?: number }
 	| { action: 'extend'; extraMinutes: number }
 	| { action: 'toggle_step'; stepId: string; checked: boolean }
 	| { action: 'discard' };
@@ -207,13 +207,17 @@ export async function mutateRoutineTimer(
 		const defaultTarget = Math.max(1, routine.estimatedMinutes) * 60;
 
 		if (cmd.action === 'start') {
+			const customTarget =
+				cmd.targetMinutes && cmd.targetMinutes > 0
+					? Math.round(cmd.targetMinutes) * 60
+					: defaultTarget;
 			if (!existing) {
 				await tx.insert(activeTimers).values({
 					userId,
 					targetType: 'ROUTINE',
 					routineId,
 					mode: cmd.mode,
-					targetSeconds: defaultTarget,
+					targetSeconds: customTarget,
 					accumulatedSeconds: 0,
 					segmentStartedAt: now,
 					checkedItemIds: cmd.checkedItemIds ?? [],
@@ -222,13 +226,17 @@ export async function mutateRoutineTimer(
 				return { ok: true };
 			}
 			if (!existing.segmentStartedAt) {
-				const target = existing.targetSeconds ?? defaultTarget;
+				const target =
+					cmd.targetMinutes && cmd.targetMinutes > 0
+						? customTarget
+						: (existing.targetSeconds ?? defaultTarget);
 				const elapsed = computeElapsedFromTimer(existing, nowMs);
 				const restartCountdown = existing.mode === 'countdown' && elapsed >= target;
 				await tx
 					.update(activeTimers)
 					.set({
 						mode: cmd.mode,
+						targetSeconds: target,
 						accumulatedSeconds: restartCountdown ? 0 : elapsed,
 						segmentStartedAt: now,
 						updatedAt: now
@@ -276,11 +284,16 @@ export async function mutateRoutineTimer(
 				return { ok: true };
 
 			case 'set_mode': {
-				const finished = cmd.mode === 'countdown' && currentElapsed >= currentTarget;
+				const nextTarget =
+					cmd.mode === 'countdown' && cmd.targetMinutes && cmd.targetMinutes > 0
+						? Math.max(currentElapsed + 60, Math.round(cmd.targetMinutes) * 60)
+						: currentTarget;
+				const finished = cmd.mode === 'countdown' && currentElapsed >= nextTarget;
 				await tx
 					.update(activeTimers)
 					.set({
 						mode: cmd.mode,
+						targetSeconds: nextTarget,
 						accumulatedSeconds: finished ? currentElapsed : existing.accumulatedSeconds,
 						segmentStartedAt: finished ? null : existing.segmentStartedAt,
 						updatedAt: now

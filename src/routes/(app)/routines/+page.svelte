@@ -28,7 +28,7 @@
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
-	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -252,13 +252,7 @@
 	useShortcuts(
 		{
 			'workspace.timer': () => {
-				if (dueNav.selectedItem) void routineTimer.startDirect(dueNav.selectedItem, 'stopwatch');
-			},
-			'routines.openTimer': () => {
-				if (dueNav.selectedItem) routineTimer.openForRoutine(dueNav.selectedItem);
-			},
-			'workspace.countdown': () => {
-				if (dueNav.selectedItem) void routineTimer.startDirect(dueNav.selectedItem, 'countdown');
+				if (dueNav.selectedItem) timerDialog.openForRoutine(dueNav.selectedItem);
 			},
 			'routines.complete': () => {
 				if (dueNav.selectedItem) void triggerSelectedRoutineAction('complete', dueNav.selectedItem);
@@ -401,7 +395,7 @@
 								runnerSession = s;
 								runnerOpen = true;
 							}}
-							onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+							onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 							onEdit={(r) => {
 								editingRoutine = r;
 								formOpen = true;
@@ -428,7 +422,7 @@
 										showCategoryBadge={true}
 										selected={dueNav.isSelected(routine.id)}
 										onSelect={() => dueNav.select(routine.id)}
-										onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+										onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 										onEdit={(r) => {
 											editingRoutine = r;
 											formOpen = true;
@@ -525,7 +519,7 @@
 				groups={data.groups}
 				tags={data.tags}
 				active={activeTab === 'all'}
-				onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+				onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 				onEdit={(r) => {
 					editingRoutine = r;
 					formOpen = true;

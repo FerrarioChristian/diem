@@ -1191,5 +1191,9 @@
 	"timer_forgotten_fix_stop": "Fix duration & stop",
 	"timer_forgotten_complete_estimate": "Complete ({minutes}m)",
 	"timer_forgotten_ignore": "Ignore",
-	"timer_discarded_toast": "Discarded timer for {name}"
+	"timer_discarded_toast": "Discarded timer for {name}",
+	"timer_dialog_title": "Timer",
+	"timer_pomodoro_breaks_toggle": "Pomodoro breaks",
+	"pomodoro_finish_short_break": "End & break ({minutes}m)",
+	"pomodoro_finish_long_break": "End & long break ({minutes}m)"
 }

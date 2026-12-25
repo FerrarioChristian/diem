@@ -39,8 +39,8 @@
 	} from '#lib/client/schedule-actions.js';
 	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
@@ -129,63 +129,39 @@
 		return null;
 	}
 
-	function handleToggleAgendaTimer(item: TodayAgendaItem) {
+	function handleOpenAgendaTimer(item: TodayAgendaItem) {
 		if (item.kind === 'ROUTINE' && item.routine) {
-			void routineTimer.startDirect(item.routine, 'stopwatch');
+			timerDialog.openForRoutine(item.routine);
 			return;
 		}
 		if (item.kind === 'PLAN' && item.planItemId) {
-			const running = timerFlow.activeSessions.some((s) => s.planItemId === item.planItemId);
+			const running = timerFlow.activeSessions.find((s) => s.planItemId === item.planItemId);
 			if (running) {
-				void timerFlow.requestStopByPlanItemId(item.planItemId, item.title);
+				timerDialog.openForActiveSession(running);
 			} else {
-				void timerFlow.requestStartPlanItem({
+				timerDialog.openForPlanItem({
 					planItemId: item.planItemId,
 					activityId: item.activityId,
 					title: item.title,
-					focusLevel: item.focusLevel
-				});
-			}
-			return;
-		}
-		if (item.activityId) {
-			const running = timerFlow.activeSessions.some((s) => s.activityId === item.activityId);
-			if (running) {
-				void timerFlow.requestStopByActivityId(item.activityId, item.activityName ?? item.title);
-			} else {
-				void timerFlow.requestStart({
-					activityId: item.activityId,
-					activityName: item.activityName ?? item.title,
 					focusLevel: item.focusLevel,
-					preselectedTodoId: item.todoId
+					defaultMinutes: item.estimatedMinutes ?? 25
 				});
 			}
-		}
-	}
-
-	function handleStartAgendaCountdown(item: TodayAgendaItem) {
-		if (item.kind === 'ROUTINE' && item.routine) {
-			void routineTimer.startDirect(item.routine, 'countdown');
-			return;
-		}
-		if (item.kind === 'PLAN' && item.planItemId) {
-			void pomodoro.startDirect({
-				planItemId: item.planItemId,
-				activityId: item.activityId,
-				activityName: item.title,
-				focusLevel: item.focusLevel,
-				defaultMinutes: item.estimatedMinutes ?? 25
-			});
 			return;
 		}
 		if (item.activityId) {
-			void pomodoro.startDirect({
-				activityId: item.activityId,
-				activityName: item.activityName ?? item.title,
-				focusLevel: item.focusLevel,
-				preselectedTodoId: item.todoId,
-				defaultMinutes: item.estimatedMinutes ?? 25
-			});
+			const running = timerFlow.activeSessions.find((s) => s.activityId === item.activityId);
+			if (running) {
+				timerDialog.openForActiveSession(running);
+			} else {
+				timerDialog.openForActivity({
+					activityId: item.activityId,
+					title: item.activityName ?? item.title,
+					focusLevel: item.focusLevel,
+					preselectedTodoId: item.todoId,
+					defaultMinutes: item.estimatedMinutes ?? 25
+				});
+			}
 		}
 	}
 
@@ -310,23 +286,7 @@
 			},
 			'today.timer': {
 				run: () => {
-					if (agendaNav.selectedItem) handleToggleAgendaTimer(agendaNav.selectedItem);
-				},
-				when: () => {
-					const item = agendaNav.selectedItem;
-					return Boolean(item && (item.kind === 'ROUTINE' || item.activityId || item.planItemId));
-				}
-			},
-			'today.openTimer': {
-				run: () => {
-					if (agendaNav.selectedItem) handleOpenRoutineTimer(agendaNav.selectedItem);
-				},
-				when: () =>
-					Boolean(agendaNav.selectedItem?.kind === 'ROUTINE' && agendaNav.selectedItem.routine)
-			},
-			'today.countdown': {
-				run: () => {
-					if (agendaNav.selectedItem) handleStartAgendaCountdown(agendaNav.selectedItem);
+					if (agendaNav.selectedItem) handleOpenAgendaTimer(agendaNav.selectedItem);
 				},
 				when: () => {
 					const item = agendaNav.selectedItem;
@@ -597,11 +557,6 @@
 				),
 			m.routines_complete_error()
 		);
-	}
-
-	function handleOpenRoutineTimer(item: TodayAgendaItem) {
-		if (!item.routine) return;
-		routineTimer.openForRoutine(item.routine);
 	}
 
 	function handleRunGroup(groupId: string) {
@@ -892,8 +847,7 @@
 									onToggleAllowOverlap={handleToggleAllowOverlap}
 									onCompleteItem={handleCompleteItem}
 									onLogDuration={handleOpenLogDuration}
-									onOpenRoutineTimer={handleOpenRoutineTimer}
-									onStartCountdown={handleStartAgendaCountdown}
+									onOpenTimer={handleOpenAgendaTimer}
 									onRunGroup={handleRunGroup}
 									onChangeTime={handleOpenChangeTime}
 									onPostponeTomorrow={handlePostponeTomorrow}
@@ -931,8 +885,7 @@
 									onToggleAllowOverlap={handleToggleAllowOverlap}
 									onCompleteItem={handleCompleteItem}
 									onLogDuration={handleOpenLogDuration}
-									onOpenRoutineTimer={handleOpenRoutineTimer}
-									onStartCountdown={handleStartAgendaCountdown}
+									onOpenTimer={handleOpenAgendaTimer}
 									onRunGroup={handleRunGroup}
 									onChangeTime={handleOpenChangeTime}
 									onPostponeTomorrow={handlePostponeTomorrow}

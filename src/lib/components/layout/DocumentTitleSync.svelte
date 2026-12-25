@@ -3,8 +3,8 @@
 	import { page } from '$app/state';
 	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -25,21 +25,21 @@
 	let liveTitle = $derived.by<string | null>(() => {
 		const appName = m.app_name();
 
-		// 1. Active Pomodoro work countdown (running or completed)
+		// 1. Active countdown session (running or completed)
 		const runningPomo =
-			pomodoro.activeSessions.find((s) => s.segmentStartedAt !== null) ??
-			pomodoro.activeSessions[0];
+			timerDialog.activeCountdownSessions.find((s) => s.segmentStartedAt !== null) ??
+			timerDialog.activeCountdownSessions[0];
 		if (runningPomo) {
-			const snap = pomodoro.getSnapshotForSession(runningPomo, liveClock.nowMs);
+			const snap = timerDialog.getSnapshotForSession(runningPomo, liveClock.nowMs);
 			const prefix = snap.remainingSeconds > 0 ? formatMinSec(snap.remainingSeconds) : '00:00';
 			return `${prefix} · ${runningPomo.activityName} — ${appName}`;
 		}
 
 		// 2. Active client-side Pomodoro break
-		if (pomodoro.breakState) {
-			const rem = pomodoro.breakRemainingSeconds;
+		if (timerDialog.breakState) {
+			const rem = timerDialog.breakRemainingSeconds;
 			const label =
-				pomodoro.breakState.kind === 'long'
+				timerDialog.breakState.kind === 'long'
 					? m.pomodoro_break_long_label()
 					: m.pomodoro_break_short_label();
 			return `${formatMinSec(rem)} · ${label} — ${appName}`;

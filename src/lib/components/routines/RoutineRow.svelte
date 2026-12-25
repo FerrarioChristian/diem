@@ -154,15 +154,8 @@
 						{
 							label: m.routines_timer(),
 							icon: Timer,
-							shortcut: 'routines.openTimer' as const,
+							shortcut: 'workspace.timer' as const,
 							onSelect: () => onOpenTimer(routine)
-						},
-						{
-							label: m.timer_start_countdown(),
-							icon: Clock,
-							iconClass: 'text-amber-500',
-							shortcut: 'workspace.countdown' as const,
-							onSelect: () => void routineTimer.startDirect(routine, 'countdown')
 						},
 						{
 							label: m.common_open_details(),

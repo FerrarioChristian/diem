@@ -28,8 +28,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import Timer from '@lucide/svelte/icons/timer';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import {
 		FOCUS_LEVELS,
 		FOCUS_LEVEL_META,
@@ -159,30 +158,20 @@
 		'today.complete': requestToggle,
 		'workspace.timer': {
 			run: () => {
-				if (isTrackingNow) {
-					void timerFlow.requestStopByActivityId(todo.activityId, todo.activityName);
+				const running = timerFlow.activeSessions.find((s) => s.activityId === todo.activityId);
+				if (running && isTrackingNow) {
+					timerDialog.openForActiveSession(running);
 				} else {
-					void timerFlow.requestStart({
+					timerDialog.openForActivity({
 						activityId: todo.activityId,
-						activityName: todo.activityName,
+						title: todo.activityName,
 						focusLevel: todo.focusLevel,
-						preselectedTodoId: todo.id
+						preselectedTodoId: todo.id,
+						defaultMinutes: todo.estimatedMinutes ?? 25
 					});
 				}
 			},
 			when: () => isTrackingNow || todo.status !== 'DONE'
-		},
-		'workspace.countdown': {
-			run: () => {
-				void pomodoro.startDirect({
-					activityId: todo.activityId,
-					activityName: todo.activityName,
-					focusLevel: todo.focusLevel,
-					preselectedTodoId: todo.id,
-					defaultMinutes: todo.estimatedMinutes ?? 25
-				});
-			},
-			when: () => todo.status !== 'DONE'
 		},
 		'today.postponeTomorrow': {
 			run: () => void rescheduleTo(addDays(data.todayStr, 1), true),
@@ -259,31 +248,16 @@
 					size="sm"
 					disabled={timerFlow.busy}
 					onclick={() =>
-						timerFlow.requestStart({
+						timerDialog.openForActivity({
 							activityId: todo.activityId,
-							activityName: todo.activityName,
-							focusLevel: todo.focusLevel,
-							preselectedTodoId: todo.id
-						})}
-				>
-					<Play class="size-3.5" />
-					{m.todos_start_timer()}
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={timerFlow.busy || pomodoro.busy}
-					onclick={() =>
-						pomodoro.startDirect({
-							activityId: todo.activityId,
-							activityName: todo.activityName,
+							title: todo.activityName,
 							focusLevel: todo.focusLevel,
 							preselectedTodoId: todo.id,
 							defaultMinutes: todo.estimatedMinutes ?? 25
 						})}
 				>
-					<Timer class="size-3.5 text-amber-500" />
-					{m.activities_pomodoro()}
+					<Play class="size-3.5" />
+					{m.routines_timer()}
 				</Button>
 			{/if}
 

@@ -17,7 +17,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { toggleActivityFavorite as toggleFavoriteApi } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
@@ -106,16 +106,18 @@
 		await toggleFavoriteApi(activity.id, activity.name);
 	}
 
-	function toggleActivityTimer(activity: ActivitySummaryItem) {
+	function openActivityTimer(activity: ActivitySummaryItem) {
 		if (activity.archivedAt) return;
-		if (activity.activeSessionStartAt !== null) {
-			void timerFlow.requestStopByActivityId(activity.id, activity.name);
+		const running = timerFlow.activeSessions.find((s) => s.activityId === activity.id);
+		if (running) {
+			timerDialog.openForActiveSession(running);
 		} else {
-			void timerFlow.requestStart({
+			timerDialog.openForActivity({
 				activityId: activity.id,
-				activityName: activity.name,
+				title: activity.name,
 				focusLevel: activity.focusLevel,
-				openTodos: activity.openTodos
+				openTodos: activity.openTodos,
+				defaultMinutes: activity.defaultEstimatedMinutes ?? 25
 			});
 		}
 	}
@@ -142,22 +144,7 @@
 		{
 			'workspace.timer': {
 				run: () => {
-					if (actNav.selectedItem) toggleActivityTimer(actNav.selectedItem);
-				},
-				when: () => Boolean(actNav.selectedItem && !actNav.selectedItem.archivedAt)
-			},
-			'workspace.countdown': {
-				run: () => {
-					const act = actNav.selectedItem;
-					if (act) {
-						void pomodoro.startDirect({
-							activityId: act.id,
-							activityName: act.name,
-							focusLevel: act.focusLevel,
-							openTodos: act.openTodos,
-							defaultMinutes: act.defaultEstimatedMinutes ?? 25
-						});
-					}
+					if (actNav.selectedItem) openActivityTimer(actNav.selectedItem);
 				},
 				when: () => Boolean(actNav.selectedItem && !actNav.selectedItem.archivedAt)
 			},

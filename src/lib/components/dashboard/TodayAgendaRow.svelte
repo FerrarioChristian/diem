@@ -32,6 +32,7 @@
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { TodayAgendaItem } from '#lib/server/services/today.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -53,8 +54,7 @@
 		onToggleAllowOverlap?: (item: TodayAgendaItem) => void;
 		onCompleteItem: (item: TodayAgendaItem) => void;
 		onLogDuration: (item: TodayAgendaItem) => void;
-		onOpenRoutineTimer: (item: TodayAgendaItem) => void;
-		onStartCountdown?: (item: TodayAgendaItem) => void;
+		onOpenTimer: (item: TodayAgendaItem) => void;
 		onRunGroup: (groupId: string) => void;
 		onChangeTime: (item: TodayAgendaItem) => void;
 		onPostponeTomorrow: (item: TodayAgendaItem) => void;
@@ -80,8 +80,7 @@
 		onToggleAllowOverlap,
 		onCompleteItem,
 		onLogDuration,
-		onOpenRoutineTimer,
-		onStartCountdown,
+		onOpenTimer,
 		onRunGroup,
 		onChangeTime,
 		onPostponeTomorrow,
@@ -125,22 +124,24 @@
 		return null;
 	});
 
-	function startActivityTimer() {
+	function openActivityTimer() {
 		if (item.kind === 'PLAN' && item.planItemId) {
-			timerFlow.requestStartPlanItem({
+			timerDialog.openForPlanItem({
 				planItemId: item.planItemId,
 				activityId: item.activityId,
 				title: item.title,
-				focusLevel: item.focusLevel
+				focusLevel: item.focusLevel,
+				defaultMinutes: item.estimatedMinutes ?? 25
 			});
 			return;
 		}
 		if (!item.activityId) return;
-		timerFlow.requestStart({
+		timerDialog.openForActivity({
 			activityId: item.activityId,
-			activityName: item.activityName ?? item.title,
+			title: item.activityName ?? item.title,
 			focusLevel: item.focusLevel,
-			preselectedTodoId: item.todoId
+			preselectedTodoId: item.todoId,
+			defaultMinutes: item.estimatedMinutes ?? 25
 		});
 	}
 	const menuEntries = $derived.by<ActionMenuInput[]>(() => [
@@ -161,18 +162,9 @@
 					{
 						label: m.routines_timer(),
 						icon: Timer,
-						shortcut: 'today.openTimer' as const,
-						onSelect: () => onOpenRoutineTimer(item)
+						shortcut: 'today.timer' as const,
+						onSelect: () => onOpenTimer(item)
 					},
-					onStartCountdown
-						? {
-								label: m.timer_start_countdown(),
-								icon: Clock,
-								iconClass: 'text-amber-500',
-								shortcut: 'today.countdown' as const,
-								onSelect: () => onStartCountdown(item)
-							}
-						: null,
 					...item.groups.map((grp) => ({
 						label: m.today_agenda_run_group({ name: grp.name }),
 						icon: Layers,
@@ -197,20 +189,11 @@
 												)
 								}
 							: {
-									label: m.todos_start_timer(),
-									icon: Play,
+									label: m.routines_timer(),
+									icon: Timer,
 									shortcut: 'today.timer' as const,
-									onSelect: startActivityTimer
+									onSelect: openActivityTimer
 								}
-						: null,
-					(item.activityId || item.planItemId) && onStartCountdown
-						? {
-								label: m.activities_pomodoro(),
-								icon: Timer,
-								iconClass: 'text-amber-500',
-								shortcut: 'today.countdown' as const,
-								onSelect: () => onStartCountdown(item)
-							}
 						: null,
 					{
 						label: m.todos_mark_done(),
@@ -327,7 +310,7 @@
 								type="button"
 								variant="default"
 								size="icon"
-								onclick={() => onOpenRoutineTimer(item)}
+								onclick={() => onOpenTimer(item)}
 								class="mt-0.5 shrink-0 {activeRoutineTimer
 									? 'bg-emerald-600 text-white hover:bg-emerald-700'
 									: ''}"
@@ -366,7 +349,7 @@
 									variant="default"
 									size="icon"
 									disabled={timerFlow.busy}
-									onclick={startActivityTimer}
+									onclick={openActivityTimer}
 									class="mt-0.5 shrink-0"
 									title={m.timer_start_timer()}
 									aria-label={m.timer_start_timer()}
@@ -399,7 +382,7 @@
 								{#if activeRoutineTimer}
 									<button
 										type="button"
-										onclick={() => onOpenRoutineTimer(item)}
+										onclick={() => onOpenTimer(item)}
 										class="inline-flex h-5 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs font-medium text-emerald-700 tabular-nums transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
 									>
 										{#if activeRoutineStatus === 'running'}

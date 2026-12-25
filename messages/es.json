@@ -1191,5 +1191,9 @@
 	"timer_forgotten_fix_stop": "Corregir y detener",
 	"timer_forgotten_complete_estimate": "Completar ({minutes}m)",
 	"timer_forgotten_ignore": "Ignorar",
-	"timer_discarded_toast": "Temporizador descartado para {name}"
+	"timer_discarded_toast": "Temporizador descartado para {name}",
+	"timer_dialog_title": "Temporizador",
+	"timer_pomodoro_breaks_toggle": "Descansos Pomodoro",
+	"pomodoro_finish_short_break": "Terminar y descanso ({minutes}m)",
+	"pomodoro_finish_long_break": "Terminar y descanso largo ({minutes}m)"
 }

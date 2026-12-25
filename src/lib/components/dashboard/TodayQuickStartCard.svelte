@@ -15,7 +15,7 @@
 	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import { getFocusMeta } from '#lib/ui/focus.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { QuickStartActivityView } from '#lib/server/services/today.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -29,6 +29,16 @@
 
 	let { activities, hasFavoriteActivities, totalQuickActivitiesCount, onToggleFavorite }: Props =
 		$props();
+
+	function openActivityTimer(act: QuickStartActivityView) {
+		timerDialog.openForActivity({
+			activityId: act.id,
+			title: act.name,
+			focusLevel: act.focusLevel,
+			openTodos: act.openTodos,
+			defaultMinutes: act.defaultEstimatedMinutes ?? 25
+		});
+	}
 
 	function buildActivityMenuEntries(
 		act: QuickStartActivityView,
@@ -45,28 +55,18 @@
 									onSelect: () => timerFlow.requestStopByActivityId(act.id, act.name)
 								}
 							: {
-									label: m.activities_start(),
-									icon: Play,
-									onSelect: () =>
-										timerFlow.requestStart({
-											activityId: act.id,
-											activityName: act.name,
-											focusLevel: act.focusLevel,
-											openTodos: act.openTodos
-										})
+									label: m.routines_timer(),
+									icon: Timer,
+									onSelect: () => openActivityTimer(act)
 								}
 					]
-				: []),
-			{
-				label: m.activities_pomodoro(),
-				icon: Timer,
-				iconClass: 'text-amber-500',
-				onSelect: () =>
-					pomodoro.openForActivity(act.id, act.name, {
-						focusLevel: act.focusLevel,
-						openTodos: act.openTodos
-					})
-			},
+				: [
+						{
+							label: m.routines_timer(),
+							icon: Timer,
+							onSelect: () => openActivityTimer(act)
+						}
+					]),
 			{
 				label: act.isFavorite ? m.today_unpin_quick_start() : m.today_pin_quick_start(),
 				icon: Star,
@@ -133,16 +133,10 @@
 											variant="default"
 											size="icon"
 											disabled={timerFlow.busy}
-											onclick={() =>
-												timerFlow.requestStart({
-													activityId: act.id,
-													activityName: act.name,
-													focusLevel: act.focusLevel,
-													openTodos: act.openTodos
-												})}
+											onclick={() => openActivityTimer(act)}
 											class="mt-0.5 shrink-0"
-											title={m.activities_start()}
-											aria-label={m.activities_start()}
+											title={m.timer_start_timer()}
+											aria-label={m.timer_start_timer()}
 										>
 											<Play class="size-3.5 fill-current" />
 										</Button>

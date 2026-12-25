@@ -12,8 +12,8 @@
 	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -28,31 +28,31 @@
 </script>
 
 <div class="flex items-center gap-2">
-	{#if pomodoro.isBreakActive}
+	{#if timerDialog.isBreakActive}
 		<div
 			class="flex h-8 items-center gap-1.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 pr-1 pl-2.5 text-xs text-emerald-700 dark:text-emerald-300"
 		>
 			<button
 				type="button"
-				onclick={() => pomodoro.openBreak()}
+				onclick={() => timerDialog.openBreak()}
 				class="inline-flex items-center gap-1.5 font-medium hover:underline"
 			>
 				<Coffee class="size-3.5 shrink-0" />
 				<span>
-					{pomodoro.breakState?.kind === 'long'
+					{timerDialog.breakState?.kind === 'long'
 						? m.pomodoro_break_long_label()
 						: m.pomodoro_break_short_label()}
 				</span>
 				<span class="tabular-nums">
-					{pomodoro.breakStatus === 'completed'
+					{timerDialog.breakStatus === 'completed'
 						? m.common_done()
-						: formatMinSec(pomodoro.breakRemainingSeconds)}
+						: formatMinSec(timerDialog.breakRemainingSeconds)}
 				</span>
 			</button>
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				onclick={() => pomodoro.skipBreak()}
+				onclick={() => timerDialog.skipBreak()}
 				aria-label={m.pomodoro_break_skip()}
 				title={m.pomodoro_break_skip()}
 			>
@@ -98,15 +98,20 @@
 					{s.activityName}
 				</span>
 			{/if}
-			<span class="font-medium tabular-nums">
+			<button
+				type="button"
+				onclick={() => timerDialog.openForActiveSession(s)}
+				class="font-medium tabular-nums hover:underline"
+				title={m.timer_dialog_title()}
+			>
 				{formatClock(snap.elapsedSeconds)}
-			</span>
+			</button>
 			{#if isCountdown}
 				<button
 					type="button"
-					onclick={() => pomodoro.openForSession(s)}
+					onclick={() => timerDialog.openForActiveSession(s)}
 					class="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/30 dark:text-amber-300"
-					title={m.timer_open_pomodoro()}
+					title={m.timer_dialog_title()}
 				>
 					<Timer class="size-3" />
 					{snap.remainingSeconds > 0 ? formatMinSec(snap.remainingSeconds) : m.common_done()}
@@ -159,7 +164,7 @@
 			</span>
 			<button
 				type="button"
-				onclick={() => routineTimer.openActiveById(rt.routineId)}
+				onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 				class="max-w-32 truncate font-medium hover:underline sm:max-w-48"
 				title={m.timer_open_routine()}
 			>
@@ -167,7 +172,7 @@
 			</button>
 			<button
 				type="button"
-				onclick={() => routineTimer.openActiveById(rt.routineId)}
+				onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 				class="font-medium tabular-nums"
 			>
 				{formatClock(elapsed)}
@@ -175,7 +180,7 @@
 			{#if rt.mode === 'countdown'}
 				<button
 					type="button"
-					onclick={() => routineTimer.openActiveById(rt.routineId)}
+					onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 					class="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/30 dark:text-amber-300"
 					title={m.timer_open_routine_countdown()}
 				>
@@ -240,7 +245,11 @@
 								{#if s.todoTitle}
 									<p class="truncate text-xs text-muted-foreground">{s.todoTitle}</p>
 								{/if}
-								<p class="text-xs text-muted-foreground tabular-nums">
+								<button
+									type="button"
+									onclick={() => timerDialog.openForActiveSession(s)}
+									class="text-left text-xs text-muted-foreground tabular-nums hover:underline"
+								>
 									{formatClock(snap.elapsedSeconds)}
 									{#if isCountdown}
 										· {snap.remainingSeconds > 0
@@ -250,7 +259,7 @@
 									{#if snap.status === 'paused'}
 										· {m.active_sessions_paused()}
 									{/if}
-								</p>
+								</button>
 							</div>
 							<div class="flex items-center gap-1">
 								<Button
@@ -290,7 +299,7 @@
 							<div class="min-w-0 flex-1">
 								<button
 									type="button"
-									onclick={() => routineTimer.openActiveById(rt.routineId)}
+									onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 									class="flex w-full items-center gap-1.5 truncate text-left text-sm font-medium hover:underline"
 								>
 									<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>

@@ -137,9 +137,9 @@ describe('Scope priority resolution', () => {
 		expect(resolveHighestPriorityShortcut(candidates, () => false)).toBeNull();
 	});
 
-	it('resolves selection-scoped countdown (C) over page-scoped create (C)', () => {
-		const candidates: ShortcutId[] = ['page.create', 'workspace.countdown'];
-		expect(resolveHighestPriorityShortcut(candidates, () => true)).toBe('workspace.countdown');
+	it('resolves selection-scoped timer over page-scoped create when sharing a trigger', () => {
+		const candidates: ShortcutId[] = ['page.create', 'workspace.timer'];
+		expect(resolveHighestPriorityShortcut(candidates, () => true)).toBe('workspace.timer');
 		expect(resolveHighestPriorityShortcut(candidates, (id) => id === 'page.create')).toBe(
 			'page.create'
 		);
@@ -301,7 +301,7 @@ describe('Cheatsheet search (matchesShortcutSearch)', () => {
 		expect(matchesShortcutSearch(SHORTCUT_DEFS['nav.back'], '⌃o')).toBe(true);
 		expect(matchesShortcutSearch(SHORTCUT_DEFS['nav.today'], 'g t')).toBe(true);
 		expect(matchesShortcutSearch(SHORTCUT_DEFS['list.first'], 'gg')).toBe(true);
-		expect(matchesShortcutSearch(SHORTCUT_DEFS['today.openTimer'], 'space')).toBe(true);
+		expect(matchesShortcutSearch(SHORTCUT_DEFS['today.timer'], 'space')).toBe(true);
 		expect(matchesShortcutSearch(SHORTCUT_DEFS['general.palette'], '⌘k')).toBe(true);
 		expect(matchesShortcutSearch(SHORTCUT_DEFS['general.undo'], 'zzznomatch')).toBe(false);
 	});
