@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { sleepLogs, users } from '#lib/server/db/schema.js';
-import { addDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import { addDays, diffDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
 
 export interface SleepLogView {
 	id: string;
@@ -39,9 +39,19 @@ function formatHm(date: Date, timeZone: string): string {
 export async function getSleepSummary(
 	userId: string,
 	timeZone: string,
-	todayStr: string
+	todayStr: string,
+	range?: { startStr: string; endStr: string }
 ): Promise<SleepSummary> {
-	const start14Str = addDays(todayStr, -13);
+	const useCustomRange = Boolean(range && range.startStr < range.endStr);
+	const rawSpanDays = useCustomRange ? diffDays(range!.startStr, range!.endStr) + 1 : 14;
+	const trendDays = Math.min(Math.max(rawSpanDays, 1), 90);
+	const trendEndStr = useCustomRange ? range!.endStr : todayStr;
+	const trendStartStr = useCustomRange
+		? addDays(trendEndStr, -(trendDays - 1))
+		: addDays(todayStr, -13);
+	const fetchStartStr =
+		trendStartStr < addDays(todayStr, -13) ? trendStartStr : addDays(todayStr, -13);
+	const fetchEndStr = trendEndStr > todayStr ? trendEndStr : todayStr;
 	const start7Str = addDays(todayStr, -6);
 
 	const rows = await db
@@ -50,8 +60,8 @@ export async function getSleepSummary(
 		.where(
 			and(
 				eq(sleepLogs.userId, userId),
-				gte(sleepLogs.date, start14Str),
-				lte(sleepLogs.date, todayStr)
+				gte(sleepLogs.date, fetchStartStr),
+				lte(sleepLogs.date, fetchEndStr)
 			)
 		)
 		.orderBy(desc(sleepLogs.date));
@@ -59,15 +69,17 @@ export async function getSleepSummary(
 	const byDate = new Map(rows.map((r) => [r.date, r]));
 	const todayRow = byDate.get(todayStr) ?? null;
 
-	const last7 = rows.filter((r) => r.date >= start7Str);
+	const avgRows = useCustomRange
+		? rows.filter((r) => r.date >= trendStartStr && r.date <= trendEndStr)
+		: rows.filter((r) => r.date >= start7Str && r.date <= todayStr);
 	const average7dMinutes =
-		last7.length > 0
-			? Math.round(last7.reduce((sum, r) => sum + r.durationMinutes, 0) / last7.length)
+		avgRows.length > 0
+			? Math.round(avgRows.reduce((sum, r) => sum + r.durationMinutes, 0) / avgRows.length)
 			: null;
 
 	const trend14Days: SleepTrendPoint[] = [];
-	for (let i = 0; i < 14; i++) {
-		const date = addDays(start14Str, i);
+	for (let i = 0; i < trendDays; i++) {
+		const date = addDays(trendStartStr, i);
 		const row = byDate.get(date);
 		const durationMinutes = row?.durationMinutes ?? 0;
 		trend14Days.push({

@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, isNull, lt, or } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
@@ -50,6 +51,8 @@ export async function listGoalsWithProgress(
 	// Fetch 1 day earlier so sessions crossing midnight into the period start are captured
 	const fetchFromUtc = zonedDateTimeToUtc(addDays(earliestStr, -1), 0, 0, 0, timeZone);
 
+	const activityCategories = alias(categories, 'activity_categories');
+
 	const [goalRows, sessionRows, routineEntries] = await Promise.all([
 		db
 			.select({
@@ -62,11 +65,13 @@ export async function listGoalsWithProgress(
 				categoryName: categories.name,
 				categoryColor: categories.color,
 				activityName: activities.name,
-				activityCategoryId: activities.categoryId
+				activityCategoryId: activities.categoryId,
+				activityCategoryColor: activityCategories.color
 			})
 			.from(goals)
 			.leftJoin(categories, eq(goals.categoryId, categories.id))
 			.leftJoin(activities, eq(goals.activityId, activities.id))
+			.leftJoin(activityCategories, eq(activities.categoryId, activityCategories.id))
 			.where(eq(goals.userId, userId))
 			.orderBy(desc(goals.createdAt)),
 		db
@@ -140,7 +145,7 @@ export async function listGoalsWithProgress(
 			categoryId: g.categoryId,
 			activityId: g.activityId,
 			targetName,
-			color: g.categoryColor ?? 'blue',
+			color: g.categoryColor ?? g.activityCategoryColor ?? 'blue',
 			targetMinutes: g.targetMinutes,
 			...progress
 		};

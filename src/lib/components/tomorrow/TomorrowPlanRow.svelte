@@ -359,7 +359,7 @@
 
 						{#if canMoveUp || canMoveDown}
 							<div
-								class="flex items-center transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+								class="flex items-center transition-opacity lg:opacity-45 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
 							>
 								<Button
 									variant="ghost"

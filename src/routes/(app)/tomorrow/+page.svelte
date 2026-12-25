@@ -585,15 +585,23 @@
 	}
 
 	async function reorderFlexible(item: TomorrowPlanItem, direction: -1 | 1) {
-		const list = [...reorderableFlexible];
-		const idx = list.findIndex((x) => x.id === item.id);
-		const swapIdx = idx + direction;
-		if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return;
+		const visibleList = reorderableFlexible;
+		const visibleIdx = visibleList.findIndex((x) => x.id === item.id);
+		const visibleSwapIdx = visibleIdx + direction;
+		if (visibleIdx < 0 || visibleSwapIdx < 0 || visibleSwapIdx >= visibleList.length) return;
 
-		const [moved] = list.splice(idx, 1);
-		list.splice(swapIdx, 0, moved);
+		const neighbor = visibleList[visibleSwapIdx];
+		// Perform the swap inside the full unfiltered list so hidden items keep their sort order
+		const fullList = data.tomorrow.flexibleItems.filter(
+			(x) => x.kind === 'TODO' || x.kind === 'PLAN'
+		);
+		const fullIdx = fullList.findIndex((x) => x.id === item.id);
+		const fullSwapIdx = fullList.findIndex((x) => x.id === neighbor.id);
+		if (fullIdx < 0 || fullSwapIdx < 0) return;
 
-		const payload = list.map((x) => ({
+		[fullList[fullIdx], fullList[fullSwapIdx]] = [fullList[fullSwapIdx], fullList[fullIdx]];
+
+		const payload = fullList.map((x) => ({
 			kind: x.kind as 'TODO' | 'PLAN',
 			id: x.kind === 'TODO' ? x.todoId! : x.planItemId!
 		}));

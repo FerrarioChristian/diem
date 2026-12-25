@@ -147,7 +147,10 @@ export async function getStatisticsPageData(
 			),
 		listRoutineTimeEntriesInRange(user.id, rangeStartUtc, rangeEndUtc),
 		getRoutinesPageData(user.id, user.timezone),
-		getSleepSummary(user.id, user.timezone, todayStr)
+		getSleepSummary(user.id, user.timezone, todayStr, {
+			startStr: rangeStartStr,
+			endStr: rangeEndStr
+		})
 	]);
 
 	const wallClockSeconds = computeWallClockSecondsInRange(
@@ -286,6 +289,10 @@ export async function getStatisticsPageData(
 		})
 	);
 
+	const completionsInRangeCount = routinesData.heatmapRawCompletions.filter(
+		(c) => c.completedDate >= rangeStartStr && c.completedDate <= rangeEndStr
+	).length;
+
 	return {
 		period,
 		rangeStartStr,
@@ -303,7 +310,10 @@ export async function getStatisticsPageData(
 		topTodos: Array.from(byTodo.values())
 			.sort((a, b) => b.seconds - a.seconds)
 			.slice(0, 10),
-		routineStats: routinesData.stats,
+		routineStats: {
+			...routinesData.stats,
+			completedThisWeekCount: completionsInRangeCount
+		},
 		heatmapRawCompletions: routinesData.heatmapRawCompletions,
 		heatmapRoutines: routinesData.routines.map((r) => ({
 			id: r.id,

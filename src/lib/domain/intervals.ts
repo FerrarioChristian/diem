@@ -123,9 +123,10 @@ export function splitSessionByDay(
 	let currentDateStr = toLocalDateString(session.startAt, timeZone);
 	const endDateStr = toLocalDateString(effectiveEnd, timeZone);
 
-	// Guard against pathological multi-year intervals (cap at 366 days)
+	// Guard against pathological multi-day intervals (cap a single session at 3 calendar days)
+	const MAX_SESSION_SPLIT_DAYS = 3;
 	let safety = 0;
-	while (currentDateStr <= endDateStr && safety < 366) {
+	while (currentDateStr <= endDateStr && safety < MAX_SESSION_SPLIT_DAYS) {
 		const dayStartUtc = zonedDateTimeToUtc(currentDateStr, 0, 0, 0, timeZone);
 		const nextDateStr = addDays(currentDateStr, 1);
 		const nextDayStartUtc = zonedDateTimeToUtc(nextDateStr, 0, 0, 0, timeZone);
