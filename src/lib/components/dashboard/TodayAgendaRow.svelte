@@ -107,9 +107,14 @@
 				? timerFlow.activeSessions.some((s) => s.activityId === item.activityId)
 				: false
 	);
-	let completedStepCount = $derived(
-		item.checklistItems.filter((s) => Boolean(checkedSteps[s.id])).length
-	);
+	function isStepChecked(stepId: string): boolean {
+		if (activeRoutineTimer) {
+			return activeRoutineTimer.checkedItemIds.includes(stepId);
+		}
+		return Boolean(checkedSteps[stepId]);
+	}
+
+	let completedStepCount = $derived(item.checklistItems.filter((s) => isStepChecked(s.id)).length);
 
 	let detailHref = $derived.by(() => {
 		if (item.kind === 'ROUTINE' && item.routineId) return `/routines/${item.routineId}`;
@@ -569,14 +574,24 @@
 				{#if checklistOpen && item.checklistItems.length > 0}
 					<div class="mt-2.5 ml-8 space-y-1.5 border-l-2 border-muted pl-3">
 						{#each item.checklistItems as step (step.id)}
+							{@const checked = isStepChecked(step.id)}
 							<label class="flex items-center gap-2 text-xs">
 								<Checkbox
-									checked={Boolean(checkedSteps[step.id])}
+									{checked}
 									onCheckedChange={(v) => {
-										checkedSteps = { ...checkedSteps, [step.id]: Boolean(v) };
+										const next = Boolean(v);
+										if (activeRoutineTimer) {
+											void routineTimer.toggleStepForRoutine(
+												activeRoutineTimer.routineId,
+												step.id,
+												next
+											);
+										} else {
+											checkedSteps = { ...checkedSteps, [step.id]: next };
+										}
 									}}
 								/>
-								<span class={checkedSteps[step.id] ? 'text-muted-foreground line-through' : ''}>
+								<span class={checked ? 'text-muted-foreground line-through' : ''}>
 									{step.label}
 								</span>
 							</label>

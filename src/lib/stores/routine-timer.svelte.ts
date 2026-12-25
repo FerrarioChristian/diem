@@ -209,7 +209,11 @@ class RoutineTimerStore {
 				: this.draftCheckedIds.filter((id) => id !== stepId);
 			return;
 		}
-		await this.sendCommand(active.routineId, { action: 'toggle_step', stepId, checked });
+		await this.toggleStepForRoutine(active.routineId, stepId, checked);
+	}
+
+	async toggleStepForRoutine(routineId: string, stepId: string, checked: boolean) {
+		await this.sendCommand(routineId, { action: 'toggle_step', stepId, checked });
 	}
 
 	async startSelected() {
