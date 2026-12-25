@@ -338,7 +338,7 @@
 											<div class="flex shrink-0 items-center gap-2 sm:gap-3">
 												<div class="text-right font-mono tabular-nums">
 													<p class="text-sm font-medium">{formatDuration(activity.weekSeconds)}</p>
-													<p class="hidden text-[11px] text-muted-foreground sm:block">
+													<p class="hidden text-xs text-muted-foreground sm:block">
 														{formatDuration(activity.totalSeconds)}
 													</p>
 												</div>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { Loader2, Sparkles } from '@lucide/svelte';
+	import Loader2 from '@lucide/svelte/icons/loader-2';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { requestFormFieldSuggestions } from '#lib/client/ai/form-assist.js';
 	import type { FormAssistTarget } from '#lib/domain/ai/form-assist.js';

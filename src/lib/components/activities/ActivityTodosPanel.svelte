@@ -363,9 +363,11 @@
 				<span data-slot="select-value">{TIME_SLOT_META[newTimeSlot].label}</span>
 			</Select.Trigger>
 			<Select.Content>
-				{#each TIME_SLOTS as slot (slot)}
-					<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-				{/each}
+				<Select.Group>
+					{#each TIME_SLOTS as slot (slot)}
+						<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+					{/each}
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 		<Button type="submit" size="sm" disabled={adding}>

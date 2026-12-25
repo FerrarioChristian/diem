@@ -389,18 +389,20 @@
 							<span data-slot="select-value">{focusSelectLabel}</span>
 						</Select.Trigger>
 						<Select.Content>
-							<Select.Item
-								value="__inherit__"
-								label={m.todos_focus_inherit({ level: inheritedMeta.label })}
-							/>
-							{#each FOCUS_LEVELS as lvl (lvl)}
-								<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-									<span class="flex items-center gap-2">
-										<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-										{FOCUS_LEVEL_META[lvl].label}
-									</span>
-								</Select.Item>
-							{/each}
+							<Select.Group>
+								<Select.Item
+									value="__inherit__"
+									label={m.todos_focus_inherit({ level: inheritedMeta.label })}
+								/>
+								{#each FOCUS_LEVELS as lvl (lvl)}
+									<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+										<span class="flex items-center gap-2">
+											<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+											{FOCUS_LEVEL_META[lvl].label}
+										</span>
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -425,9 +427,11 @@
 							<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each TIME_SLOTS as slot (slot)}
-								<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-							{/each}
+							<Select.Group>
+								{#each TIME_SLOTS as slot (slot)}
+									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>

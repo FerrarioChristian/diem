@@ -167,14 +167,16 @@
 							</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each FOCUS_LEVELS as lvl (lvl)}
-								<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-									<span class="flex items-center gap-2">
-										<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-										{FOCUS_LEVEL_META[lvl].label}
-									</span>
-								</Select.Item>
-							{/each}
+							<Select.Group>
+								{#each FOCUS_LEVELS as lvl (lvl)}
+									<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+										<span class="flex items-center gap-2">
+											<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+											{FOCUS_LEVEL_META[lvl].label}
+										</span>
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>

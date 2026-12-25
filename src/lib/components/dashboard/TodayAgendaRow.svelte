@@ -296,7 +296,7 @@
 							>
 								<span class="block text-sm font-medium">{item.time}</span>
 								{#if endTime}
-									<span class="block text-[11px] font-normal text-muted-foreground/70">
+									<span class="block text-xs font-normal text-muted-foreground/70">
 										{endTime}
 									</span>
 								{/if}

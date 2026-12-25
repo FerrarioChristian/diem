@@ -22,6 +22,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -352,10 +353,12 @@
 										</span>
 									</Select.Trigger>
 									<Select.Content>
-										<Select.Item value="0" label={m.settings_expiry_never()} />
-										<Select.Item value="30" label={m.settings_expiry_30d()} />
-										<Select.Item value="90" label={m.settings_expiry_90d()} />
-										<Select.Item value="365" label={m.settings_expiry_1y()} />
+										<Select.Group>
+											<Select.Item value="0" label={m.settings_expiry_never()} />
+											<Select.Item value="30" label={m.settings_expiry_30d()} />
+											<Select.Item value="90" label={m.settings_expiry_90d()} />
+											<Select.Item value="365" label={m.settings_expiry_1y()} />
+										</Select.Group>
 									</Select.Content>
 								</Select.Root>
 							</div>
@@ -369,14 +372,10 @@
 									<label
 										class="flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors hover:bg-accent/50"
 									>
-										<input
-											type="checkbox"
-											name="scopes"
-											value={scope}
-											{checked}
-											onchange={() => toggleScope(scope)}
-											class="mt-0.5 size-4 rounded accent-primary"
-										/>
+										<Checkbox {checked} onCheckedChange={() => toggleScope(scope)} class="mt-0.5" />
+										{#if checked}
+											<input type="hidden" name="scopes" value={scope} />
+										{/if}
 										<div class="space-y-0.5">
 											<div class="font-mono text-xs font-semibold">{info.label}</div>
 											<p class="text-xs leading-snug text-muted-foreground">{info.desc}</p>
@@ -429,7 +428,7 @@
 											<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 												<span>{m.settings_token_scopes_prefix()}</span>
 												{#each tok.scopes as s (s)}
-													<Badge variant="secondary" class="font-mono text-[11px]">{s}</Badge>
+													<Badge variant="secondary" class="font-mono text-xs">{s}</Badge>
 												{/each}
 												<span>
 													{m.settings_token_created_meta({ date: formatDate(tok.createdAt) })}

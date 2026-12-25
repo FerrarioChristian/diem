@@ -152,10 +152,12 @@
 				<span data-slot="select-value">{typeLabel}</span>
 			</Select.Trigger>
 			<Select.Content>
-				<Select.Item value="all" label={m.calendar_filter_all_types()} />
-				<Select.Item value="WORK" label={m.calendar_filter_work()} />
-				<Select.Item value="ROUTINE" label={m.calendar_filter_routines()} />
-				<Select.Item value="EVENT" label={m.calendar_filter_events()} />
+				<Select.Group>
+					<Select.Item value="all" label={m.calendar_filter_all_types()} />
+					<Select.Item value="WORK" label={m.calendar_filter_work()} />
+					<Select.Item value="ROUTINE" label={m.calendar_filter_routines()} />
+					<Select.Item value="EVENT" label={m.calendar_filter_events()} />
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 

@@ -190,21 +190,21 @@
 									</span>
 									{#if isFixed}
 										<span
-											class="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums"
+											class="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-muted-foreground tabular-nums"
 										>
 											<Lock class="size-2.5" />
 											{item.time}
 										</span>
 									{:else if shiftedTo}
 										<span
-											class="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-medium text-primary tabular-nums"
+											class="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-primary tabular-nums"
 										>
 											<span class="text-muted-foreground line-through">{item.time}</span>
 											<ArrowRight class="size-2.5" />
 											<span>{shiftedTo}</span>
 										</span>
 									{:else}
-										<span class="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+										<span class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
 											{item.time}
 										</span>
 									{/if}

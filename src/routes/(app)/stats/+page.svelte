@@ -205,7 +205,7 @@
 										{act.name}
 									</a>
 									{#if act.kind === 'ROUTINE'}
-										<Badge variant="secondary" class="h-4.5 px-1.5 text-[11px] font-normal">
+										<Badge variant="secondary" class="h-4.5 px-1.5 text-xs font-normal">
 											{m.active_sessions_routine_badge()}
 										</Badge>
 									{/if}

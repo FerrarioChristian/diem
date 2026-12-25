@@ -110,8 +110,10 @@
 							<span data-slot="select-value">{periodLabel}</span>
 						</Select.Trigger>
 						<Select.Content>
-							<Select.Item value="WEEKLY" label={m.goals_period_weekly()} />
-							<Select.Item value="MONTHLY" label={m.goals_period_monthly()} />
+							<Select.Group>
+								<Select.Item value="WEEKLY" label={m.goals_period_weekly()} />
+								<Select.Item value="MONTHLY" label={m.goals_period_monthly()} />
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -124,8 +126,10 @@
 							<span data-slot="select-value">{goalTypeLabel}</span>
 						</Select.Trigger>
 						<Select.Content>
-							<Select.Item value="TARGET" label={m.goals_type_target()} />
-							<Select.Item value="LIMIT" label={m.goals_type_limit()} />
+							<Select.Group>
+								<Select.Item value="TARGET" label={m.goals_type_target()} />
+								<Select.Item value="LIMIT" label={m.goals_type_limit()} />
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -139,17 +143,19 @@
 						<span data-slot="select-value">{scopeLabel}</span>
 					</Select.Trigger>
 					<Select.Content>
-						<Select.Item value="global" label={m.goals_scope_global()} />
-						<Select.Item
-							value="category"
-							label={m.goals_scope_category()}
-							disabled={categories.length === 0}
-						/>
-						<Select.Item
-							value="activity"
-							label={m.goals_scope_activity()}
-							disabled={activities.length === 0}
-						/>
+						<Select.Group>
+							<Select.Item value="global" label={m.goals_scope_global()} />
+							<Select.Item
+								value="category"
+								label={m.goals_scope_category()}
+								disabled={categories.length === 0}
+							/>
+							<Select.Item
+								value="activity"
+								label={m.goals_scope_activity()}
+								disabled={activities.length === 0}
+							/>
+						</Select.Group>
 					</Select.Content>
 				</Select.Root>
 			</div>
