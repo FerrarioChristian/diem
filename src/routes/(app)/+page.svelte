@@ -2,31 +2,13 @@
 	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
-	import Play from '@lucide/svelte/icons/play';
-	import Square from '@lucide/svelte/icons/square';
-	import Timer from '@lucide/svelte/icons/timer';
-	import Star from '@lucide/svelte/icons/star';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
-	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Layers from '@lucide/svelte/icons/layers';
-	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
-	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Moon from '@lucide/svelte/icons/moon';
-	import Undo2 from '@lucide/svelte/icons/undo-2';
-	import Hash from '@lucide/svelte/icons/hash';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import ListRestart from '@lucide/svelte/icons/list-restart';
 	import { toast } from 'svelte-sonner';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import TimePromptDialog from '#lib/components/shared/TimePromptDialog.svelte';
@@ -34,13 +16,16 @@
 	import DailyBudgetCard from '#lib/components/dashboard/DailyBudgetCard.svelte';
 	import ActiveSessionsStrip from '#lib/components/dashboard/ActiveSessionsStrip.svelte';
 	import TodayAgendaRow from '#lib/components/dashboard/TodayAgendaRow.svelte';
+	import TodayCompletedSection from '#lib/components/dashboard/TodayCompletedSection.svelte';
+	import TodayQuickStartCard from '#lib/components/dashboard/TodayQuickStartCard.svelte';
+	import TodayRoutineGroupsSidebar from '#lib/components/dashboard/TodayRoutineGroupsSidebar.svelte';
+	import LogRoutineDurationDialog from '#lib/components/dashboard/LogRoutineDurationDialog.svelte';
 	import SessionRunnerDialog from '#lib/components/routines/SessionRunnerDialog.svelte';
 	import SleepLogDialog from '#lib/components/sleep/SleepLogDialog.svelte';
 	import ScheduleSettingsDialog from '#lib/components/sleep/ScheduleSettingsDialog.svelte';
-	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
-	import { getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
@@ -54,7 +39,6 @@
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
-	import { focusInputAfterOpen, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
 	import type { RoutineSessionSummary } from '#lib/server/services/routine.service.js';
 	import type {
 		QuickStartActivityView,
@@ -75,15 +59,11 @@
 	let scheduleDialogOpen = $state(false);
 	let runnerSession = $state<RoutineSessionSummary | null>(null);
 	let runnerOpen = $state(false);
-	let completedOpen = $state(false);
-	let expandedGroupIds = $state<Record<string, boolean>>({});
 
 	// Interactive action dialogs
 	let logDurationTarget = $state<TodayAgendaItem | null>(null);
 	let logDurationMinutes = $state(10);
 	let logDurationNotes = $state('');
-	let logDurationMinInputEl = $state<HTMLInputElement | null>(null);
-	let logDurationFormEl = $state<HTMLFormElement | undefined>(undefined);
 
 	let changeTimeTarget = $state<TodayAgendaItem | null>(null);
 	let changeTimeValue = $state('');
@@ -463,10 +443,6 @@
 			? (data.today.dueSessionGroups.find((g) => g.groupId === selectedGroupFilterId)
 					?.sessionGroup ?? null)
 			: null
-	);
-
-	let totalCompletedCount = $derived(
-		data.today.completedTodosToday.length + data.today.completedRoutinesToday.length
 	);
 
 	async function runOptimisticAgendaMutation(
@@ -986,517 +962,42 @@
 				{/if}
 			{/if}
 
-			{#if totalCompletedCount > 0}
-				<section class="pt-2">
-					<Collapsible.Root bind:open={completedOpen}>
-						<Collapsible.Trigger
-							class="flex w-full items-center justify-between py-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-						>
-							<span class="inline-flex items-center gap-2">
-								<CheckCircle2 class="size-3.5 text-emerald-500" />
-								{m.today_completed_heading({ count: String(totalCompletedCount) })}
-							</span>
-							<ChevronDown
-								class="size-3.5 transition-transform {completedOpen ? 'rotate-180' : ''}"
-							/>
-						</Collapsible.Trigger>
-						<Collapsible.Content class="mt-2 divide-y border-t">
-							{#each data.today.completedRoutinesToday as r (r.id)}
-								<div class="flex items-center justify-between gap-2 py-2 text-sm">
-									<a
-										href="/routines/{r.id}"
-										class="truncate text-muted-foreground line-through hover:text-foreground"
-									>
-										{r.name}
-									</a>
-									<Button
-										variant="ghost"
-										size="xs"
-										onclick={() => undoRoutineCompletion(r.id, r.name)}
-									>
-										<Undo2 class="size-3.5" />
-										{m.today_undo_btn()}
-									</Button>
-								</div>
-							{/each}
-							{#each data.today.completedTodosToday as t (t.id)}
-								<div class="flex items-center justify-between gap-2 py-2 text-sm">
-									<a
-										href="/activities/{t.activityId}/todos/{t.id}"
-										class="truncate text-muted-foreground line-through hover:text-foreground"
-									>
-										{t.title}
-										<span class="text-xs opacity-70">· {t.activityName}</span>
-									</a>
-									<Button variant="ghost" size="xs" onclick={() => reopenTodo(t.id, t.title)}>
-										<Undo2 class="size-3.5" />
-										{m.today_undo_btn()}
-									</Button>
-								</div>
-							{/each}
-						</Collapsible.Content>
-					</Collapsible.Root>
-				</section>
-			{/if}
+			<TodayCompletedSection
+				completedRoutines={data.today.completedRoutinesToday}
+				completedTodos={data.today.completedTodosToday}
+				onUndoRoutine={undoRoutineCompletion}
+				onReopenTodo={reopenTodo}
+			/>
 		</div>
 
 		<!-- Right Sidebar: Customizable Quick Start + Routine Groups -->
 		<aside class="space-y-6">
-			<!-- 1. Quick Start (Favorites) -->
-			<section class="space-y-2">
-				<div class="flex items-center justify-between">
-					<div class="flex items-center gap-1.5">
-						<Star class="size-3.5 fill-amber-400 text-amber-400" />
-						<h2 class="text-sm font-semibold tracking-tight">{m.today_quick_start_heading()}</h2>
-					</div>
-					<Button href="/activities" variant="ghost" size="xs">
-						{m.today_all_activities_btn()}
-					</Button>
-				</div>
+			<TodayQuickStartCard
+				activities={displayedQuickActivities}
+				hasFavoriteActivities={data.today.hasFavoriteActivities}
+				totalQuickActivitiesCount={data.today.quickActivities.length}
+				onToggleFavorite={toggleQuickFavorite}
+			/>
 
-				{#if !data.today.hasFavoriteActivities && data.today.quickActivities.length > 0}
-					<p class="text-xs text-muted-foreground">
-						{m.today_quick_start_hint()}
-					</p>
-				{/if}
-
-				{#if displayedQuickActivities.length === 0}
-					<p class="py-3 text-xs text-muted-foreground">{m.today_quick_start_empty()}</p>
-				{:else}
-					<div class="border-t">
-						{#each displayedQuickActivities as act (act.id)}
-							{@const focus = getFocusMeta(act.focusLevel)}
-							<ContextMenu.Root>
-								<ContextMenu.Trigger>
-									{#snippet child({ props })}
-										<div
-											{...props}
-											class="group -mx-2 flex items-center justify-between gap-2.5 px-2 py-2.5 transition-colors hover:bg-muted/20"
-										>
-											<div class="flex min-w-0 flex-1 items-start gap-2.5">
-												{#if act.isRunning}
-													<Button
-														type="button"
-														variant="destructive"
-														size="icon"
-														disabled={timerFlow.busy}
-														onclick={() => timerFlow.requestStopByActivityId(act.id, act.name)}
-														class="mt-0.5 shrink-0"
-														title="Stop timer"
-														aria-label="Stop timer"
-													>
-														<Square class="size-3 fill-current" />
-													</Button>
-												{:else}
-													<Button
-														type="button"
-														variant="default"
-														size="icon"
-														disabled={timerFlow.busy}
-														onclick={() =>
-															timerFlow.requestStart({
-																activityId: act.id,
-																activityName: act.name,
-																focusLevel: act.focusLevel,
-																openTodos: act.openTodos
-															})}
-														class="mt-0.5 shrink-0"
-														title="Start timer"
-														aria-label="Start timer"
-													>
-														<Play class="size-3.5 fill-current" />
-													</Button>
-												{/if}
-
-												<div class="min-w-0 flex-1">
-													<div class="flex items-center gap-1.5">
-														<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
-														<a
-															href="/activities/{act.id}"
-															class="truncate text-sm font-medium hover:underline"
-														>
-															{act.name}
-														</a>
-													</div>
-													<div
-														class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-													>
-														{#if act.categoryName}
-															<span class="inline-flex items-center gap-1">
-																<CategoryIcon icon={act.categoryIcon} class="size-3 opacity-80" />
-																{act.categoryName}
-															</span>
-														{/if}
-														{#each act.tags as tag (tag.id)}
-															<span class="inline-flex items-center gap-0.5">
-																<Hash class="size-2.5 opacity-70" />{tag.name}
-															</span>
-														{/each}
-													</div>
-												</div>
-											</div>
-
-											<div class="flex shrink-0 items-center">
-												<DropdownMenu.Root>
-													<DropdownMenu.Trigger>
-														{#snippet child({ props })}
-															<Button
-																{...props}
-																variant="ghost"
-																size="icon"
-																class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100 lg:data-[state=open]:opacity-100"
-																aria-label={m.common_actions()}
-															>
-																<MoreHorizontal class="size-4" />
-															</Button>
-														{/snippet}
-													</DropdownMenu.Trigger>
-													<DropdownMenu.Content align="end">
-														<DropdownMenu.Item
-															onclick={() =>
-																pomodoro.openForActivity(act.id, act.name, {
-																	focusLevel: act.focusLevel,
-																	openTodos: act.openTodos
-																})}
-														>
-															<Timer class="size-4 text-amber-500" />
-															{m.activities_pomodoro()}
-														</DropdownMenu.Item>
-														<DropdownMenu.Item onclick={() => toggleQuickFavorite(act)}>
-															<Star
-																class="size-4 {act.isFavorite
-																	? 'fill-amber-400 text-amber-400'
-																	: ''}"
-															/>
-															{act.isFavorite
-																? m.today_unpin_quick_start()
-																: m.today_pin_quick_start()}
-														</DropdownMenu.Item>
-														<DropdownMenu.Separator />
-														<DropdownMenu.Item onclick={() => goto(`/activities/${act.id}`)}>
-															<ExternalLink class="size-4" />
-															{m.tomorrow_row_open_details()}
-														</DropdownMenu.Item>
-													</DropdownMenu.Content>
-												</DropdownMenu.Root>
-											</div>
-										</div>
-									{/snippet}
-								</ContextMenu.Trigger>
-								<ContextMenu.Content>
-									{#if act.isRunning}
-										<ContextMenu.Item
-											onclick={() => timerFlow.requestStopByActivityId(act.id, act.name)}
-										>
-											<Square class="size-4 fill-current text-destructive" />
-											{m.activities_stop()}
-										</ContextMenu.Item>
-									{:else}
-										<ContextMenu.Item
-											onclick={() =>
-												timerFlow.requestStart({
-													activityId: act.id,
-													activityName: act.name,
-													focusLevel: act.focusLevel,
-													openTodos: act.openTodos
-												})}
-										>
-											<Play class="size-4" />
-											{m.activities_start()}
-										</ContextMenu.Item>
-									{/if}
-									<ContextMenu.Item
-										onclick={() =>
-											pomodoro.openForActivity(act.id, act.name, {
-												focusLevel: act.focusLevel,
-												openTodos: act.openTodos
-											})}
-									>
-										<Timer class="size-4 text-amber-500" />
-										{m.activities_pomodoro()}
-									</ContextMenu.Item>
-									<ContextMenu.Item onclick={() => toggleQuickFavorite(act)}>
-										<Star class="size-4 {act.isFavorite ? 'fill-amber-400 text-amber-400' : ''}" />
-										{act.isFavorite ? m.today_unpin_quick_start() : m.today_pin_quick_start()}
-									</ContextMenu.Item>
-									<ContextMenu.Separator />
-									<ContextMenu.Item onclick={() => goto(`/activities/${act.id}`)}>
-										<ExternalLink class="size-4" />
-										{m.tomorrow_row_open_details()}
-									</ContextMenu.Item>
-								</ContextMenu.Content>
-							</ContextMenu.Root>
-						{/each}
-					</div>
-				{/if}
-			</section>
-
-			<!-- 2. Routine Groups (batch launchers) -->
-			<section class="space-y-2.5">
-				<div class="flex items-center justify-between">
-					<div class="flex items-center gap-1.5">
-						<Layers class="size-3.5 text-indigo-500" />
-						<h2 class="text-sm font-semibold tracking-tight">{m.today_routine_groups_heading()}</h2>
-					</div>
-					<Button href="/routines" variant="ghost" size="xs">{m.today_manage_btn()}</Button>
-				</div>
-
-				{#if filteredRoutineGroups.length === 0}
-					<p class="py-2 text-xs text-muted-foreground">{m.today_routine_groups_empty()}</p>
-				{:else}
-					<div class="space-y-2">
-						{#each filteredRoutineGroups as grp (grp.groupId)}
-							{@const isFiltered = selectedGroupFilterId === grp.groupId}
-							{@const isExpanded = Boolean(expandedGroupIds[grp.groupId])}
-							<div
-								class="rounded-xl border px-3 py-2.5 transition-colors {isFiltered
-									? 'border-indigo-500/50 bg-indigo-500/5'
-									: 'bg-card'}"
-							>
-								<div class="flex items-center justify-between gap-2">
-									<div class="min-w-0 flex-1">
-										<button
-											type="button"
-											onclick={() => (selectedGroupFilterId = isFiltered ? null : grp.groupId)}
-											class="block w-full text-left"
-											title={m.today_group_filter_tooltip()}
-										>
-											<div class="flex flex-wrap items-center gap-1.5">
-												<span class="truncate text-sm font-medium">{grp.sessionGroup}</span>
-												{#if grp.categoryName}
-													<span
-														class="inline-flex items-center gap-1 text-xs text-muted-foreground"
-													>
-														<CategoryIcon icon={grp.categoryIcon} class="size-3 opacity-80" />
-														{grp.categoryName}
-													</span>
-												{/if}
-												{#if grp.preferredTime}
-													<Badge
-														variant="outline"
-														class="h-4.5 px-1.5 text-xs font-normal tabular-nums"
-													>
-														{grp.preferredTime}
-													</Badge>
-												{/if}
-											</div>
-										</button>
-										<div
-											class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-										>
-											{#if grp.dueTasks > 0}
-												<span class="font-medium text-foreground">
-													{m.today_due_count({ count: String(grp.dueTasks) })}
-												</span>
-												<span class="tabular-nums">~{grp.totalEstimatedMinutesDue}m</span>
-											{:else}
-												<span>{m.today_zero_due()}</span>
-											{/if}
-											{#if grp.upcomingSoonRoutines.length > 0}
-												<button
-													type="button"
-													onclick={() =>
-														(expandedGroupIds = {
-															...expandedGroupIds,
-															[grp.groupId]: !isExpanded
-														})}
-													aria-expanded={isExpanded}
-													aria-label={m.today_toggle_upcoming_aria()}
-													class="inline-flex items-center gap-0.5 text-muted-foreground transition-colors hover:text-foreground"
-												>
-													<span>
-														{m.today_soon_count({
-															count: String(grp.upcomingSoonRoutines.length)
-														})}
-													</span>
-													<ChevronDown
-														class="size-3 transition-transform {isExpanded ? 'rotate-180' : ''}"
-													/>
-												</button>
-											{/if}
-										</div>
-									</div>
-
-									{#if grp.dueTasks > 0}
-										<Button
-											size="sm"
-											class="shrink-0 bg-emerald-600 text-white hover:bg-emerald-700"
-											onclick={() => handleRunGroup(grp.groupId)}
-										>
-											<Play class="size-3 fill-current" />
-											{m.today_run_group_btn()}
-										</Button>
-									{/if}
-								</div>
-
-								{#if isExpanded && grp.upcomingSoonRoutines.length > 0}
-									<div class="mt-2 space-y-1.5 border-t pt-2">
-										<p class="text-xs font-medium text-muted-foreground">
-											{m.today_upcoming_pull_hint()}
-										</p>
-										{#each grp.upcomingSoonRoutines as up (up.id)}
-											<div class="flex items-center justify-between gap-2 text-xs">
-												<span class="truncate text-muted-foreground">
-													{up.name}
-													<span class="opacity-70">
-														({up.daysUntilDue === 1
-															? m.today_due_tomorrow()
-															: m.today_due_in_days({ days: String(up.daysUntilDue) })})
-													</span>
-												</span>
-												<form
-													method="POST"
-													action="?/pullToToday"
-													use:enhance={() => {
-														const upId = up.id;
-														const upName = up.name;
-														return async ({ result, update }) => {
-															if (result.type === 'success') {
-																toastWithUndo(
-																	m.routines_pulled_today_toast({ name: upName }),
-																	() => postJson(`/api/routines/${upId}/clear-schedule`),
-																	{
-																		undoSuccessMessage: m.routines_restored_schedule_toast({
-																			name: upName
-																		})
-																	}
-																);
-															}
-															await update();
-														};
-													}}
-												>
-													<input type="hidden" name="id" value={up.id} />
-													<Button type="submit" variant="outline" size="xs">
-														<CalendarPlus class="size-3" />
-														{m.tomorrow_pull_btn()}
-													</Button>
-												</form>
-											</div>
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
-
-			{#if data.today.standaloneUpcomingSoonRoutines.length > 0}
-				<section class="space-y-2 pt-4">
-					<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-						{m.today_upcoming_standalone_heading()}
-					</h3>
-					<div class="space-y-1.5">
-						{#each data.today.standaloneUpcomingSoonRoutines as up (up.id)}
-							<div class="flex items-center justify-between gap-2 text-xs">
-								<a href="/routines/{up.id}" class="truncate font-medium hover:underline">
-									{up.name}
-									<span class="font-normal text-muted-foreground">
-										· {up.daysUntilDue === 1
-											? m.today_due_tomorrow()
-											: m.today_due_in_days({ days: String(up.daysUntilDue) })}
-									</span>
-								</a>
-								<form
-									method="POST"
-									action="?/pullToToday"
-									use:enhance={() => {
-										const upId = up.id;
-										const upName = up.name;
-										return async ({ result, update }) => {
-											if (result.type === 'success') {
-												toastWithUndo(
-													m.routines_pulled_today_toast({ name: upName }),
-													() => postJson(`/api/routines/${upId}/clear-schedule`),
-													{
-														undoSuccessMessage: m.routines_restored_schedule_toast({
-															name: upName
-														})
-													}
-												);
-											}
-											await update();
-										};
-									}}
-								>
-									<input type="hidden" name="id" value={up.id} />
-									<Button type="submit" variant="outline" size="xs">
-										<CalendarPlus class="size-3" />
-										{m.tomorrow_pull_btn()}
-									</Button>
-								</form>
-							</div>
-						{/each}
-					</div>
-				</section>
-			{/if}
+			<TodayRoutineGroupsSidebar
+				groups={filteredRoutineGroups}
+				standaloneUpcomingSoonRoutines={data.today.standaloneUpcomingSoonRoutines}
+				{selectedGroupFilterId}
+				onSelectGroupFilter={(id) => (selectedGroupFilterId = id)}
+				onRunGroup={handleRunGroup}
+			/>
 		</aside>
 	</div>
 </div>
 
-<!-- Dialog: Complete Routine with actual duration -->
-<Dialog.Root
+<LogRoutineDurationDialog
 	open={logDurationTarget !== null}
-	onOpenChange={(isOpen) => {
-		if (!isOpen) logDurationTarget = null;
-	}}
->
-	<Dialog.Content
-		onOpenAutoFocus={(e) => {
-			e.preventDefault();
-			focusInputAfterOpen(() => logDurationMinInputEl, true);
-		}}
-		onkeydown={(e) => submitFormOnModEnter(e, logDurationFormEl)}
-		class="sm:max-w-md"
-	>
-		<Dialog.Header>
-			<Dialog.Title>
-				{m.today_log_duration_title({ title: logDurationTarget?.title ?? '' })}
-			</Dialog.Title>
-			<Dialog.Description>
-				{m.today_log_duration_desc()}
-			</Dialog.Description>
-		</Dialog.Header>
-		<form
-			bind:this={logDurationFormEl}
-			onsubmit={(e) => {
-				e.preventDefault();
-				submitLogDuration();
-			}}
-			class="space-y-4"
-		>
-			<div class="space-y-3 py-1">
-				<div class="space-y-1.5">
-					<Label for="log-dur-min">{m.today_log_duration_label()}</Label>
-					<Input
-						bind:ref={logDurationMinInputEl}
-						id="log-dur-min"
-						type="number"
-						min={1}
-						max={720}
-						bind:value={logDurationMinutes}
-					/>
-				</div>
-				<div class="space-y-1.5">
-					<Label for="log-dur-notes">{m.common_notes()} ({m.common_optional()})</Label>
-					<Input
-						id="log-dur-notes"
-						maxlength={300}
-						placeholder={m.today_log_duration_notes_placeholder()}
-						bind:value={logDurationNotes}
-					/>
-				</div>
-			</div>
-			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (logDurationTarget = null)}>
-					{m.common_cancel()}
-				</Button>
-				<Button type="submit">{m.today_log_duration_submit()}</Button>
-			</Dialog.Footer>
-		</form>
-	</Dialog.Content>
-</Dialog.Root>
+	title={logDurationTarget?.title ?? ''}
+	bind:minutes={logDurationMinutes}
+	bind:notes={logDurationNotes}
+	onSubmit={submitLogDuration}
+	onClose={() => (logDurationTarget = null)}
+/>
 
 <TimePromptDialog
 	open={changeTimeTarget !== null}
