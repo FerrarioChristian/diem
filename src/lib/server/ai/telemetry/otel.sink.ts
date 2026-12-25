@@ -284,9 +284,9 @@ export class OtelTraceSink implements AiTraceSink {
 	}
 
 	async record(event: AiTraceEvent): Promise<void> {
-		const payload = buildOtlpTracePayload(event, this.serviceName, this.projectName);
-		const body = encodeOtlpTracePayload(payload);
 		try {
+			const payload = buildOtlpTracePayload(event, this.serviceName, this.projectName);
+			const body = encodeOtlpTracePayload(payload);
 			const res = await fetch(this.endpoint, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/x-protobuf' },
@@ -297,6 +297,7 @@ export class OtelTraceSink implements AiTraceSink {
 				this.warnedOnce = true;
 				console.warn(`[ai-telemetry] OTLP endpoint ${this.endpoint} returned HTTP ${res.status}`);
 			}
+			await res.body?.cancel();
 		} catch (err) {
 			if (!this.warnedOnce) {
 				this.warnedOnce = true;

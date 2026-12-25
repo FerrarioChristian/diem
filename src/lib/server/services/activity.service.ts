@@ -12,6 +12,7 @@ import { clipSessionSecondsToRange } from '#lib/domain/intervals.js';
 import { computeActivityDetailStats, type ActivityDetailStats } from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import { getOrCreateCategory } from './category.service.js';
+import { stopActivitySession } from './session.service.js';
 import { listTagsForActivities, resolveOrCreateTagIds, type TagRef } from './tag.service.js';
 import {
 	listOpenTodosByActivity,
@@ -411,6 +412,11 @@ export async function setActivityArchived(
 		.returning({ id: activities.id });
 
 	if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
+
+	if (archived) {
+		await stopActivitySession(userId, activityId);
+	}
+
 	return { ok: true };
 }
 

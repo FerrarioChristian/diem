@@ -45,8 +45,9 @@ function assertSafeEndpoint(url: string, label: string): string {
  * Resolves effective System 2 (LLM + MCP) config from persisted user settings,
  * optional unsaved preview overrides (for Settings health checks), and server defaults.
  *
- * Security invariant: server-level secrets (`AI_API_KEY`, `AI_MCP_TOKEN`) are NEVER
- * forwarded to a user-supplied custom URL (prevents credential exfiltration via SSRF).
+ * Security invariant: server-level secrets (`AI_API_KEY`, `AI_MCP_TOKEN`) and saved user
+ * secrets (`saved.llmApiKey`, `saved.mcpToken`) are NEVER forwarded to a different override
+ * host (prevents credential exfiltration via SSRF or preview health checks).
  */
 export function resolveAiConfig(
 	saved?: DecryptedUserAiSettings,
@@ -68,7 +69,14 @@ export function resolveAiConfig(
 		? (override?.enableThinking ?? saved?.llmEnableThinking ?? defaults.llmEnableThinking)
 		: defaults.llmEnableThinking;
 
-	const userLlmKey = useCustomLlm ? override?.apiKey || saved?.llmApiKey || '' : '';
+	const savedLlmBaseUrl =
+		saved?.llmUseCustom && saved.llmBaseUrl
+			? validateAiEndpointUrl(saved.llmBaseUrl).normalized
+			: defaults.llmBaseUrl;
+	const allowSavedLlmKey = !override?.baseUrl || baseUrl === savedLlmBaseUrl;
+	const userLlmKey = useCustomLlm
+		? override?.apiKey || (allowSavedLlmKey ? saved?.llmApiKey : '') || ''
+		: '';
 	const apiKey =
 		userLlmKey || (!isCustomLlmHost && defaults.llmApiKey ? defaults.llmApiKey : 'local-no-key');
 
@@ -79,7 +87,12 @@ export function resolveAiConfig(
 	const mcpUrl = assertSafeEndpoint(rawMcpUrl, 'MCP URL');
 
 	const isCustomMcpHost = mcpUrl !== defaults.mcpUrl;
-	const userMcpToken = override?.mcpToken || saved?.mcpToken || '';
+	const savedMcpUrl =
+		saved?.mcpUseCustomUrl && saved.mcpUrl
+			? validateAiEndpointUrl(saved.mcpUrl).normalized
+			: defaults.mcpUrl;
+	const allowSavedMcpToken = !override?.mcpUrl || mcpUrl === savedMcpUrl;
+	const userMcpToken = override?.mcpToken || (allowSavedMcpToken ? saved?.mcpToken : '') || '';
 	const mcpToken = userMcpToken || (!isCustomMcpHost ? defaults.mcpToken : '');
 
 	return {

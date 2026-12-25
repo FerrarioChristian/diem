@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { verifyOwnedActivityId, verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
@@ -181,17 +181,80 @@ export async function updateRoutine(
 			}
 		}
 
-		await tx.delete(routineChecklistItems).where(eq(routineChecklistItems.routineId, routineId));
-
 		const cleanItems = input.checklistItems.map((s) => s.trim()).filter(Boolean);
-		if (cleanItems.length > 0) {
-			await tx.insert(routineChecklistItems).values(
-				cleanItems.map((label, idx) => ({
-					routineId,
-					label,
-					sortOrder: idx
-				}))
-			);
+		const existingItems = await tx
+			.select({
+				id: routineChecklistItems.id,
+				label: routineChecklistItems.label,
+				sortOrder: routineChecklistItems.sortOrder
+			})
+			.from(routineChecklistItems)
+			.where(eq(routineChecklistItems.routineId, routineId))
+			.orderBy(asc(routineChecklistItems.sortOrder));
+
+		// Preserve existing checklist item UUIDs so active_timers.checked_item_ids stays intact:
+		// 1. Match exact labels first (handles reordering, insertions, deletions).
+		// 2. Match same-index unmatched items second (handles in-place renames).
+		const byLabel = new Map<string, Array<(typeof existingItems)[number]>>();
+		for (const item of existingItems) {
+			const queue = byLabel.get(item.label) ?? [];
+			queue.push(item);
+			byLabel.set(item.label, queue);
+		}
+
+		const matched: Array<(typeof existingItems)[number] | null> = cleanItems.map(() => null);
+		const usedIds = new Set<string>();
+
+		for (let i = 0; i < cleanItems.length; i++) {
+			const queue = byLabel.get(cleanItems[i]);
+			if (queue && queue.length > 0) {
+				const match = queue.shift()!;
+				matched[i] = match;
+				usedIds.add(match.id);
+			}
+		}
+
+		for (let i = 0; i < cleanItems.length; i++) {
+			if (matched[i]) continue;
+			const samePos = existingItems[i];
+			if (samePos && !usedIds.has(samePos.id)) {
+				matched[i] = samePos;
+				usedIds.add(samePos.id);
+			}
+		}
+
+		const idsToDelete = existingItems
+			.filter((item) => !usedIds.has(item.id))
+			.map((item) => item.id);
+		if (idsToDelete.length > 0) {
+			await tx
+				.delete(routineChecklistItems)
+				.where(
+					and(
+						eq(routineChecklistItems.routineId, routineId),
+						inArray(routineChecklistItems.id, idsToDelete)
+					)
+				);
+		}
+
+		const toInsert: Array<{ routineId: string; label: string; sortOrder: number }> = [];
+		for (let i = 0; i < cleanItems.length; i++) {
+			const label = cleanItems[i];
+			const existing = matched[i];
+			if (existing) {
+				if (existing.label !== label || existing.sortOrder !== i) {
+					await tx
+						.update(routineChecklistItems)
+						.set({ label, sortOrder: i })
+						.where(eq(routineChecklistItems.id, existing.id));
+				}
+			} else {
+				toInsert.push({ routineId, label, sortOrder: i });
+			}
+		}
+
+		if (toInsert.length > 0) {
+			await tx.insert(routineChecklistItems).values(toInsert);
 		}
 
 		return { ok: true };

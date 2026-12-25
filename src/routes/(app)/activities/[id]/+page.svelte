@@ -204,6 +204,11 @@
 					<Square class="size-3.5 fill-current" />
 					{m.dashboard_stop_tracking()}
 				</Button>
+			{:else if data.activity.archivedAt}
+				<Button variant="outline" size="sm" onclick={() => archiveForm?.requestSubmit()}>
+					<ArchiveRestore class="size-3.5" />
+					{m.common_restore()}
+				</Button>
 			{:else}
 				<Button
 					size="sm"
