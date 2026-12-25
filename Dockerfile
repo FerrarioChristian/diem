@@ -23,4 +23,6 @@ COPY --from=builder /app/src/lib/server/db/migrate.ts ./src/lib/server/db/migrat
 
 EXPOSE 3000
 
+USER bun
+
 CMD ["sh", "-c", "bun run src/lib/server/db/migrate.ts && exec bun build/index.js"]
