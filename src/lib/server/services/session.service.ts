@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { computeElapsedSeconds } from '#lib/domain/timer.js';
+import { clampOverrideEndAt, computeElapsedSeconds } from '#lib/domain/timer.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	activeTimers,
@@ -704,6 +704,8 @@ export async function stopActivitySession(
 		nextTodoTitle?: string | null;
 		nextTodoPlannedDate?: string | null;
 		nextTodoEstimatedMinutes?: number | null;
+		discard?: boolean;
+		overrideEndAt?: string | null;
 	}
 ): Promise<{ ok: true; sessionId: string } | { ok: false; error: 'NOT_ACTIVE' }> {
 	return db.transaction(async (tx) => {
@@ -731,6 +733,38 @@ export async function stopActivitySession(
 		const now = new Date();
 		let closedSessionId = timer.activeSessionId ?? timer.id;
 
+		if (opts?.discard) {
+			if (timer.activeSessionId) {
+				await tx
+					.delete(activitySessions)
+					.where(
+						and(
+							eq(activitySessions.id, timer.activeSessionId),
+							eq(activitySessions.userId, userId),
+							isNull(activitySessions.endAt)
+						)
+					);
+			}
+			await tx
+				.delete(activeTimers)
+				.where(and(eq(activeTimers.id, timer.id), eq(activeTimers.userId, userId)));
+
+			if (timer.todoId) {
+				await tx
+					.update(activityTodos)
+					.set({ status: 'OPEN' })
+					.where(
+						and(
+							eq(activityTodos.id, timer.todoId),
+							eq(activityTodos.userId, userId),
+							eq(activityTodos.status, 'IN_PROGRESS')
+						)
+					);
+			}
+
+			return { ok: true, sessionId: closedSessionId };
+		}
+
 		if (timer.activeSessionId) {
 			const [seg] = await tx
 				.select({ id: activitySessions.id, startAt: activitySessions.startAt })
@@ -745,7 +779,13 @@ export async function stopActivitySession(
 				.limit(1);
 
 			if (seg) {
-				const endAt = now.getTime() < seg.startAt.getTime() ? seg.startAt : now;
+				const parsedOverride = opts?.overrideEndAt ? new Date(opts.overrideEndAt) : null;
+				const endAt =
+					parsedOverride && Number.isFinite(parsedOverride.getTime())
+						? clampOverrideEndAt(seg.startAt.getTime(), parsedOverride.getTime(), now.getTime())
+						: now.getTime() < seg.startAt.getTime()
+							? seg.startAt
+							: now;
 				await tx
 					.update(activitySessions)
 					.set({

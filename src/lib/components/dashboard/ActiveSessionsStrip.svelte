@@ -1,14 +1,17 @@
 <script lang="ts">
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Play from '@lucide/svelte/icons/play';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Square from '@lucide/svelte/icons/square';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
+	import { isTimerForgotten } from '#lib/domain/timer.js';
+	import { formatClock, formatDuration, formatMinSec } from '#lib/utils/duration.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
@@ -29,7 +32,94 @@
 
 {#if totalActiveCount > 0}
 	{@const nowMs = liveClock.nowMs}
-	<section class="space-y-1.5">
+	{@const forgottenSessions = sessions.filter(
+		(s) =>
+			!timerFlow.isForgottenDismissed(s.id) &&
+			isTimerForgotten(timerFlow.getSessionSnapshot(s, nowMs).elapsedSeconds)
+	)}
+	{@const forgottenRoutines = routineTimer.activeTimers.filter(
+		(rt) =>
+			!timerFlow.isForgottenDismissed(rt.id) &&
+			isTimerForgotten(routineTimer.getElapsedSeconds(rt, nowMs))
+	)}
+	<section class="space-y-2">
+		{#each forgottenSessions as s (s.id)}
+			{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+			<Alert.Root class="border-amber-500/40 bg-amber-500/10">
+				<AlertTriangle class="size-4 text-amber-600 dark:text-amber-400" />
+				<Alert.Title>{m.timer_forgotten_title()}</Alert.Title>
+				<Alert.Description class="space-y-2">
+					<p>
+						{m.timer_forgotten_desc({
+							name: s.activityName,
+							duration: formatDuration(snap.elapsedSeconds)
+						})}
+					</p>
+					<div class="flex flex-wrap items-center gap-1.5">
+						<Button
+							size="xs"
+							variant="default"
+							disabled={timerFlow.busy}
+							onclick={() => timerFlow.requestStop(s, { adjustDuration: true })}
+						>
+							{m.timer_forgotten_fix_stop()}
+						</Button>
+						<Button
+							size="xs"
+							variant="outline"
+							class="text-destructive hover:text-destructive"
+							disabled={timerFlow.busy}
+							onclick={() => void timerFlow.discardSession(s)}
+						>
+							{m.timer_discard()}
+						</Button>
+						<Button size="xs" variant="ghost" onclick={() => timerFlow.dismissForgotten(s.id)}>
+							{m.timer_forgotten_ignore()}
+						</Button>
+					</div>
+				</Alert.Description>
+			</Alert.Root>
+		{/each}
+
+		{#each forgottenRoutines as rt (rt.id)}
+			{@const elapsed = routineTimer.getElapsedSeconds(rt, nowMs)}
+			<Alert.Root class="border-amber-500/40 bg-amber-500/10">
+				<AlertTriangle class="size-4 text-amber-600 dark:text-amber-400" />
+				<Alert.Title>{m.timer_forgotten_title()}</Alert.Title>
+				<Alert.Description class="space-y-2">
+					<p>
+						{m.timer_forgotten_desc({
+							name: rt.routineName,
+							duration: formatDuration(elapsed)
+						})}
+					</p>
+					<div class="flex flex-wrap items-center gap-1.5">
+						<Button
+							size="xs"
+							variant="default"
+							disabled={routineTimer.busyRoutineId === rt.routineId}
+							onclick={() =>
+								void routineTimer.complete(rt.routineId, Math.max(1, rt.estimatedMinutes) * 60)}
+						>
+							{m.timer_forgotten_complete_estimate({ minutes: String(rt.estimatedMinutes) })}
+						</Button>
+						<Button
+							size="xs"
+							variant="outline"
+							class="text-destructive hover:text-destructive"
+							disabled={routineTimer.busyRoutineId === rt.routineId}
+							onclick={() => void routineTimer.discard(rt.routineId)}
+						>
+							{m.timer_discard()}
+						</Button>
+						<Button size="xs" variant="ghost" onclick={() => timerFlow.dismissForgotten(rt.id)}>
+							{m.timer_forgotten_ignore()}
+						</Button>
+					</div>
+				</Alert.Description>
+			</Alert.Root>
+		{/each}
+
 		<div class="flex items-center gap-1.5">
 			<span class="size-1.5 animate-pulse rounded-full bg-emerald-500"></span>
 			<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">

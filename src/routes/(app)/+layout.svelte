@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import AppSidebar from '#lib/components/layout/AppSidebar.svelte';
+	import DocumentTitleSync from '#lib/components/layout/DocumentTitleSync.svelte';
 	import TopHeader from '#lib/components/layout/TopHeader.svelte';
 	import PomodoroOverlay from '#lib/components/layout/PomodoroOverlay.svelte';
 	import RoutineTimerDialog from '#lib/components/routines/RoutineTimerDialog.svelte';
@@ -60,6 +61,7 @@
 </Sidebar.Provider>
 
 <CommandPalette activities={data.quickJumpActivities} routines={data.quickJumpRoutines} />
+<DocumentTitleSync />
 <AiAssistantSheet />
 <ShortcutsCheatsheetDialog />
 <PomodoroOverlay />

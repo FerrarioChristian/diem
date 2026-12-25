@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Check from '@lucide/svelte/icons/check';
 	import Square from '@lucide/svelte/icons/square';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -11,13 +13,17 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import DatePicker from '#lib/components/shared/DatePicker.svelte';
+	import { isTimerForgotten, toEpochMs } from '#lib/domain/timer.js';
 	import { isMacPlatform } from '#lib/shortcuts/format.js';
 	import { focusInputAfterOpen, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
 	import { formatClock } from '#lib/utils/duration.js';
+	import { getIntlLocale } from '#lib/utils/i18n.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ParaglideMessage } from '@inlang/paraglide-js-svelte';
+
+	const DURATION_PRESETS = [15, 30, 60, 90, 120];
 
 	let notes = $state('');
 	const completedTodoIds = new SvelteSet<string>();
@@ -25,18 +31,50 @@
 	let nextTodoTitle = $state('');
 	let nextTodoPlannedDate = $state('');
 	let nextTodoEstimatedMinutes = $state('');
+	let adjustDuration = $state(false);
+	let adjustedMinutes = $state(60);
 	let formEl = $state<HTMLFormElement | undefined>(undefined);
 	let notesEl = $state<HTMLTextAreaElement | null>(null);
 	let modSymbol = $derived(typeof document !== 'undefined' && isMacPlatform() ? '⌘↵' : 'Ctrl↵');
 
+	let elapsedSeconds = $derived(
+		timerFlow.wrapUpDialogOpen && timerFlow.stoppingSession
+			? timerFlow.getSessionSnapshot(timerFlow.stoppingSession, liveClock.nowMs).elapsedSeconds
+			: 0
+	);
+
+	let isForgotten = $derived(isTimerForgotten(elapsedSeconds));
+	let canOverrideSegment = $derived(Boolean(timerFlow.stoppingSession?.segmentStartedAt));
+
+	let calculatedEndPreview = $derived.by(() => {
+		const segStartMs = toEpochMs(timerFlow.stoppingSession?.segmentStartedAt);
+		if (segStartMs === null || !adjustDuration) return null;
+		const safeMins = Math.max(1, Math.min(720, Math.round(Number(adjustedMinutes) || 1)));
+		const targetMs = Math.min(Date.now(), segStartMs + safeMins * 60_000);
+		return new Date(targetMs).toLocaleTimeString(getIntlLocale(), {
+			hour: '2-digit',
+			minute: '2-digit'
+		});
+	});
+
+	let wasOpen = false;
 	$effect(() => {
-		if (!timerFlow.wrapUpDialogOpen) return;
-		notes = '';
-		completedTodoIds.clear();
-		markPlanItemDone = false;
-		nextTodoTitle = '';
-		nextTodoPlannedDate = '';
-		nextTodoEstimatedMinutes = '';
+		if (timerFlow.wrapUpDialogOpen && !wasOpen) {
+			notes = '';
+			completedTodoIds.clear();
+			markPlanItemDone = false;
+			nextTodoTitle = '';
+			nextTodoPlannedDate = '';
+			nextTodoEstimatedMinutes = '';
+			const sess = timerFlow.stoppingSession;
+			const snap = sess ? timerFlow.getSessionSnapshot(sess, Date.now()) : null;
+			const forgotten = snap ? isTimerForgotten(snap.elapsedSeconds) : false;
+			adjustDuration = Boolean(
+				sess?.segmentStartedAt && (timerFlow.adjustDurationMode || forgotten)
+			);
+			adjustedMinutes = sess?.pomodoroDurationMinutes ?? 60;
+		}
+		wasOpen = timerFlow.wrapUpDialogOpen;
 	});
 
 	let openTodos = $derived(timerFlow.stoppingSession?.openTodos ?? []);
@@ -49,30 +87,30 @@
 		}
 	}
 
-	let elapsedSeconds = $derived(
-		timerFlow.wrapUpDialogOpen && timerFlow.stoppingSession
-			? Math.max(
-					0,
-					Math.floor(
-						(liveClock.nowMs - new Date(timerFlow.stoppingSession.startAt).getTime()) / 1000
-					)
-				)
-			: 0
-	);
+	function buildOverrideEndAt(): string | null {
+		if (!adjustDuration || !timerFlow.stoppingSession?.segmentStartedAt) return null;
+		const segStartMs = toEpochMs(timerFlow.stoppingSession.segmentStartedAt);
+		if (segStartMs === null) return null;
+		const safeMins = Math.max(1, Math.min(720, Math.round(Number(adjustedMinutes) || 1)));
+		const targetMs = Math.min(Date.now(), segStartMs + safeMins * 60_000);
+		return new Date(targetMs).toISOString();
+	}
 
 	function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		const est = nextTodoEstimatedMinutes.trim() ? Number(nextTodoEstimatedMinutes) : null;
 		const selectedIds = [...completedTodoIds];
 		const focusedTodoId = timerFlow.stoppingSession?.todoId ?? null;
-		timerFlow.confirmStop({
+		const overrideEndAt = buildOverrideEndAt();
+		void timerFlow.confirmStop({
 			notes: notes.trim() || null,
 			markTodoDone: Boolean(focusedTodoId && completedTodoIds.has(focusedTodoId)),
 			completedTodoIds: selectedIds,
 			markPlanItemDone,
 			nextTodoTitle: nextTodoTitle.trim() || null,
 			nextTodoPlannedDate: nextTodoPlannedDate.trim() || null,
-			nextTodoEstimatedMinutes: est && Number.isFinite(est) && est > 0 ? est : null
+			nextTodoEstimatedMinutes: est && Number.isFinite(est) && est > 0 ? est : null,
+			...(overrideEndAt ? { overrideEndAt } : {})
 		});
 	}
 </script>
@@ -90,7 +128,12 @@
 			<Dialog.Header class="min-w-0">
 				<div class="flex min-w-0 items-center justify-between gap-2 pr-6">
 					<Dialog.Title>{m.session_wrap_title()}</Dialog.Title>
-					<Badge variant="secondary" class="shrink-0 font-mono tabular-nums">
+					<Badge
+						variant="secondary"
+						class="shrink-0 font-mono tabular-nums {isForgotten
+							? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+							: ''}"
+					>
 						{formatClock(elapsedSeconds)}
 					</Badge>
 				</div>
@@ -103,6 +146,67 @@
 			</Dialog.Header>
 
 			<form bind:this={formEl} onsubmit={handleSave} class="min-w-0 space-y-4 pt-1">
+				{#if (isForgotten || adjustDuration) && canOverrideSegment}
+					<div
+						class="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+					>
+						<div class="flex items-start gap-2">
+							<AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+							<div class="min-w-0 flex-1 space-y-1">
+								<p class="font-medium text-amber-900 dark:text-amber-200">
+									{m.timer_forgotten_title()}
+								</p>
+								<p class="text-xs text-amber-800/80 dark:text-amber-300/80">
+									{m.timer_forgotten_wrap_hint()}
+								</p>
+							</div>
+						</div>
+
+						<label class="flex cursor-pointer items-center gap-2 text-xs font-medium">
+							<Checkbox
+								checked={adjustDuration}
+								onCheckedChange={(v) => (adjustDuration = Boolean(v))}
+							/>
+							<span>{m.timer_forgotten_adjust_checkbox()}</span>
+						</label>
+
+						{#if adjustDuration}
+							<div class="space-y-2 pt-0.5">
+								<div class="flex flex-wrap items-center gap-1.5">
+									{#each DURATION_PRESETS as mins (mins)}
+										<Button
+											type="button"
+											size="xs"
+											variant={adjustedMinutes === mins ? 'default' : 'outline'}
+											onclick={() => (adjustedMinutes = mins)}
+										>
+											{mins}m
+										</Button>
+									{/each}
+								</div>
+								<div class="flex items-center gap-2">
+									<Label for="wrap-override-mins" class="shrink-0 text-xs">
+										{m.timer_forgotten_actual_minutes()}
+									</Label>
+									<Input
+										id="wrap-override-mins"
+										type="number"
+										min={1}
+										max={720}
+										bind:value={adjustedMinutes}
+										class="h-8 w-24 tabular-nums"
+									/>
+									{#if calculatedEndPreview}
+										<span class="text-xs text-muted-foreground tabular-nums">
+											{m.timer_forgotten_end_preview({ time: calculatedEndPreview })}
+										</span>
+									{/if}
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
+
 				<div class="space-y-1.5">
 					<Label for="wrap-notes">{m.session_wrap_notes_label()}</Label>
 					<Textarea
@@ -215,15 +319,30 @@
 				</div>
 
 				<Dialog.Footer class="flex-wrap justify-between gap-2 sm:justify-between">
-					<Button
-						type="button"
-						variant="ghost"
-						disabled={timerFlow.busy}
-						onclick={() => timerFlow.confirmStop()}
-					>
-						<Square class="size-3.5 fill-current" />
-						{m.session_wrap_skip_stop()}
-					</Button>
+					<div class="flex items-center gap-1">
+						{#if isForgotten}
+							<Button
+								type="button"
+								variant="ghost"
+								class="text-destructive hover:text-destructive"
+								disabled={timerFlow.busy}
+								onclick={() => void timerFlow.confirmStop({ discard: true })}
+							>
+								<Trash2 class="size-3.5" />
+								{m.timer_discard()}
+							</Button>
+						{:else}
+							<Button
+								type="button"
+								variant="ghost"
+								disabled={timerFlow.busy}
+								onclick={() => void timerFlow.confirmStop()}
+							>
+								<Square class="size-3.5 fill-current" />
+								{m.session_wrap_skip_stop()}
+							</Button>
+						{/if}
+					</div>
 					<Button type="submit" disabled={timerFlow.busy}>
 						<Check class="size-4" />
 						{m.session_wrap_save_stop()}

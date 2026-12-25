@@ -4,11 +4,18 @@ import * as m from '#lib/paraglide/messages.js';
 import type { FocusLevel } from '#lib/domain/focus.js';
 import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 import type { CompactTodoRef } from '#lib/server/services/todo.service.js';
-import { computeTimerSnapshot, toEpochMs, type TimerStatus } from '#lib/domain/timer.js';
+import {
+	computeCountdownSnapshot,
+	computeTimerSnapshot,
+	toEpochMs,
+	type TimerStatus
+} from '#lib/domain/timer.js';
+import { timerAlerts } from '#lib/client/timer-alerts.svelte.js';
 import { liveClock } from './clock.svelte.js';
 import { timerFlow } from './timer-flow.svelte.js';
 
 export type PomodoroStatus = 'idle' | TimerStatus;
+export type PomodoroBreakKind = 'short' | 'long';
 
 export interface OpenPomodoroOptions {
 	focusLevel?: FocusLevel;
@@ -27,6 +34,47 @@ export interface DirectPomodoroTarget {
 	defaultMinutes?: number;
 }
 
+export interface PomodoroBreakState {
+	kind: PomodoroBreakKind;
+	endAtMs: number;
+	totalSeconds: number;
+	resumeTarget: DirectPomodoroTarget | null;
+}
+
+const CYCLES_STORAGE_KEY = 'diem:pomo-cycles:v1';
+
+function getTodayKey(): string {
+	const d = new Date();
+	const y = d.getFullYear();
+	const mo = String(d.getMonth() + 1).padStart(2, '0');
+	const day = String(d.getDate()).padStart(2, '0');
+	return `${y}-${mo}-${day}`;
+}
+
+function loadTodayCycleCount(): number {
+	if (typeof window === 'undefined') return 0;
+	try {
+		const raw = window.localStorage.getItem(CYCLES_STORAGE_KEY);
+		if (!raw) return 0;
+		const parsed = JSON.parse(raw) as { date?: string; count?: number };
+		if (parsed.date === getTodayKey() && typeof parsed.count === 'number' && parsed.count >= 0) {
+			return Math.floor(parsed.count);
+		}
+	} catch {
+		// Ignore storage errors
+	}
+	return 0;
+}
+
+function persistTodayCycleCount(count: number) {
+	if (typeof window === 'undefined') return;
+	try {
+		window.localStorage.setItem(CYCLES_STORAGE_KEY, JSON.stringify({ date: getTodayKey(), count }));
+	} catch {
+		// Ignore storage errors
+	}
+}
+
 class PomodoroStore {
 	open = $state(false);
 	activityId = $state<string | null>(null);
@@ -37,6 +85,9 @@ class PomodoroStore {
 	preselectedTodoId = $state<string | null | undefined>(undefined);
 	draftMinutes = $state(25);
 	busy = $state(false);
+
+	completedCyclesToday = $state(loadTodayCycleCount());
+	breakState = $state<PomodoroBreakState | null>(null);
 
 	/** Active DB timers (running or paused) that currently carry a countdown. */
 	get activeSessions(): ActiveSessionView[] {
@@ -55,6 +106,48 @@ class PomodoroStore {
 		}
 		if (!this.activityId) return null;
 		return this.activeSessions.find((s) => s.activityId === this.activityId) ?? null;
+	}
+
+	get isBreakActive(): boolean {
+		return this.breakState !== null;
+	}
+
+	get breakSnapshot() {
+		if (!this.breakState) return null;
+		return computeCountdownSnapshot({
+			endAtMs: this.breakState.endAtMs,
+			totalSeconds: this.breakState.totalSeconds,
+			nowMs: liveClock.nowMs
+		});
+	}
+
+	get breakRemainingSeconds(): number {
+		return this.breakSnapshot?.remainingSeconds ?? 0;
+	}
+
+	get breakProgressPercent(): number {
+		return this.breakSnapshot?.progressPercent ?? 0;
+	}
+
+	get breakStatus(): 'idle' | 'running' | 'completed' {
+		return this.breakSnapshot?.status ?? 'idle';
+	}
+
+	get cyclesBeforeLongBreak(): number {
+		return timerAlerts.cyclesBeforeLongBreak;
+	}
+
+	get nextBreakKind(): PomodoroBreakKind {
+		const threshold = this.cyclesBeforeLongBreak;
+		return this.completedCyclesToday > 0 && this.completedCyclesToday % threshold === 0
+			? 'long'
+			: 'short';
+	}
+
+	get nextBreakMinutes(): number {
+		return this.nextBreakKind === 'long'
+			? timerAlerts.longBreakMinutes
+			: timerAlerts.shortBreakMinutes;
 	}
 
 	getSnapshotForSession(session: ActiveSessionView, nowMs?: number) {
@@ -95,6 +188,109 @@ class PomodoroStore {
 		return this.getSnapshotForSession(sess).progressPercent;
 	}
 
+	recordCompletedCycle() {
+		const refreshed = loadTodayCycleCount();
+		const next = Math.max(this.completedCyclesToday, refreshed) + 1;
+		this.completedCyclesToday = next;
+		persistTodayCycleCount(next);
+	}
+
+	openBreak() {
+		if (!this.breakState) return;
+		this.open = true;
+	}
+
+	startBreak(kind?: PomodoroBreakKind, resumeTarget?: DirectPomodoroTarget | null) {
+		const resolvedKind = kind ?? this.nextBreakKind;
+		const mins =
+			resolvedKind === 'long' ? timerAlerts.longBreakMinutes : timerAlerts.shortBreakMinutes;
+		const totalSeconds = Math.max(60, mins * 60);
+		this.breakState = {
+			kind: resolvedKind,
+			endAtMs: Date.now() + totalSeconds * 1000,
+			totalSeconds,
+			resumeTarget: resumeTarget ?? this.buildCurrentResumeTarget()
+		};
+		this.open = true;
+	}
+
+	extendBreak(extraMinutes = 2) {
+		if (!this.breakState) return;
+		const extraSec = Math.max(1, Math.round(extraMinutes)) * 60;
+		const baseEnd = Math.max(Date.now(), this.breakState.endAtMs);
+		this.breakState = {
+			...this.breakState,
+			endAtMs: baseEnd + extraSec * 1000,
+			totalSeconds: this.breakState.totalSeconds + extraSec
+		};
+	}
+
+	skipBreak() {
+		this.breakState = null;
+		this.open = false;
+	}
+
+	async resumeAfterBreak() {
+		const target = this.breakState?.resumeTarget ?? null;
+		this.breakState = null;
+		if (!target) {
+			this.open = false;
+			return;
+		}
+		if (target.planItemId) {
+			this.openForPlanItem(target.planItemId, target.activityName, {
+				activityId: target.activityId,
+				focusLevel: target.focusLevel,
+				defaultMinutes: target.defaultMinutes ?? 25
+			});
+		} else if (target.activityId) {
+			this.openForActivity(target.activityId, target.activityName, {
+				focusLevel: target.focusLevel,
+				openTodos: target.openTodos,
+				preselectedTodoId: target.preselectedTodoId,
+				defaultMinutes: target.defaultMinutes ?? 25
+			});
+		}
+		await this.start();
+	}
+
+	async saveAndStartBreak(kind?: PomodoroBreakKind) {
+		const targetId = this.selectedTargetId;
+		if (!targetId || this.busy) return;
+		const resumeTarget = this.buildCurrentResumeTarget();
+		const activityName = this.activityName;
+		this.busy = true;
+		try {
+			const res = await fetch(`/api/sessions/${targetId}/stop`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{}'
+			});
+			if (!res.ok) {
+				toast.error(m.timer_stop_error());
+				return;
+			}
+			toast.success(m.timer_stopped_toast({ name: activityName }));
+			await invalidateAll();
+			this.startBreak(kind, resumeTarget);
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	private buildCurrentResumeTarget(): DirectPomodoroTarget | null {
+		if (!this.planItemId && !this.activityId) return null;
+		return {
+			activityId: this.activityId,
+			planItemId: this.planItemId,
+			activityName: this.activityName,
+			focusLevel: this.focusLevel,
+			openTodos: this.openTodos,
+			preselectedTodoId: this.preselectedTodoId,
+			defaultMinutes: this.durationMinutes
+		};
+	}
+
 	isTrackingActivity(activityId: string): boolean {
 		return this.activeSessions.some((s) => s.activityId === activityId);
 	}
@@ -116,6 +312,7 @@ class PomodoroStore {
 	}
 
 	openForSession(session: ActiveSessionView) {
+		this.breakState = null;
 		if (session.planItemId) {
 			this.openForPlanItem(session.planItemId, session.activityName, {
 				activityId: session.activityId,
@@ -133,6 +330,7 @@ class PomodoroStore {
 	}
 
 	openForActivity(activityId: string, activityName: string, opts?: OpenPomodoroOptions) {
+		this.breakState = null;
 		this.activityId = activityId;
 		this.planItemId = null;
 		this.activityName = activityName;
@@ -150,6 +348,7 @@ class PomodoroStore {
 		title: string,
 		opts?: { activityId?: string | null; focusLevel?: FocusLevel; defaultMinutes?: number }
 	) {
+		this.breakState = null;
 		this.planItemId = planItemId;
 		this.activityId = opts?.activityId ?? null;
 		this.activityName = title;
@@ -195,6 +394,7 @@ class PomodoroStore {
 	async start() {
 		const targetId = this.selectedTargetId;
 		if (!targetId || this.busy) return;
+		this.breakState = null;
 		const actId = this.activityId;
 		const planId = this.planItemId;
 		const actName = this.activityName;

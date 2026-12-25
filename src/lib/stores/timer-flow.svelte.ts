@@ -1,5 +1,6 @@
 import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
+import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
 import { computeTimerSnapshot, toEpochMs } from '#lib/domain/timer.js';
@@ -72,6 +73,18 @@ class TimerFlowStore {
 	// Stop Session Wrap-Up dialog
 	wrapUpDialogOpen = $state(false);
 	stoppingSession = $state<ActiveSessionView | null>(null);
+	adjustDurationMode = $state(false);
+
+	// Forgotten-timer banners dismissed for the current browser session
+	private dismissedForgottenIds = new SvelteSet<string>();
+
+	dismissForgotten(id: string) {
+		this.dismissedForgottenIds.add(id);
+	}
+
+	isForgottenDismissed(id: string): boolean {
+		return this.dismissedForgottenIds.has(id);
+	}
 
 	/** Live DB-backed active sessions directly from SvelteKit's reactive layout data. */
 	get activeSessions(): ActiveSessionView[] {
@@ -298,9 +311,37 @@ class TimerFlowStore {
 		}
 	}
 
-	requestStop(session: ActiveSessionView) {
+	requestStop(session: ActiveSessionView, opts?: { adjustDuration?: boolean }) {
 		this.stoppingSession = session;
+		this.adjustDurationMode = Boolean(opts?.adjustDuration);
 		this.wrapUpDialogOpen = true;
+	}
+
+	async discardSession(session: ActiveSessionView): Promise<boolean> {
+		const targetId = session.activityId ?? session.planItemId ?? session.id;
+		if (!targetId || this.busy) return false;
+		this.busy = true;
+		try {
+			const res = await fetch(`/api/sessions/${targetId}/stop`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ discard: true })
+			});
+			if (res.ok) {
+				toast(m.timer_discarded_toast({ name: session.activityName }));
+				if (this.stoppingSession?.id === session.id) {
+					this.wrapUpDialogOpen = false;
+					this.stoppingSession = null;
+					this.adjustDurationMode = false;
+				}
+				await invalidateAll();
+				return true;
+			}
+			toast.error(m.timer_stop_error());
+			return false;
+		} finally {
+			this.busy = false;
+		}
 	}
 
 	getSessionSnapshot(session: ActiveSessionView, nowMs?: number) {
@@ -405,6 +446,8 @@ class TimerFlowStore {
 		nextTodoTitle?: string | null;
 		nextTodoPlannedDate?: string | null;
 		nextTodoEstimatedMinutes?: number | null;
+		discard?: boolean;
+		overrideEndAt?: string | null;
 	}) {
 		if (!this.stoppingSession || this.busy) return;
 		const session = this.stoppingSession;
@@ -418,9 +461,14 @@ class TimerFlowStore {
 				body: JSON.stringify(opts ?? {})
 			});
 			if (res.ok) {
-				toast.success(m.timer_stopped_toast({ name: session.activityName }));
+				toast.success(
+					opts?.discard
+						? m.timer_discarded_toast({ name: session.activityName })
+						: m.timer_stopped_toast({ name: session.activityName })
+				);
 				this.wrapUpDialogOpen = false;
 				this.stoppingSession = null;
+				this.adjustDurationMode = false;
 				await invalidateAll();
 			} else {
 				toast.error(m.timer_stop_error());

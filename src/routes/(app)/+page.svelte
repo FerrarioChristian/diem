@@ -19,10 +19,13 @@
 	import TodayQuickStartCard from '#lib/components/dashboard/TodayQuickStartCard.svelte';
 	import TodayRoutineGroupsSidebar from '#lib/components/dashboard/TodayRoutineGroupsSidebar.svelte';
 	import LogRoutineDurationDialog from '#lib/components/dashboard/LogRoutineDurationDialog.svelte';
+	import PlanItemDialog from '#lib/components/calendar/PlanItemDialog.svelte';
 	import SessionRunnerDialog from '#lib/components/routines/SessionRunnerDialog.svelte';
 	import SleepLogDialog from '#lib/components/sleep/SleepLogDialog.svelte';
 	import ScheduleSettingsDialog from '#lib/components/sleep/ScheduleSettingsDialog.svelte';
-	import { addDays } from '#lib/utils/date.js';
+	import { computeDailyBudget } from '#lib/domain/budget.js';
+	import { getDayCycleOffsetMinutes } from '#lib/domain/day-cycle.js';
+	import { addDays, formatLocalTimeHm } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, postJson, toastWithUndo } from '#lib/client/toast.js';
@@ -35,6 +38,7 @@
 		toggleItemAllowOverlap
 	} from '#lib/client/schedule-actions.js';
 	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
+	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -58,6 +62,7 @@
 
 	let sleepDialogOpen = $state(false);
 	let scheduleDialogOpen = $state(false);
+	let quickAddOpen = $state(false);
 	let runnerSession = $state<RoutineSessionSummary | null>(null);
 	let runnerOpen = $state(false);
 
@@ -283,6 +288,12 @@
 		}
 	});
 
+	useShortcuts({
+		'page.create': () => {
+			quickAddOpen = true;
+		}
+	});
+
 	useShortcuts(
 		{
 			'list.clear': () => {
@@ -366,12 +377,51 @@
 		{ when: () => agendaNav.selectedItem !== null }
 	);
 
+	// Live minute-by-minute clock for DailyBudgetCard and "Up Next"
+	let liveCurrentTimeHHMM = $derived.by(() => {
+		const tz = data.user?.timezone;
+		if (!tz) return data.today.currentTimeHHMM;
+		return formatLocalTimeHm(new Date(liveClock.minuteMs), tz);
+	});
+
+	let liveDayOffsetMinutes = $derived(
+		getDayCycleOffsetMinutes(liveCurrentTimeHHMM, data.today.dayCycle.rolloverMinutes)
+	);
+
+	let liveBudget = $derived.by(() => {
+		const ctx = data.today.budgetContext;
+		const elapsedSinceLoadSec = Math.max(
+			0,
+			Math.floor((liveClock.minuteMs - ctx.computedAtMs) / 1000)
+		);
+		const runningActivitiesCount = timerFlow.activeSessions.filter(
+			(s) => s.segmentStartedAt !== null
+		).length;
+		const runningRoutinesCount = routineTimer.activeTimers.filter(
+			(rt) => rt.segmentStartedAt !== null
+		).length;
+		const totalRunning = runningActivitiesCount + runningRoutinesCount;
+		const wallDelta = totalRunning > 0 ? elapsedSinceLoadSec : 0;
+		const rawDelta = totalRunning * elapsedSinceLoadSec;
+
+		return computeDailyBudget({
+			wakeTime: data.today.schedule.wakeTime,
+			bedTime: data.today.schedule.bedTime,
+			effectiveWakeTime: ctx.effectiveWakeTime,
+			currentTimeHHMM: liveCurrentTimeHHMM,
+			rolloverMinutes: data.today.dayCycle.rolloverMinutes,
+			sleepTargetMinutes: data.today.schedule.sleepTargetMinutes,
+			loggedSleepMinutes: ctx.loggedSleepMinutes,
+			trackedWallClockSeconds: ctx.trackedWallClockSeconds + wallDelta,
+			trackedRawSeconds: ctx.trackedRawSeconds + rawDelta,
+			committedItems: ctx.committedItems
+		});
+	});
+
 	let nextScheduledId = $derived(
 		filteredScheduled.find(
 			(i) =>
-				!i.completed &&
-				i.dayOffsetMinutes !== null &&
-				i.dayOffsetMinutes >= data.today.dayCycle.currentDayOffsetMinutes
+				!i.completed && i.dayOffsetMinutes !== null && i.dayOffsetMinutes >= liveDayOffsetMinutes
 		)?.id ??
 			filteredScheduled[0]?.id ??
 			null
@@ -695,6 +745,16 @@
 		}
 	}
 
+	async function reopenPlanItem(planItemId: string, title: string) {
+		const ok = await postJson(`/api/plan-items/${planItemId}/toggle`);
+		if (ok) {
+			await invalidateAll();
+			toast(m.todos_reopened_toast({ title }));
+		} else {
+			toast.error(m.today_update_item_error());
+		}
+	}
+
 	async function handleDeletePlanItem(item: TodayAgendaItem) {
 		if (!item.planItemId) return;
 		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
@@ -718,11 +778,12 @@
 		formattedDate={formattedToday}
 		isAfterMidnightNow={data.today.dayCycle.isAfterMidnightNow}
 		rolloverHHMM={data.today.dayCycle.rolloverHHMM}
-		budget={data.today.budget}
+		budget={liveBudget}
 		wakeTime={data.today.schedule.wakeTime}
 		bedTime={data.today.schedule.bedTime}
 		onOpenSchedule={() => (scheduleDialogOpen = true)}
 		onOpenSleep={() => (sleepDialogOpen = true)}
+		onQuickAdd={() => (quickAddOpen = true)}
 	/>
 
 	{#if !data.today.sleep.todayLog}
@@ -888,8 +949,10 @@
 			<TodayCompletedSection
 				completedRoutines={data.today.completedRoutinesToday}
 				completedTodos={data.today.completedTodosToday}
+				completedPlanItems={data.today.completedPlanItemsToday}
 				onUndoRoutine={undoRoutineCompletion}
 				onReopenTodo={reopenTodo}
+				onReopenPlanItem={reopenPlanItem}
 			/>
 		</div>
 
@@ -983,4 +1046,15 @@
 	currentBedTime={data.today.schedule.bedTime}
 	currentSleepTargetMinutes={data.today.schedule.sleepTargetMinutes}
 	onClose={() => (scheduleDialogOpen = false)}
+/>
+
+<PlanItemDialog
+	bind:open={quickAddOpen}
+	defaultDate={data.today.todayStr}
+	lockDate
+	dialogTitle={m.today_quick_add_title()}
+	dialogDescription={m.today_quick_add_desc({ date: formattedToday })}
+	activities={data.today.quickActivities}
+	categories={data.today.categories}
+	onClose={() => (quickAddOpen = false)}
 />

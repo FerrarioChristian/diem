@@ -14,6 +14,10 @@ export const todoSchema = z.object({
 	focusLevelOverride: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional().nullable()
 });
 
+export const createTodoApiSchema = todoSchema.extend({
+	activityId: uuidSchema
+});
+
 export const startSessionApiSchema = z
 	.object({
 		activityId: uuidSchema.optional().nullable(),
@@ -43,5 +47,7 @@ export const stopSessionWrapUpSchema = z.object({
 	nextTodoEstimatedMinutes: z.preprocess(
 		(v) => (v === '' || v === null || v === undefined ? null : Number(v)),
 		z.number().int().min(1).max(720).nullable().optional()
-	)
+	),
+	discard: z.boolean().optional(),
+	overrideEndAt: z.iso.datetime().optional().nullable()
 });

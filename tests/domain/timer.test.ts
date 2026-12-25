@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	FORGOTTEN_TIMER_THRESHOLD_SECONDS,
+	clampOverrideEndAt,
 	computeCountdownSnapshot,
 	computeElapsedSeconds,
 	computeTimerSnapshot,
 	createCompletionTracker,
+	isTimerForgotten,
 	toEpochMs
 } from '#lib/domain/timer.js';
 
@@ -119,5 +122,29 @@ describe('timer domain engine', () => {
 		expect(tracker.evaluate([{ key: 'live:2', remainingSeconds: 0, overdueSeconds: 2 }])).toEqual([
 			'live:2'
 		]);
+	});
+
+	test('isTimerForgotten flags timers at or above the 8-hour threshold', () => {
+		expect(FORGOTTEN_TIMER_THRESHOLD_SECONDS).toBe(28_800);
+		expect(isTimerForgotten(28_799)).toBe(false);
+		expect(isTimerForgotten(28_800)).toBe(true);
+		expect(isTimerForgotten(40_000)).toBe(true);
+		expect(isTimerForgotten(Number.NaN)).toBe(false);
+		expect(isTimerForgotten(3600, 3600)).toBe(true);
+	});
+
+	test('clampOverrideEndAt keeps adjusted end timestamp within [segmentStart, now]', () => {
+		const start = Date.parse('2026-12-25T08:00:00.000Z');
+		const now = Date.parse('2026-12-25T20:00:00.000Z');
+
+		// Valid override within bounds
+		const mid = Date.parse('2026-12-25T09:30:00.000Z');
+		expect(clampOverrideEndAt(start, mid, now).getTime()).toBe(mid);
+
+		// Override before start clamps to start
+		expect(clampOverrideEndAt(start, start - 60_000, now).getTime()).toBe(start);
+
+		// Override in the future clamps to now
+		expect(clampOverrideEndAt(start, now + 600_000, now).getTime()).toBe(now);
 	});
 });

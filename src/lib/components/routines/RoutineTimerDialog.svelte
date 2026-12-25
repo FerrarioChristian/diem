@@ -12,6 +12,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { timerAlerts } from '#lib/client/timer-alerts.svelte.js';
 	import { createModalKeymap } from '#lib/shortcuts/dialog.js';
 	import { createCompletionTracker } from '#lib/domain/timer.js';
 	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
@@ -117,7 +118,10 @@
 		for (const key of completionTracker.evaluate(items)) {
 			const t = byKey[key];
 			if (!t) continue;
-			toast.success(m.routine_timer_countdown_finished({ name: t.routineName }));
+			timerAlerts.playChime('work_done');
+			const msg = m.routine_timer_countdown_finished({ name: t.routineName });
+			timerAlerts.sendNotification(t.routineName, msg, `routine-${t.routineId}`);
+			toast.success(msg);
 			routineTimer.openActiveById(t.routineId);
 		}
 	});

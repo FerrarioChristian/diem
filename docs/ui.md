@@ -42,3 +42,15 @@ To prevent visual clutter and color collisions:
 - **Single source of truth for row menus**: Never duplicate item lists between `DropdownMenu.Content` and `ContextMenu.Content` — always render shared entries via `src/lib/components/shared/ActionMenuItems.svelte`.
 - Remember Svelte 5 `{@const}` must be an immediate child of `{#if}`, `{#each}`, `{#snippet}`, or a component (not a plain HTML element).
 - In `layerchart`'s `BarChart`, bind `c="category"` + `cRange={colorRange}` rather than passing raw hex strings, and always provide an empty state.
+
+---
+
+## 4. Global Timers, Pomodoro Alerts & Live Today
+
+- **Shared reactive clock (`src/lib/stores/clock.svelte.ts`)**: `liveClock.nowMs` ticks at 1 Hz only while at least one active timer observes it; `liveClock.minuteMs` ticks aligned to wall-clock minute boundaries for Today's live `DailyBudgetCard` and "Up Next" highlighting without 1 Hz churn when idle.
+- **Pomodoro cycles, breaks & browser alerts**:
+  - Client-side Short/Long Breaks live in `pomodoro.svelte.ts` (never polluting `activity_sessions`), with a daily cycle counter in `localStorage`.
+  - Audio chimes (Web Audio API `AudioContext`, enabled by default) and opt-in Web Notifications live in `src/lib/client/timer-alerts.svelte.ts` and are configurable both in Settings (`PomodoroPreferencesCard`) and directly in `PomodoroOverlay`.
+  - `DocumentTitleSync.svelte` (mounted in `(app)/+layout.svelte`) mirrors the active Pomodoro, break, routine, or stopwatch timer into `document.title` and restores the route title when idle.
+- **Forgotten timer protection**: Timers running ≥8 hours (`FORGOTTEN_TIMER_THRESHOLD_SECONDS` in `src/lib/domain/timer.ts`) surface an amber warning in `ActiveSessionsStrip` and `SessionWrapUpDialog`, allowing users to clamp/override the stop duration (`overrideEndAt`) or discard the open segment (`discard: true`) cleanly.
+- **Unified Quick Add (`PlanItemDialog`)**: Today (`C`), Tomorrow, and Calendar all share `PlanItemDialog` backed by single-source-of-truth REST endpoints (`POST /api/plan-items`, `PATCH /api/plan-items/[id]`, `POST /api/todos`).

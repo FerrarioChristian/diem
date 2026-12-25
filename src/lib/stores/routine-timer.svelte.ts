@@ -283,7 +283,7 @@ class RoutineTimerStore {
 		this.open = false;
 	}
 
-	async complete(routineId: string): Promise<boolean> {
+	async complete(routineId: string, overrideDurationSeconds?: number): Promise<boolean> {
 		if (this.busyRoutineId) return false;
 		const active = this.getTimer(routineId);
 		const name =
@@ -296,7 +296,12 @@ class RoutineTimerStore {
 			(this.draftRoutine?.id === routineId ? this.draftRoutine.estimatedMinutes : 5);
 
 		const elapsed = active ? this.getElapsedSeconds(active, Date.now()) : 0;
-		const actualDurationSeconds = elapsed > 0 ? elapsed : Math.max(1, estMin) * 60;
+		const actualDurationSeconds =
+			overrideDurationSeconds && overrideDurationSeconds > 0
+				? Math.round(overrideDurationSeconds)
+				: elapsed > 0
+					? elapsed
+					: Math.max(1, estMin) * 60;
 
 		this.busyRoutineId = routineId;
 		try {

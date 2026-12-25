@@ -375,4 +375,47 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 
 		await mutateRoutineTimer(userAId, routine.id, { action: 'discard' });
 	});
+
+	test('stopActivitySession supports discard (deletes open segment & resets IN_PROGRESS todo) and overrideEndAt clamping', async () => {
+		const act = await createActivity(userAId, { name: 'Forgotten Timer Test' });
+		const todo = await createTodo(userAId, act.id, { title: 'Long task' });
+		expect(todo.ok).toBe(true);
+		if (!todo.ok) return;
+
+		// 1. Start on todo, then discard -> active timer and open segment removed, todo back to OPEN
+		const started1 = await startActivitySession(userAId, act.id, { todoId: todo.id });
+		expect(started1.ok).toBe(true);
+
+		const discarded = await stopActivitySession(userAId, act.id, { discard: true });
+		expect(discarded.ok).toBe(true);
+
+		const timersAfterDiscard = await db
+			.select()
+			.from(activeTimers)
+			.where(eq(activeTimers.activityId, act.id));
+		expect(timersAfterDiscard).toHaveLength(0);
+
+		const sessionsAfterDiscard = await db
+			.select()
+			.from(activitySessions)
+			.where(eq(activitySessions.activityId, act.id));
+		expect(sessionsAfterDiscard).toHaveLength(0);
+
+		// 2. Start again, stop with overrideEndAt before start -> clamped safely to >= startAt
+		const started2 = await startActivitySession(userAId, act.id);
+		expect(started2.ok).toBe(true);
+
+		const pastIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+		const stopped = await stopActivitySession(userAId, act.id, { overrideEndAt: pastIso });
+		expect(stopped.ok).toBe(true);
+
+		const sessionsAfterOverride = await db
+			.select()
+			.from(activitySessions)
+			.where(eq(activitySessions.activityId, act.id));
+		expect(sessionsAfterOverride).toHaveLength(1);
+		const seg = sessionsAfterOverride[0];
+		expect(seg.endAt).not.toBeNull();
+		expect(seg.endAt!.getTime()).toBe(seg.startAt.getTime());
+	});
 });

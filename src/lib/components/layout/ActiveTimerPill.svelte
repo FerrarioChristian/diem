@@ -1,9 +1,11 @@
 <script lang="ts">
+	import Coffee from '@lucide/svelte/icons/coffee';
 	import Play from '@lucide/svelte/icons/play';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Square from '@lucide/svelte/icons/square';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
+	import X from '@lucide/svelte/icons/x';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
@@ -26,6 +28,39 @@
 </script>
 
 <div class="flex items-center gap-2">
+	{#if pomodoro.isBreakActive}
+		<div
+			class="flex h-8 items-center gap-1.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 pr-1 pl-2.5 text-xs text-emerald-700 dark:text-emerald-300"
+		>
+			<button
+				type="button"
+				onclick={() => pomodoro.openBreak()}
+				class="inline-flex items-center gap-1.5 font-medium hover:underline"
+			>
+				<Coffee class="size-3.5 shrink-0" />
+				<span>
+					{pomodoro.breakState?.kind === 'long'
+						? m.pomodoro_break_long_label()
+						: m.pomodoro_break_short_label()}
+				</span>
+				<span class="tabular-nums">
+					{pomodoro.breakStatus === 'completed'
+						? m.common_done()
+						: formatMinSec(pomodoro.breakRemainingSeconds)}
+				</span>
+			</button>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				onclick={() => pomodoro.skipBreak()}
+				aria-label={m.pomodoro_break_skip()}
+				title={m.pomodoro_break_skip()}
+			>
+				<X class="size-3" />
+			</Button>
+		</div>
+	{/if}
+
 	{#if totalActiveCount === 1 && activeSessions.length === 1}
 		{@const nowMs = liveClock.nowMs}
 		{@const s = activeSessions[0]}

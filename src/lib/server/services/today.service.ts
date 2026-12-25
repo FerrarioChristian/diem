@@ -111,6 +111,7 @@ export interface QuickStartActivityView {
 	categoryColor: string;
 	categoryIcon: string;
 	focusLevel: FocusLevel;
+	defaultEstimatedMinutes: number | null;
 	isFavorite: boolean;
 	isRunning: boolean;
 	openTodos: CompactTodoRef[];
@@ -138,6 +139,14 @@ export interface TodayCommandCenterData {
 	};
 	sleep: SleepSummary;
 	budget: DailyBudgetResult;
+	budgetContext: {
+		effectiveWakeTime: string;
+		loggedSleepMinutes: number | null;
+		trackedWallClockSeconds: number;
+		trackedRawSeconds: number;
+		committedItems: CommittedBudgetItem[];
+		computedAtMs: number;
+	};
 	activeSessions: ActiveSessionView[];
 	agendaScheduled: TodayAgendaItem[];
 	agendaFlexible: TodayAgendaItem[];
@@ -150,6 +159,7 @@ export interface TodayCommandCenterData {
 	plannedTodos: ActivityTodoView[];
 	completedTodosToday: ActivityTodoView[];
 	planItems: TodayPlanItemView[];
+	completedPlanItemsToday: TodayPlanItemView[];
 	quickActivities: QuickStartActivityView[];
 	hasFavoriteActivities: boolean;
 }
@@ -257,6 +267,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 				categoryColor: categories.color,
 				categoryIcon: categories.icon,
 				focusLevel: activities.focusLevel,
+				defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
 				isFavorite: activities.isFavorite
 			})
 			.from(activities)
@@ -584,11 +595,14 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		categoryColor: a.categoryColor ?? 'slate',
 		categoryIcon: a.categoryIcon ?? 'folder',
 		focusLevel: a.focusLevel,
+		defaultEstimatedMinutes: a.defaultEstimatedMinutes,
 		isFavorite: a.isFavorite,
 		isRunning: activeIds.has(a.id),
 		openTodos: openTodosMap.get(a.id) ?? [],
 		tags: actTagsMap.get(a.id) ?? []
 	}));
+
+	const completedPlanItemsToday = planItems.filter((p) => p.completed);
 
 	return {
 		todayStr,
@@ -611,6 +625,14 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		},
 		sleep,
 		budget,
+		budgetContext: {
+			effectiveWakeTime: sleep.todayLog?.wakeTimeLabel ?? user.wakeTime,
+			loggedSleepMinutes: sleep.todayLog?.durationMinutes ?? null,
+			trackedWallClockSeconds,
+			trackedRawSeconds,
+			committedItems,
+			computedAtMs: now.getTime()
+		},
 		activeSessions,
 		agendaScheduled,
 		agendaFlexible,
@@ -623,6 +645,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		plannedTodos,
 		completedTodosToday,
 		planItems,
+		completedPlanItemsToday,
 		quickActivities,
 		hasFavoriteActivities: quickActivities.some((a) => a.isFavorite)
 	};
