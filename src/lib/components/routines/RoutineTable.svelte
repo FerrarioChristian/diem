@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Check from '@lucide/svelte/icons/check';
@@ -34,7 +33,7 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { FOCUS_LEVELS, FOCUS_LEVEL_META, getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import type { TagRef } from '#lib/server/services/tag.service.js';
@@ -128,8 +127,14 @@
 				ok = await postJson(`/api/routines/${routine.id}/complete`);
 			} else if (type === 'undo') {
 				ok = await postJson(`/api/routines/${routine.id}/undo`);
+			} else if (type === 'postpone') {
+				ok = await postJson(`/api/routines/${routine.id}/postpone`, {
+					untilDate: untilDate || undefined
+				});
+			} else if (type === 'skip') {
+				ok = await postJson(`/api/routines/${routine.id}/skip`);
 			} else {
-				ok = await postFormAction(`?/${type}`, { id: routine.id, untilDate });
+				ok = await postJson(`/api/routines/${routine.id}/pull`);
 			}
 			if (!ok) {
 				toast.error(m.common_action_failed());
@@ -420,40 +425,18 @@
 								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {SHORTCUT_ROW_CLASS}"
 							>
 								<div class="flex min-w-0 flex-1 items-start gap-2.5">
-									<form
-										method="POST"
-										action="?/complete"
-										use:enhance={() => {
-											const routineId = r.id;
-											const routineName = r.name;
-											return async ({ result, update }) => {
-												if (result.type === 'success') {
-													toastWithUndo(
-														m.routines_completed_toast({ name: routineName }),
-														() => postJson(`/api/routines/${routineId}/undo`),
-														{
-															undoSuccessMessage: m.routines_undid_toast({
-																name: routineName
-															})
-														}
-													);
-												}
-												await update();
-											};
-										}}
+									<Button
+										type="button"
+										variant="outline"
+										size="icon-sm"
+										disabled={pendingRoutineIds.has(r.id)}
+										onclick={() => void triggerRowAction('complete', r)}
+										class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+										title={m.routines_quick_complete()}
+										aria-label={m.routines_quick_complete()}
 									>
-										<input type="hidden" name="id" value={r.id} />
-										<Button
-											type="submit"
-											variant="outline"
-											size="icon-sm"
-											class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
-											title={m.routines_quick_complete()}
-											aria-label={m.routines_quick_complete()}
-										>
-											<Check class="size-3.5" />
-										</Button>
-									</form>
+										<Check class="size-3.5" />
+									</Button>
 
 									<div class="min-w-0 flex-1 space-y-1">
 										<div class="flex flex-wrap items-center gap-1.5">

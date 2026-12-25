@@ -1,4 +1,3 @@
-import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
@@ -69,21 +68,7 @@ export function patchJson(url: string, body: unknown = {}): Promise<boolean> {
 	return sendJson('PATCH', url, body);
 }
 
-export async function postFormAction(
-	action: string,
-	fields: Record<string, string | number | null | undefined>
-): Promise<boolean> {
-	const body = new FormData();
-	for (const [key, value] of Object.entries(fields)) {
-		if (value !== undefined && value !== null && value !== '') {
-			body.set(key, String(value));
-		}
-	}
-	const res = await fetch(action, {
-		method: 'POST',
-		body
-	});
-	if (!res.ok) return false;
-	const result = deserialize(await res.text());
-	return result.type === 'success';
+export async function deleteJson(url: string): Promise<boolean> {
+	const res = await fetch(url, { method: 'DELETE' });
+	return res.ok;
 }

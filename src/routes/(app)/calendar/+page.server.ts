@@ -7,22 +7,10 @@ import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
 import { todoSchema } from '#lib/schemas/todo.js';
 import {
 	createPlanItem,
-	deletePlanItem,
 	getCalendarRangeView,
-	togglePlanItem,
 	updatePlanItem
 } from '#lib/server/services/calendar.service.js';
-import {
-	completeRoutine,
-	postponeRoutine,
-	pullRoutineToDate,
-	skipRoutineOccurrence
-} from '#lib/server/services/routine.service.js';
-import {
-	createTodo,
-	listUnscheduledOpenTodos,
-	toggleTodoStatus
-} from '#lib/server/services/todo.service.js';
+import { createTodo, listUnscheduledOpenTodos } from '#lib/server/services/todo.service.js';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = locals.user!;
@@ -181,78 +169,6 @@ export const actions: Actions = {
 			notes: parsed.data.notes
 		});
 		if (!res.ok) return fail(404, { error: 'Plan item not found' });
-		return { ok: true };
-	},
-
-	togglePlanItem: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const res = await togglePlanItem(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Plan item not found' });
-		return { ok: true, completed: res.completed };
-	},
-
-	deletePlanItem: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const res = await deletePlanItem(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Plan item not found' });
-		return { ok: true };
-	},
-
-	completeRoutine: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const routineId = String(fd.get('routineId') ?? '');
-		const res = await completeRoutine(locals.user!.id, locals.user!.timezone, {
-			routineId,
-			notes: 'Completed from Calendar'
-		});
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	toggleTodo: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const todoId = String(fd.get('todoId') ?? '');
-		const res = await toggleTodoStatus(locals.user!.id, todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
-		return { ok: true };
-	},
-
-	postponeRoutine: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const untilDate = String(fd.get('untilDate') ?? '').trim();
-		if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(untilDate)) {
-			return fail(400, { error: 'Invalid routine or date' });
-		}
-		const res = await postponeRoutine(locals.user!.id, id, untilDate);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	pullRoutine: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const targetDate = String(fd.get('targetDate') ?? '').trim();
-		if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
-			return fail(400, { error: 'Invalid routine or date' });
-		}
-		const res = await pullRoutineToDate(locals.user!.id, id, targetDate);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	skipRoutine: async ({ locals, request }) => {
-		const user = locals.user!;
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const targetDate = String(fd.get('targetDate') ?? '').trim();
-		if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
-			return fail(400, { error: 'Invalid routine or date' });
-		}
-		const res = await skipRoutineOccurrence(user.id, id, user.timezone, targetDate);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
 		return { ok: true };
 	}
 };

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
@@ -27,7 +26,7 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatDeltaSeconds, formatDuration } from '#lib/utils/duration.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -39,11 +38,7 @@
 	let deleteOpen = $state(false);
 	let postponeDialogOpen = $state(false);
 	let postponeUntilDate = $state('');
-
-	let skipForm: HTMLFormElement | undefined = $state();
-	let pullForm: HTMLFormElement | undefined = $state();
-	let undoForm: HTMLFormElement | undefined = $state();
-	let completeForm: HTMLFormElement | undefined = $state();
+	let completing = $state(false);
 
 	useShortcuts({
 		'workspace.timer': () => {
@@ -56,7 +51,7 @@
 			void routineTimer.startDirect(routine, 'countdown');
 		},
 		'routines.complete': () => {
-			completeForm?.requestSubmit();
+			void handleComplete();
 		},
 		'workspace.edit': {
 			run: () => {
@@ -65,15 +60,35 @@
 			label: () => m.routines_edit()
 		},
 		'routines.postpone': {
-			run: () => submitPostpone(''),
+			run: () => void submitPostpone(''),
 			when: () => routine.isDueOrOverdue
 		}
 	});
 
+	async function handleComplete() {
+		if (completing) return;
+		completing = true;
+		const routineId = routine.id;
+		const routineName = routine.name;
+		try {
+			const ok = await postJson(`/api/routines/${routineId}/complete`);
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.routines_completed_toast({ name: routineName }),
+					() => postJson(`/api/routines/${routineId}/undo`),
+					{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
+				);
+			}
+		} finally {
+			completing = false;
+		}
+	}
+
 	async function submitPostpone(untilDate = '') {
 		const routineId = routine.id;
 		const routineName = routine.name;
-		const ok = await postFormAction('?/postpone', {
+		const ok = await postJson(`/api/routines/${routineId}/postpone`, {
 			untilDate: untilDate || undefined
 		});
 		if (ok) {
@@ -86,6 +101,60 @@
 				() => postJson(`/api/routines/${routineId}/clear-schedule`),
 				{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
 			);
+		}
+	}
+
+	async function handleSkip() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/skip`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_skipped_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
+			);
+		}
+	}
+
+	async function handlePullToToday() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_original_schedule_toast({
+						name: routineName
+					})
+				}
+			);
+		}
+	}
+
+	async function handleUndoLast(fromTable = false) {
+		const ok = await postJson(`/api/routines/${routine.id}/undo`);
+		if (ok) {
+			await invalidateAll();
+			toast(
+				fromTable
+					? m.routines_removed_latest_toast()
+					: m.routines_undid_last_toast({ name: routine.name })
+			);
+		}
+	}
+
+	async function handleCalibrate(minutes: number) {
+		const ok = await patchJson(`/api/routines/${routine.id}/estimate`, {
+			estimatedMinutes: minutes
+		});
+		if (ok) {
+			await invalidateAll();
+			toast(m.routines_calibrated_toast({ minutes: String(minutes) }));
 		}
 	}
 
@@ -116,67 +185,6 @@
 <svelte:head>
 	<title>{routine.name} · {m.routines_title()} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={skipForm}
-	method="POST"
-	action="?/skip"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_skipped_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
-></form>
-
-<form
-	bind:this={pullForm}
-	method="POST"
-	action="?/pullToToday"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_pulled_today_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{
-						undoSuccessMessage: m.routines_restored_original_schedule_toast({
-							name: routineName
-						})
-					}
-				);
-			}
-			await update();
-		};
-	}}
-></form>
-
-<form
-	bind:this={undoForm}
-	method="POST"
-	action="?/undo"
-	class="hidden"
-	use:enhance={() => {
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toast(m.routines_undid_last_toast({ name: routine.name }));
-			}
-			await update();
-		};
-	}}
-></form>
 
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
@@ -244,30 +252,16 @@
 		</div>
 
 		<div class="flex shrink-0 items-center gap-2">
-			<form
-				bind:this={completeForm}
-				method="POST"
-				action="?/complete"
-				use:enhance={() => {
-					const routineId = routine.id;
-					const routineName = routine.name;
-					return async ({ result, update }) => {
-						if (result.type === 'success') {
-							toastWithUndo(
-								m.routines_completed_toast({ name: routineName }),
-								() => postJson(`/api/routines/${routineId}/undo`),
-								{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
-							);
-						}
-						await update();
-					};
-				}}
+			<Button
+				type="button"
+				size="sm"
+				disabled={completing}
+				onclick={() => void handleComplete()}
+				class="bg-emerald-600 text-white hover:bg-emerald-700"
 			>
-				<Button type="submit" size="sm" class="bg-emerald-600 text-white hover:bg-emerald-700">
-					<Check class="size-4" />
-					{m.routines_quick_complete()}
-				</Button>
-			</form>
+				<Check class="size-4" />
+				{m.routines_quick_complete()}
+			</Button>
 
 			<Button
 				variant={routineTimer.isTracking(routine.id) ? 'default' : 'outline'}
@@ -307,18 +301,18 @@
 							<CalendarDays class="size-4" />
 							{m.todos_postpone_date()}
 						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={() => skipForm?.requestSubmit()}>
+						<DropdownMenu.Item onclick={() => void handleSkip()}>
 							<FastForward class="size-4" />
 							{m.routines_skip_occurrence()}
 						</DropdownMenu.Item>
 					{:else if routine.status !== 'COMPLETED_TODAY'}
-						<DropdownMenu.Item onclick={() => pullForm?.requestSubmit()}>
+						<DropdownMenu.Item onclick={() => void handlePullToToday()}>
 							<CalendarPlus class="size-4" />
 							{m.routines_pull_today()}
 						</DropdownMenu.Item>
 					{/if}
 					{#if routine.lastCompletedDate}
-						<DropdownMenu.Item onclick={() => undoForm?.requestSubmit()}>
+						<DropdownMenu.Item onclick={() => void handleUndoLast(false)}>
 							<Undo2 class="size-4" />
 							{m.routines_undo_last()}
 						</DropdownMenu.Item>
@@ -388,25 +382,17 @@
 				{stats.averageDurationMinutes !== null ? `${stats.averageDurationMinutes}m` : '—'}
 			</p>
 			{#if suggestedCalibrationMin !== null && suggestedCalibrationMin !== routine.estimatedMinutes}
-				<form
-					method="POST"
-					action="?/calibrate"
-					class="mt-1.5"
-					use:enhance={() => {
-						return async ({ result, update }) => {
-							if (result.type === 'success') {
-								toast(m.routines_calibrated_toast({ minutes: String(suggestedCalibrationMin) }));
-							}
-							await update();
-						};
-					}}
-				>
-					<input type="hidden" name="estimatedMinutes" value={suggestedCalibrationMin} />
-					<Button type="submit" variant="outline" size="xs">
+				<div class="mt-1.5">
+					<Button
+						type="button"
+						variant="outline"
+						size="xs"
+						onclick={() => void handleCalibrate(suggestedCalibrationMin)}
+					>
 						<SlidersHorizontal class="size-3" />
 						{m.routines_detail_set_minutes({ minutes: String(suggestedCalibrationMin) })}
 					</Button>
-				</form>
+				</div>
 			{:else}
 				<p class="mt-0.5 text-xs text-muted-foreground">
 					{m.routines_detail_vs_est({ minutes: String(routine.estimatedMinutes) })}
@@ -466,21 +452,15 @@
 				</div>
 
 				{#if data.detail.completions.length > 0}
-					<form
-						method="POST"
-						action="?/undo"
-						use:enhance={() => {
-							return async ({ result, update }) => {
-								if (result.type === 'success') toast(m.routines_removed_latest_toast());
-								await update();
-							};
-						}}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onclick={() => void handleUndoLast(true)}
 					>
-						<Button type="submit" variant="outline" size="sm">
-							<Undo2 class="size-3.5" />
-							{m.routines_undo_last()}
-						</Button>
-					</form>
+						<Undo2 class="size-3.5" />
+						{m.routines_undo_last()}
+					</Button>
 				{/if}
 			</div>
 

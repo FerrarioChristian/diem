@@ -5,11 +5,9 @@ import {
 	createActivity,
 	deleteActivity,
 	listActivitiesWithSummary,
-	setActivityArchived,
 	updateActivity
 } from '#lib/server/services/activity.service.js';
 import { listCategoriesWithCounts } from '#lib/server/services/category.service.js';
-import { startActivitySession, stopActivitySession } from '#lib/server/services/session.service.js';
 import { listTags } from '#lib/server/services/tag.service.js';
 
 function parseTagNames(raw: FormDataEntryValue | null): string[] {
@@ -74,43 +72,11 @@ export const actions: Actions = {
 		return { ok: true };
 	},
 
-	archive: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const res = await setActivityArchived(locals.user!.id, id, true);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	restore: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const res = await setActivityArchived(locals.user!.id, id, false);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
 	delete: async ({ locals, request }) => {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
 		const res = await deleteActivity(locals.user!.id, id);
 		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	start: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const activityId = String(fd.get('activityId') ?? '');
-		const res = await startActivitySession(locals.user!.id, activityId);
-		if (!res.ok) return fail(400, { error: res.error });
-		return { ok: true };
-	},
-
-	stop: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const activityId = String(fd.get('activityId') ?? '');
-		const res = await stopActivitySession(locals.user!.id, activityId);
-		if (!res.ok) return fail(400, { error: res.error });
 		return { ok: true };
 	}
 };

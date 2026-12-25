@@ -27,7 +27,7 @@
 	import { addDays, addMinutesToHm } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
-	import { patchJson, postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
 		computeAdjacentSwapSchedule,
@@ -479,8 +479,7 @@
 		if (item.kind === 'ROUTINE' && item.routineId) {
 			const routineId = item.routineId;
 			postponeTarget = null;
-			const ok = await postFormAction('?/postponeRoutine', {
-				id: routineId,
+			const ok = await postJson(`/api/routines/${routineId}/postpone`, {
 				untilDate: targetDate
 			});
 			if (ok) {
@@ -563,8 +562,7 @@
 	async function handleSkipRoutineTomorrow(item: TomorrowPlanItem) {
 		if (!item.routineId) return;
 		const routineId = item.routineId;
-		const ok = await postFormAction('?/skipRoutine', {
-			id: routineId,
+		const ok = await postJson(`/api/routines/${routineId}/skip`, {
 			targetDate: data.tomorrow.tomorrowStr
 		});
 		if (ok) {
@@ -579,7 +577,7 @@
 
 	async function handleDeletePlanItem(item: TomorrowPlanItem) {
 		if (!item.planItemId) return;
-		const ok = await postFormAction('?/deletePlanItem', { id: item.planItemId });
+		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
 		if (ok) {
 			toast(m.common_removed_toast({ title: item.title }));
 			await invalidateAll();
@@ -634,8 +632,7 @@
 				);
 			}
 		} else {
-			const ok = await postFormAction('?/postponeRoutine', {
-				id: item.entityId,
+			const ok = await postJson(`/api/routines/${item.entityId}/postpone`, {
 				untilDate: data.tomorrow.tomorrowStr
 			});
 			if (ok) {
@@ -651,8 +648,7 @@
 
 	async function skipUnfinishedTodayRoutine(item: TomorrowUnfinishedTodayItem) {
 		if (item.kind !== 'ROUTINE') return;
-		const ok = await postFormAction('?/skipRoutine', {
-			id: item.entityId,
+		const ok = await postJson(`/api/routines/${item.entityId}/skip`, {
 			targetDate: data.tomorrow.todayStr
 		});
 		if (ok) {
@@ -682,7 +678,9 @@
 	}
 
 	async function pullUpcomingRoutineToTomorrow(routineId: string, routineName: string) {
-		const ok = await postFormAction('?/pullRoutine', { id: routineId });
+		const ok = await postJson(`/api/routines/${routineId}/pull`, {
+			targetDate: data.tomorrow.tomorrowStr
+		});
 		if (ok) {
 			await invalidateAll();
 			toastWithUndo(

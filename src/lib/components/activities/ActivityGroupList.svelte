@@ -25,7 +25,7 @@
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
-	import { postFormAction } from '#lib/client/toast.js';
+	import { postJson } from '#lib/client/toast.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -59,7 +59,9 @@
 
 	async function triggerArchive(activity: ActivitySummaryItem) {
 		const isRestoring = Boolean(activity.archivedAt);
-		const ok = await postFormAction(isRestoring ? '?/restore' : '?/archive', { id: activity.id });
+		const ok = await postJson(`/api/activities/${activity.id}/archive`, {
+			archived: !isRestoring
+		});
 		if (ok) {
 			toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
 			await invalidateAll();

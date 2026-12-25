@@ -5,18 +5,15 @@ import { todoSchema } from '#lib/schemas/todo.js';
 import {
 	deleteActivity,
 	getActivityDetails,
-	setActivityArchived,
 	updateActivity
 } from '#lib/server/services/activity.service.js';
 import { listCategoriesWithCounts } from '#lib/server/services/category.service.js';
 import {
 	addManualSession,
 	deleteSession,
-	startActivitySession,
-	stopActivitySession,
 	updateSession
 } from '#lib/server/services/session.service.js';
-import { createTodo, deleteTodo, toggleTodoStatus } from '#lib/server/services/todo.service.js';
+import { createTodo, deleteTodo } from '#lib/server/services/todo.service.js';
 import { listTags } from '#lib/server/services/tag.service.js';
 
 function parseTagNames(raw: FormDataEntryValue | null): string[] {
@@ -45,18 +42,6 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 };
 
 export const actions: Actions = {
-	start: async ({ locals, params }) => {
-		const res = await startActivitySession(locals.user!.id, params.id);
-		if (!res.ok) return fail(400, { error: res.error });
-		return { ok: true };
-	},
-
-	stop: async ({ locals, params }) => {
-		const res = await stopActivitySession(locals.user!.id, params.id);
-		if (!res.ok) return fail(400, { error: res.error });
-		return { ok: true };
-	},
-
 	update: async ({ locals, params, request }) => {
 		const fd = await request.formData();
 		const parsed = activitySchema.safeParse({
@@ -72,18 +57,6 @@ export const actions: Actions = {
 			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
 		}
 		const res = await updateActivity(locals.user!.id, params.id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	archive: async ({ locals, params }) => {
-		const res = await setActivityArchived(locals.user!.id, params.id, true);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	restore: async ({ locals, params }) => {
-		const res = await setActivityArchived(locals.user!.id, params.id, false);
 		if (!res.ok) return fail(404, { error: 'Activity not found' });
 		return { ok: true };
 	},
@@ -109,14 +82,6 @@ export const actions: Actions = {
 		}
 		const res = await createTodo(locals.user!.id, params.id, parsed.data);
 		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	toggleTodo: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const todoId = String(fd.get('todoId') ?? '');
-		const res = await toggleTodoStatus(locals.user!.id, todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
 		return { ok: true };
 	},
 

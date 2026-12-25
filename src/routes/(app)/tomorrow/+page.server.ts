@@ -2,12 +2,7 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { todoSchema } from '#lib/schemas/todo.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
-import { createPlanItem, deletePlanItem } from '#lib/server/services/calendar.service.js';
-import {
-	postponeRoutine,
-	pullRoutineToDate,
-	skipRoutineOccurrence
-} from '#lib/server/services/routine.service.js';
+import { createPlanItem } from '#lib/server/services/calendar.service.js';
 import { getTomorrowPlannerData } from '#lib/server/services/tomorrow.service.js';
 import { createTodo } from '#lib/server/services/todo.service.js';
 import { addDays } from '#lib/utils/date.js';
@@ -97,70 +92,6 @@ export const actions: Actions = {
 			notes
 		});
 
-		return { ok: true };
-	},
-
-	postponeRoutine: async ({ locals, request }) => {
-		const user = locals.user!;
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const explicitDate = String(fd.get('untilDate') ?? '').trim();
-		const { activeDateStr } = resolveActiveDay(
-			new Date(),
-			user.timezone,
-			user.wakeTime,
-			user.bedTime
-		);
-		const tomorrowStr = addDays(activeDateStr, 1);
-		const untilDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
-			? explicitDate
-			: addDays(tomorrowStr, 1);
-
-		const res = await postponeRoutine(user.id, id, untilDate);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	skipRoutine: async ({ locals, request }) => {
-		const user = locals.user!;
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const targetDate = String(fd.get('targetDate') ?? '').trim();
-		const { activeDateStr } = resolveActiveDay(
-			new Date(),
-			user.timezone,
-			user.wakeTime,
-			user.bedTime
-		);
-		const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : addDays(activeDateStr, 1);
-
-		const res = await skipRoutineOccurrence(user.id, id, user.timezone, dateStr);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	pullRoutine: async ({ locals, request }) => {
-		const user = locals.user!;
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const { activeDateStr } = resolveActiveDay(
-			new Date(),
-			user.timezone,
-			user.wakeTime,
-			user.bedTime
-		);
-		const tomorrowStr = addDays(activeDateStr, 1);
-
-		const res = await pullRoutineToDate(user.id, id, tomorrowStr);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
-		return { ok: true };
-	},
-
-	deletePlanItem: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		const res = await deletePlanItem(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Plan item not found' });
 		return { ok: true };
 	}
 };

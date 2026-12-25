@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import Play from '@lucide/svelte/icons/play';
 	import Layers from '@lucide/svelte/icons/layers';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -28,35 +28,34 @@
 	}: Props = $props();
 
 	let expandedGroupIds = $state<Record<string, boolean>>({});
+
+	async function handlePullToToday(routineId: string, routineName: string) {
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_schedule_toast({
+						name: routineName
+					})
+				}
+			);
+		}
+	}
 </script>
 
 {#snippet pullToTodayButton(routineId: string, routineName: string)}
-	<form
-		method="POST"
-		action="?/pullToToday"
-		use:enhance={() => {
-			return async ({ result, update }) => {
-				if (result.type === 'success') {
-					toastWithUndo(
-						m.routines_pulled_today_toast({ name: routineName }),
-						() => postJson(`/api/routines/${routineId}/clear-schedule`),
-						{
-							undoSuccessMessage: m.routines_restored_schedule_toast({
-								name: routineName
-							})
-						}
-					);
-				}
-				await update();
-			};
-		}}
+	<Button
+		type="button"
+		variant="outline"
+		size="xs"
+		onclick={() => void handlePullToToday(routineId, routineName)}
 	>
-		<input type="hidden" name="id" value={routineId} />
-		<Button type="submit" variant="outline" size="xs">
-			<CalendarPlus class="size-3" />
-			{m.tomorrow_pull_btn()}
-		</Button>
-	</form>
+		<CalendarPlus class="size-3" />
+		{m.tomorrow_pull_btn()}
+	</Button>
 {/snippet}
 
 <section class="space-y-2.5">

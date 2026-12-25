@@ -27,6 +27,7 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
+	import { postJson } from '#lib/client/toast.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -41,8 +42,25 @@
 	let sessionDialogOpen = $state(false);
 	let editingSession = $state<ActivitySessionRow | null>(null);
 	let deletingSession = $state<ActivitySessionRow | null>(null);
-	let archiveForm: HTMLFormElement | undefined = $state();
 	let togglingFav = $state(false);
+	let archiving = $state(false);
+
+	async function handleToggleArchive() {
+		if (archiving) return;
+		archiving = true;
+		const isRestoring = Boolean(data.activity.archivedAt);
+		try {
+			const ok = await postJson(`/api/activities/${data.activity.id}/archive`, {
+				archived: !isRestoring
+			});
+			if (ok) {
+				toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
+				await invalidateAll();
+			}
+		} finally {
+			archiving = false;
+		}
+	}
 
 	async function handleToggleFavorite() {
 		if (togglingFav) return;
@@ -136,22 +154,6 @@
 	<title>{data.activity.name} · {m.app_name()}</title>
 </svelte:head>
 
-<form
-	bind:this={archiveForm}
-	method="POST"
-	action={data.activity.archivedAt ? '?/restore' : '?/archive'}
-	class="hidden"
-	use:enhance={() => {
-		const isRestoring = Boolean(data.activity.archivedAt);
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
-			}
-			await update();
-		};
-	}}
-></form>
-
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div class="space-y-2">
@@ -205,7 +207,12 @@
 					{m.dashboard_stop_tracking()}
 				</Button>
 			{:else if data.activity.archivedAt}
-				<Button variant="outline" size="sm" onclick={() => archiveForm?.requestSubmit()}>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={archiving}
+					onclick={() => void handleToggleArchive()}
+				>
 					<ArchiveRestore class="size-3.5" />
 					{m.common_restore()}
 				</Button>
@@ -289,7 +296,7 @@
 							<ShortcutHint id="workspace.edit" variant="menu" />
 						</DropdownMenu.Shortcut>
 					</DropdownMenu.Item>
-					<DropdownMenu.Item onclick={() => archiveForm?.requestSubmit()}>
+					<DropdownMenu.Item onclick={() => void handleToggleArchive()}>
 						{#if data.activity.archivedAt}
 							<ArchiveRestore class="size-4" />
 							{m.common_restore()}

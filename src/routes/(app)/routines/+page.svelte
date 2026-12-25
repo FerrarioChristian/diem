@@ -27,7 +27,7 @@
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
@@ -184,7 +184,7 @@
 			const ok =
 				type === 'complete'
 					? await postJson(`/api/routines/${routine.id}/complete`)
-					: await postFormAction('?/postpone', { id: routine.id });
+					: await postJson(`/api/routines/${routine.id}/postpone`);
 			if (ok) {
 				await invalidateAll();
 				if (type === 'complete') {
@@ -209,6 +209,24 @@
 			toast.error(type === 'complete' ? m.routines_complete_error() : m.routines_postpone_error());
 		} finally {
 			pendingRoutineIds.delete(routine.id);
+		}
+	}
+
+	async function pullRoutineToToday(routineId: string, routineName: string, broughtBack = false) {
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				broughtBack
+					? m.routines_brought_back_toast({ name: routineName })
+					: m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_schedule_toast({
+						name: routineName
+					})
+				}
+			);
 		}
 	}
 
@@ -451,34 +469,15 @@
 										~{up.estimatedMinutes}m
 									</span>
 								</div>
-								<form
-									method="POST"
-									action="?/pullToToday"
-									use:enhance={() => {
-										const upId = up.id;
-										const upName = up.name;
-										return async ({ result, update }) => {
-											if (result.type === 'success') {
-												toastWithUndo(
-													m.routines_pulled_today_toast({ name: upName }),
-													() => postJson(`/api/routines/${upId}/clear-schedule`),
-													{
-														undoSuccessMessage: m.routines_restored_schedule_toast({
-															name: upName
-														})
-													}
-												);
-											}
-											await update();
-										};
-									}}
+								<Button
+									type="button"
+									variant="outline"
+									size="xs"
+									onclick={() => void pullRoutineToToday(up.id, up.name, false)}
 								>
-									<input type="hidden" name="id" value={up.id} />
-									<Button type="submit" variant="outline" size="xs">
-										<CalendarPlus class="size-3.5" />
-										{m.routines_pull_today()}
-									</Button>
-								</form>
+									<CalendarPlus class="size-3.5" />
+									{m.routines_pull_today()}
+								</Button>
 							</div>
 						{/each}
 					</div>
@@ -504,34 +503,15 @@
 										{m.routines_until_date({ date: pr.nextDueDate })}
 									</span>
 								</div>
-								<form
-									method="POST"
-									action="?/pullToToday"
-									use:enhance={() => {
-										const prId = pr.id;
-										const prName = pr.name;
-										return async ({ result, update }) => {
-											if (result.type === 'success') {
-												toastWithUndo(
-													m.routines_brought_back_toast({ name: prName }),
-													() => postJson(`/api/routines/${prId}/clear-schedule`),
-													{
-														undoSuccessMessage: m.routines_restored_schedule_toast({
-															name: prName
-														})
-													}
-												);
-											}
-											await update();
-										};
-									}}
+								<Button
+									type="button"
+									variant="outline"
+									size="xs"
+									onclick={() => void pullRoutineToToday(pr.id, pr.name, true)}
 								>
-									<input type="hidden" name="id" value={pr.id} />
-									<Button type="submit" variant="outline" size="xs">
-										<CalendarPlus class="size-3.5" />
-										{m.routines_pull_today()}
-									</Button>
-								</form>
+									<CalendarPlus class="size-3.5" />
+									{m.routines_pull_today()}
+								</Button>
 							</div>
 						{/each}
 					</div>

@@ -87,7 +87,6 @@
 	let deleteOpen = $state(false);
 	let postponeDialogOpen = $state(false);
 	let postponeUntilDate = $state('');
-	let toggleForm: HTMLFormElement | undefined = $state();
 
 	async function rescheduleTo(targetDate: string, isTomorrow = false) {
 		const prevDate = todo.plannedDate;
@@ -127,10 +126,33 @@
 
 	let toggling = $state(false);
 
-	function requestToggle() {
+	async function requestToggle() {
 		if (toggling) return;
 		toggling = true;
-		toggleForm?.requestSubmit();
+		const wasDone = todo.status === 'DONE';
+		const todoId = todo.id;
+		const todoTitle = todo.title;
+		try {
+			const ok = await postJson(`/api/todos/${todoId}/toggle`);
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					wasDone
+						? m.todos_reopened_toast({ title: todoTitle })
+						: m.todos_completed_toast({ title: todoTitle }),
+					() => postJson(`/api/todos/${todoId}/toggle`),
+					{
+						undoSuccessMessage: wasDone
+							? m.todos_marked_done_again_toast({ title: todoTitle })
+							: m.todos_reopened_toast({ title: todoTitle })
+					}
+				);
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			toggling = false;
+		}
 	}
 
 	useShortcuts({
@@ -179,35 +201,6 @@
 <svelte:head>
 	<title>{todo.title} · {todo.activityName} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={toggleForm}
-	method="POST"
-	action="?/toggle"
-	class="hidden"
-	use:enhance={() => {
-		const wasDone = todo.status === 'DONE';
-		const todoId = todo.id;
-		const todoTitle = todo.title;
-		return async ({ result, update }) => {
-			toggling = false;
-			if (result.type === 'success') {
-				toastWithUndo(
-					wasDone
-						? m.todos_reopened_toast({ title: todoTitle })
-						: m.todos_completed_toast({ title: todoTitle }),
-					() => postJson(`/api/todos/${todoId}/toggle`),
-					{
-						undoSuccessMessage: wasDone
-							? m.todos_marked_done_again_toast({ title: todoTitle })
-							: m.todos_reopened_toast({ title: todoTitle })
-					}
-				);
-			}
-			await update();
-		};
-	}}
-></form>
 
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
@@ -303,7 +296,7 @@
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					<DropdownMenu.Item onclick={() => toggleForm?.requestSubmit()}>
+					<DropdownMenu.Item onclick={() => void requestToggle()}>
 						{#if todo.status === 'DONE'}
 							<RotateCcw class="size-4" />
 							{m.todos_reopen_btn()}

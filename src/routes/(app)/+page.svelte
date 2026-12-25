@@ -25,7 +25,7 @@
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { deleteJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
 		computeAdjacentSwapSchedule,
@@ -639,7 +639,7 @@
 			postponeDateTarget = null;
 			await runOptimisticAgendaMutation(
 				item,
-				() => postFormAction('?/postpone', { id: routineId, untilDate: targetDate }),
+				() => postJson(`/api/routines/${routineId}/postpone`, { untilDate: targetDate }),
 				() =>
 					toastWithUndo(
 						targetDate === addDays(data.today.todayStr, 1)
@@ -707,7 +707,7 @@
 		const routineId = item.routineId;
 		void runOptimisticAgendaMutation(
 			item,
-			() => postFormAction('?/skip', { id: routineId }),
+			() => postJson(`/api/routines/${routineId}/skip`),
 			() =>
 				toastWithUndo(
 					m.routines_skipped_toast({ name: item.title }),
@@ -740,7 +740,7 @@
 
 	async function handleDeletePlanItem(item: TodayAgendaItem) {
 		if (!item.planItemId) return;
-		const ok = await postFormAction('?/deletePlanItem', { id: item.planItemId });
+		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
 		if (ok) {
 			toast(m.common_removed_toast({ title: item.title }));
 			await invalidateAll();

@@ -1,12 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { todoSchema } from '#lib/schemas/todo.js';
-import {
-	deleteTodo,
-	getTodoDetails,
-	toggleTodoStatus,
-	updateTodo
-} from '#lib/server/services/todo.service.js';
+import { deleteTodo, getTodoDetails, updateTodo } from '#lib/server/services/todo.service.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
@@ -46,12 +41,6 @@ export const actions: Actions = {
 		const res = await updateTodo(locals.user!.id, params.todoId, parsed.data);
 		if (!res.ok) return fail(404, { error: 'Todo not found' });
 		return { ok: true };
-	},
-
-	toggle: async ({ locals, params }) => {
-		const res = await toggleTodoStatus(locals.user!.id, params.todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
-		return { ok: true, status: res.status };
 	},
 
 	delete: async ({ locals, params }) => {

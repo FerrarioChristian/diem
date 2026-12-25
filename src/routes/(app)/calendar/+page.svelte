@@ -22,7 +22,7 @@
 	} from '#lib/components/calendar/calendar-layout.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { patchJson, postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -184,8 +184,7 @@
 		if (item.kind === 'ROUTINE' && item.rawRoutine) {
 			const routineId = item.rawRoutine.routineId;
 			if (targetDate > item.date) {
-				const ok = await postFormAction('?/postponeRoutine', {
-					id: routineId,
+				const ok = await postJson(`/api/routines/${routineId}/postpone`, {
 					untilDate: targetDate
 				});
 				if (ok) {
@@ -197,8 +196,7 @@
 					);
 				}
 			} else {
-				const ok = await postFormAction('?/pullRoutine', {
-					id: routineId,
+				const ok = await postJson(`/api/routines/${routineId}/pull`, {
 					targetDate
 				});
 				if (ok) {
@@ -337,8 +335,7 @@
 	async function handleSkipRoutine(item: UnifiedCalendarItem) {
 		if (!item.rawRoutine) return;
 		const routineId = item.rawRoutine.routineId;
-		const ok = await postFormAction('?/skipRoutine', {
-			id: routineId,
+		const ok = await postJson(`/api/routines/${routineId}/skip`, {
 			targetDate: item.date
 		});
 		if (ok) {
@@ -353,7 +350,7 @@
 
 	async function handleDeletePlanItem(item: UnifiedCalendarItem) {
 		if (!item.planItemId) return;
-		const ok = await postFormAction('?/deletePlanItem', { id: item.planItemId });
+		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
 		if (ok) {
 			toast(m.common_removed_toast({ title: item.title }));
 			await invalidateAll();
