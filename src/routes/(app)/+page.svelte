@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
@@ -739,15 +738,13 @@
 		}
 	}
 
-	let deletePlanForm: HTMLFormElement | undefined = $state();
-	let deletePlanId = $state('');
-	let deletePlanTitle = $state('');
-
-	function handleDeletePlanItem(item: TodayAgendaItem) {
+	async function handleDeletePlanItem(item: TodayAgendaItem) {
 		if (!item.planItemId) return;
-		deletePlanId = item.planItemId;
-		deletePlanTitle = item.title;
-		queueMicrotask(() => deletePlanForm?.requestSubmit());
+		const ok = await postFormAction('?/deletePlanItem', { id: item.planItemId });
+		if (ok) {
+			toast(m.common_removed_toast({ title: item.title }));
+			await invalidateAll();
+		}
 	}
 
 	async function toggleQuickFavorite(act: QuickStartActivityView) {
@@ -773,22 +770,6 @@
 <svelte:head>
 	<title>{m.today_title()} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={deletePlanForm}
-	method="POST"
-	action="?/deletePlanItem"
-	class="hidden"
-	use:enhance={() => {
-		const title = deletePlanTitle;
-		return async ({ result, update }) => {
-			if (result.type === 'success') toast(m.common_removed_toast({ title }));
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={deletePlanId} />
-</form>
 
 <div class="space-y-5">
 	<DailyBudgetCard

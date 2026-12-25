@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
@@ -26,6 +25,7 @@
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
+	import { postFormAction } from '#lib/client/toast.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -52,18 +52,18 @@
 	let { groups, nowMs, selectedId = null, onSelect, onEdit, onDelete }: Props = $props();
 
 	let collapsedKeys = $state<Record<string, boolean>>({});
-	let archiveForm: HTMLFormElement | undefined = $state();
-	let archiveTargetId = $state('');
-	let archiveAction = $state<'archive' | 'restore'>('archive');
 
 	function toggleGroup(key: string) {
 		collapsedKeys = { ...collapsedKeys, [key]: !collapsedKeys[key] };
 	}
 
-	function triggerArchive(activity: ActivitySummaryItem) {
-		archiveTargetId = activity.id;
-		archiveAction = activity.archivedAt ? 'restore' : 'archive';
-		queueMicrotask(() => archiveForm?.requestSubmit());
+	async function triggerArchive(activity: ActivitySummaryItem) {
+		const isRestoring = Boolean(activity.archivedAt);
+		const ok = await postFormAction(isRestoring ? '?/restore' : '?/archive', { id: activity.id });
+		if (ok) {
+			toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
+			await invalidateAll();
+		}
 	}
 
 	async function toggleFavorite(activity: ActivitySummaryItem) {
@@ -166,24 +166,6 @@
 		];
 	}
 </script>
-
-<form
-	bind:this={archiveForm}
-	method="POST"
-	action={`?/${archiveAction}`}
-	class="hidden"
-	use:enhance={() => {
-		const isRestoring = archiveAction === 'restore';
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={archiveTargetId} />
-</form>
 
 <div class="space-y-8">
 	{#each groups as group (group.key)}

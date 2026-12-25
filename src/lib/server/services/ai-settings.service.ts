@@ -167,97 +167,68 @@ export async function updateUserAiSettings(
 	userId: string,
 	patch: AiSettingsPatch
 ): Promise<UserAiSettingsView> {
-	const existing = await loadSettingsRow(userId);
 	const now = new Date();
-
-	const next: typeof userAiSettings.$inferInsert = {
-		userId,
-		llmUseCustom: existing?.llmUseCustom ?? false,
-		llmBaseUrl: existing?.llmBaseUrl ?? null,
-		llmModel: existing?.llmModel ?? null,
-		llmApiKeyEnc: existing?.llmApiKeyEnc ?? null,
-		llmEnableThinking: existing?.llmEnableThinking ?? false,
-		mcpUseCustomUrl: existing?.mcpUseCustomUrl ?? false,
-		mcpUrl: existing?.mcpUrl ?? null,
-		mcpTokenEnc: existing?.mcpTokenEnc ?? null,
-		mcpTokenPrefix: existing?.mcpTokenPrefix ?? null,
-		decisionUseCustom: existing?.decisionUseCustom ?? false,
-		decisionModel: existing?.decisionModel ?? null,
-		decisionApiKeyEnc: existing?.decisionApiKeyEnc ?? null,
-		updatedAt: now
-	};
+	const sectionSet: Partial<typeof userAiSettings.$inferInsert> = { updatedAt: now };
 
 	if (patch.section === 'llm') {
 		if (patch.reset) {
-			next.llmUseCustom = false;
-			next.llmBaseUrl = null;
-			next.llmModel = null;
-			next.llmApiKeyEnc = null;
-			next.llmEnableThinking = false;
+			sectionSet.llmUseCustom = false;
+			sectionSet.llmBaseUrl = null;
+			sectionSet.llmModel = null;
+			sectionSet.llmApiKeyEnc = null;
+			sectionSet.llmEnableThinking = false;
 		} else {
-			if (patch.useCustom !== undefined) next.llmUseCustom = patch.useCustom;
-			if (patch.baseUrl !== undefined) next.llmBaseUrl = patch.baseUrl;
-			if (patch.model !== undefined) next.llmModel = patch.model;
-			if (patch.enableThinking !== undefined) next.llmEnableThinking = patch.enableThinking;
+			if (patch.useCustom !== undefined) sectionSet.llmUseCustom = patch.useCustom;
+			if (patch.baseUrl !== undefined) sectionSet.llmBaseUrl = patch.baseUrl;
+			if (patch.model !== undefined) sectionSet.llmModel = patch.model;
+			if (patch.enableThinking !== undefined) sectionSet.llmEnableThinking = patch.enableThinking;
 			if (patch.clearApiKey) {
-				next.llmApiKeyEnc = null;
+				sectionSet.llmApiKeyEnc = null;
 			} else if (patch.apiKey) {
-				next.llmApiKeyEnc = encryptSecret(patch.apiKey);
+				sectionSet.llmApiKeyEnc = encryptSecret(patch.apiKey);
 			}
 		}
 	} else if (patch.section === 'mcp') {
 		if (patch.reset) {
-			next.mcpUseCustomUrl = false;
-			next.mcpUrl = null;
-			next.mcpTokenEnc = null;
-			next.mcpTokenPrefix = null;
+			sectionSet.mcpUseCustomUrl = false;
+			sectionSet.mcpUrl = null;
+			sectionSet.mcpTokenEnc = null;
+			sectionSet.mcpTokenPrefix = null;
 		} else {
-			if (patch.useCustomUrl !== undefined) next.mcpUseCustomUrl = patch.useCustomUrl;
-			if (patch.url !== undefined) next.mcpUrl = patch.url;
+			if (patch.useCustomUrl !== undefined) sectionSet.mcpUseCustomUrl = patch.useCustomUrl;
+			if (patch.url !== undefined) sectionSet.mcpUrl = patch.url;
 			if (patch.clearToken) {
-				next.mcpTokenEnc = null;
-				next.mcpTokenPrefix = null;
+				sectionSet.mcpTokenEnc = null;
+				sectionSet.mcpTokenPrefix = null;
 			} else if (patch.token) {
-				next.mcpTokenEnc = encryptSecret(patch.token);
-				next.mcpTokenPrefix = deriveTokenPrefix(patch.token);
+				sectionSet.mcpTokenEnc = encryptSecret(patch.token);
+				sectionSet.mcpTokenPrefix = deriveTokenPrefix(patch.token);
 			}
 		}
 	} else if (patch.section === 'decision') {
 		if (patch.reset) {
-			next.decisionUseCustom = false;
-			next.decisionModel = null;
-			next.decisionApiKeyEnc = null;
+			sectionSet.decisionUseCustom = false;
+			sectionSet.decisionModel = null;
+			sectionSet.decisionApiKeyEnc = null;
 		} else {
-			if (patch.useCustom !== undefined) next.decisionUseCustom = patch.useCustom;
-			if (patch.model !== undefined) next.decisionModel = patch.model;
+			if (patch.useCustom !== undefined) sectionSet.decisionUseCustom = patch.useCustom;
+			if (patch.model !== undefined) sectionSet.decisionModel = patch.model;
 			if (patch.clearApiKey) {
-				next.decisionApiKeyEnc = null;
+				sectionSet.decisionApiKeyEnc = null;
 			} else if (patch.apiKey) {
-				next.decisionApiKeyEnc = encryptSecret(patch.apiKey);
+				sectionSet.decisionApiKeyEnc = encryptSecret(patch.apiKey);
 			}
 		}
 	}
 
+	// Atomic single-statement upsert updating ONLY the patched section's columns
+	// so concurrent PATCH requests to different sections cannot overwrite each other.
 	const [saved] = await db
 		.insert(userAiSettings)
-		.values(next)
+		.values({ userId, ...sectionSet })
 		.onConflictDoUpdate({
 			target: userAiSettings.userId,
-			set: {
-				llmUseCustom: next.llmUseCustom,
-				llmBaseUrl: next.llmBaseUrl,
-				llmModel: next.llmModel,
-				llmApiKeyEnc: next.llmApiKeyEnc,
-				llmEnableThinking: next.llmEnableThinking,
-				mcpUseCustomUrl: next.mcpUseCustomUrl,
-				mcpUrl: next.mcpUrl,
-				mcpTokenEnc: next.mcpTokenEnc,
-				mcpTokenPrefix: next.mcpTokenPrefix,
-				decisionUseCustom: next.decisionUseCustom,
-				decisionModel: next.decisionModel,
-				decisionApiKeyEnc: next.decisionApiKeyEnc,
-				updatedAt: now
-			}
+			set: sectionSet
 		})
 		.returning();
 

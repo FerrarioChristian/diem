@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
@@ -23,7 +22,7 @@
 	} from '#lib/components/calendar/calendar-layout.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { patchJson, postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -52,26 +51,6 @@
 
 	let moveDateTarget = $state<UnifiedCalendarItem | null>(null);
 	let moveDateValue = $state('');
-
-	// Hidden progressive forms for routine actions
-	let postponeRoutineForm: HTMLFormElement | undefined = $state();
-	let postponeRoutineId = $state('');
-	let postponeRoutineTitle = $state('');
-	let postponeRoutineDate = $state('');
-
-	let pullRoutineForm: HTMLFormElement | undefined = $state();
-	let pullRoutineId = $state('');
-	let pullRoutineTitle = $state('');
-	let pullRoutineDate = $state('');
-
-	let skipRoutineForm: HTMLFormElement | undefined = $state();
-	let skipRoutineId = $state('');
-	let skipRoutineTitle = $state('');
-	let skipRoutineDate = $state('');
-
-	let deletePlanForm: HTMLFormElement | undefined = $state();
-	let deletePlanId = $state('');
-	let deletePlanTitle = $state('');
 
 	// Keep the open DayAgendaSheet automatically fresh whenever `data.calendar` updates after actions
 	let selectedDay = $derived(
@@ -203,16 +182,33 @@
 		}
 
 		if (item.kind === 'ROUTINE' && item.rawRoutine) {
+			const routineId = item.rawRoutine.routineId;
 			if (targetDate > item.date) {
-				postponeRoutineId = item.rawRoutine.routineId;
-				postponeRoutineTitle = item.title;
-				postponeRoutineDate = targetDate;
-				queueMicrotask(() => postponeRoutineForm?.requestSubmit());
+				const ok = await postFormAction('?/postponeRoutine', {
+					id: routineId,
+					untilDate: targetDate
+				});
+				if (ok) {
+					await invalidateAll();
+					toastWithUndo(
+						m.routines_postponed_date_toast({ name: item.title, date: targetDate }),
+						() => postJson(`/api/routines/${routineId}/clear-schedule`),
+						{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: item.title }) }
+					);
+				}
 			} else {
-				pullRoutineId = item.rawRoutine.routineId;
-				pullRoutineTitle = item.title;
-				pullRoutineDate = targetDate;
-				queueMicrotask(() => pullRoutineForm?.requestSubmit());
+				const ok = await postFormAction('?/pullRoutine', {
+					id: routineId,
+					targetDate
+				});
+				if (ok) {
+					await invalidateAll();
+					toastWithUndo(
+						m.common_moved_date_toast({ title: item.title, date: targetDate }),
+						() => postJson(`/api/routines/${routineId}/clear-schedule`),
+						{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: item.title }) }
+					);
+				}
 			}
 		}
 	}
@@ -338,19 +334,30 @@
 		}
 	}
 
-	function handleSkipRoutine(item: UnifiedCalendarItem) {
+	async function handleSkipRoutine(item: UnifiedCalendarItem) {
 		if (!item.rawRoutine) return;
-		skipRoutineId = item.rawRoutine.routineId;
-		skipRoutineTitle = item.title;
-		skipRoutineDate = item.date;
-		queueMicrotask(() => skipRoutineForm?.requestSubmit());
+		const routineId = item.rawRoutine.routineId;
+		const ok = await postFormAction('?/skipRoutine', {
+			id: routineId,
+			targetDate: item.date
+		});
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.tomorrow_skipped_toast({ title: item.title }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+			);
+		}
 	}
 
-	function handleDeletePlanItem(item: UnifiedCalendarItem) {
+	async function handleDeletePlanItem(item: UnifiedCalendarItem) {
 		if (!item.planItemId) return;
-		deletePlanId = item.planItemId;
-		deletePlanTitle = item.title;
-		queueMicrotask(() => deletePlanForm?.requestSubmit());
+		const ok = await postFormAction('?/deletePlanItem', { id: item.planItemId });
+		if (ok) {
+			toast(m.common_removed_toast({ title: item.title }));
+			await invalidateAll();
+		}
 	}
 
 	function handleOpenDetails(item: UnifiedCalendarItem) {
@@ -381,99 +388,6 @@
 <svelte:head>
 	<title>{m.calendar_title()} · {m.app_name()}</title>
 </svelte:head>
-
-<!-- Hidden progressive forms -->
-<form
-	bind:this={postponeRoutineForm}
-	method="POST"
-	action="?/postponeRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = postponeRoutineId;
-		const title = postponeRoutineTitle;
-		const until = postponeRoutineDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_postponed_date_toast({ name: title, date: until }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: title }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={postponeRoutineId} />
-	<input type="hidden" name="untilDate" value={postponeRoutineDate} />
-</form>
-
-<form
-	bind:this={pullRoutineForm}
-	method="POST"
-	action="?/pullRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = pullRoutineId;
-		const title = pullRoutineTitle;
-		const target = pullRoutineDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.common_moved_date_toast({ title, date: target }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: title }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={pullRoutineId} />
-	<input type="hidden" name="targetDate" value={pullRoutineDate} />
-</form>
-
-<form
-	bind:this={skipRoutineForm}
-	method="POST"
-	action="?/skipRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = skipRoutineId;
-		const title = skipRoutineTitle;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.tomorrow_skipped_toast({ title }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{
-						undoSuccessMessage: m.common_restored_toast({ title })
-					}
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={skipRoutineId} />
-	<input type="hidden" name="targetDate" value={skipRoutineDate} />
-</form>
-
-<form
-	bind:this={deletePlanForm}
-	method="POST"
-	action="?/deletePlanItem"
-	class="hidden"
-	use:enhance={() => {
-		const title = deletePlanTitle;
-		return async ({ result, update }) => {
-			if (result.type === 'success') toast(m.common_removed_toast({ title }));
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={deletePlanId} />
-</form>
 
 <div class="space-y-5">
 	<div class="flex flex-wrap items-center justify-between gap-3">

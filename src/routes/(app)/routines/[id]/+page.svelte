@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -26,7 +27,7 @@
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatDeltaSeconds, formatDuration } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { postFormAction, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -39,7 +40,6 @@
 	let postponeDialogOpen = $state(false);
 	let postponeUntilDate = $state('');
 
-	let postponeForm: HTMLFormElement | undefined = $state();
 	let skipForm: HTMLFormElement | undefined = $state();
 	let pullForm: HTMLFormElement | undefined = $state();
 	let undoForm: HTMLFormElement | undefined = $state();
@@ -70,9 +70,23 @@
 		}
 	});
 
-	function submitPostpone(untilDate = '') {
-		postponeUntilDate = untilDate;
-		queueMicrotask(() => postponeForm?.requestSubmit());
+	async function submitPostpone(untilDate = '') {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postFormAction('?/postpone', {
+			untilDate: untilDate || undefined
+		});
+		if (ok) {
+			postponeDialogOpen = false;
+			await invalidateAll();
+			toastWithUndo(
+				untilDate
+					? m.routines_postponed_date_toast({ name: routineName, date: untilDate })
+					: m.routines_postponed_tomorrow_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
+			);
+		}
 	}
 
 	let routine = $derived(data.detail.routine);
@@ -102,35 +116,6 @@
 <svelte:head>
 	<title>{routine.name} · {m.routines_title()} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={postponeForm}
-	method="POST"
-	action="?/postpone"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		const targetDate = postponeUntilDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				postponeDialogOpen = false;
-				toastWithUndo(
-					targetDate
-						? m.routines_postponed_date_toast({ name: routineName, date: targetDate })
-						: m.routines_postponed_tomorrow_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	{#if postponeUntilDate}
-		<input type="hidden" name="untilDate" value={postponeUntilDate} />
-	{/if}
-</form>
 
 <form
 	bind:this={skipForm}
