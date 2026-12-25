@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { activitySchema, manualSessionFormSchema } from '#lib/schemas/activity.js';
-import { loginSchema, registerSchema } from '#lib/schemas/auth.js';
+import { changePasswordSchema, loginSchema, registerSchema } from '#lib/schemas/auth.js';
 import { dailyPlanItemSchema } from '#lib/schemas/calendar.js';
 import { categorySchema } from '#lib/schemas/category.js';
 import {
@@ -17,7 +17,7 @@ import {
 	routineSchema,
 	updateEstimateSchema
 } from '#lib/schemas/routine.js';
-import { sleepLogSchema } from '#lib/schemas/sleep.js';
+import { scheduleSettingsSchema, sleepLogSchema } from '#lib/schemas/sleep.js';
 import { tagNamesListSchema, tagSchema } from '#lib/schemas/tag.js';
 import {
 	startSessionApiSchema,
@@ -108,6 +108,60 @@ describe('auth schemas', () => {
 				username: 'alice_1',
 				password: 'password123',
 				confirmPassword: 'different'
+			}).success
+		).toBe(false);
+	});
+
+	test('changePasswordSchema validates min length and confirmation match', () => {
+		expect(
+			changePasswordSchema.safeParse({
+				currentPassword: 'oldpassword',
+				newPassword: '123',
+				confirmPassword: '123'
+			}).success
+		).toBe(false);
+
+		expect(
+			changePasswordSchema.safeParse({
+				currentPassword: 'oldpassword',
+				newPassword: 'newpassword',
+				confirmPassword: 'otherpassword'
+			}).success
+		).toBe(false);
+
+		expect(
+			changePasswordSchema.safeParse({
+				currentPassword: 'oldpassword',
+				newPassword: 'newpassword',
+				confirmPassword: 'newpassword'
+			}).success
+		).toBe(true);
+	});
+
+	test('scheduleSettingsSchema validates optional IANA timezone alongside wake/bed/sleep', () => {
+		expect(
+			scheduleSettingsSchema.safeParse({
+				wakeTime: '07:30',
+				bedTime: '23:00',
+				sleepTargetMinutes: 480
+			}).success
+		).toBe(true);
+
+		expect(
+			scheduleSettingsSchema.safeParse({
+				wakeTime: '07:30',
+				bedTime: '23:00',
+				sleepTargetMinutes: 480,
+				timezone: 'America/New_York'
+			}).success
+		).toBe(true);
+
+		expect(
+			scheduleSettingsSchema.safeParse({
+				wakeTime: '07:30',
+				bedTime: '23:00',
+				sleepTargetMinutes: 480,
+				timezone: 'Mars/Olympus_Mons'
 			}).success
 		).toBe(false);
 	});
@@ -325,6 +379,15 @@ describe('todo & session API schemas', () => {
 	test('updatePomodoroSchema and stopSessionWrapUpSchema validate limits', () => {
 		expect(updatePomodoroSchema.safeParse({ durationMinutes: 25 }).success).toBe(true);
 		expect(updatePomodoroSchema.safeParse({ extendMinutes: 200 }).success).toBe(false);
+		expect(
+			stopSessionWrapUpSchema.safeParse({
+				notes: 'Finished!',
+				focusQuality: 3,
+				markTodoDone: true
+			}).success
+		).toBe(true);
+		expect(stopSessionWrapUpSchema.safeParse({ focusQuality: 0 }).success).toBe(false);
+		expect(stopSessionWrapUpSchema.safeParse({ focusQuality: 4 }).success).toBe(false);
 		expect(
 			stopSessionWrapUpSchema.safeParse({
 				notes: 'Finished!',

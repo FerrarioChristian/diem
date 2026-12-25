@@ -209,6 +209,7 @@ export const activitySessions = pgTable(
 		todoId: uuid('todo_id').references(() => activityTodos.id, { onDelete: 'set null' }),
 		startAt: timestamp('start_at', { withTimezone: true }).notNull(),
 		endAt: timestamp('end_at', { withTimezone: true }),
+		focusQuality: smallint('focus_quality'),
 		notes: text('notes'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -222,6 +223,10 @@ export const activitySessions = pgTable(
 		check(
 			'activity_sessions_valid_range_chk',
 			sql`${t.endAt} IS NULL OR ${t.endAt} >= ${t.startAt}`
+		),
+		check(
+			'activity_sessions_focus_quality_chk',
+			sql`${t.focusQuality} IS NULL OR (${t.focusQuality} >= 1 AND ${t.focusQuality} <= 3)`
 		),
 		index('activity_sessions_user_active_idx')
 			.on(t.userId)

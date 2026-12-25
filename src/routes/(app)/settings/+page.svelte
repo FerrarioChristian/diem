@@ -31,9 +31,11 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import AiAssistantSettingsCard from '#lib/components/settings/AiAssistantSettingsCard.svelte';
+	import ChangePasswordCard from '#lib/components/settings/ChangePasswordCard.svelte';
 	import DecisionModelSettingsCard from '#lib/components/settings/DecisionModelSettingsCard.svelte';
 	import McpConnectionPanel from '#lib/components/settings/McpConnectionPanel.svelte';
 	import PomodoroPreferencesCard from '#lib/components/settings/PomodoroPreferencesCard.svelte';
+	import SchedulePreferencesCard from '#lib/components/settings/SchedulePreferencesCard.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
 
@@ -45,15 +47,19 @@
 
 	let { data, form }: PageProps = $props();
 
-	let activeTab = $state('general');
+	function resolveSettingsTab(tabParam: string | null): string {
+		if (tabParam === 'ai') return 'tokens';
+		if (tabParam && ['general', 'tokens', 'account'].includes(tabParam)) return tabParam;
+		return 'general';
+	}
+
+	let activeTab = $state(resolveSettingsTab(page.url.searchParams.get('tab')));
 	let tokenName = $state('');
 
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
-		if (tabParam === 'ai') {
-			activeTab = 'tokens';
-		} else if (tabParam && ['general', 'tokens', 'account'].includes(tabParam)) {
-			activeTab = tabParam;
+		if (tabParam) {
+			activeTab = resolveSettingsTab(tabParam);
 		}
 	});
 	let selectedScopes = $state<string[]>(['read']);
@@ -291,6 +297,13 @@
 				</Card.Content>
 			</Card.Root>
 
+			<SchedulePreferencesCard
+				currentTimezone={data.user.timezone}
+				currentWakeTime={data.user.wakeTime}
+				currentBedTime={data.user.bedTime}
+				currentSleepTargetMinutes={data.user.sleepTargetMinutes}
+			/>
+
 			<PomodoroPreferencesCard />
 
 			<Card.Root>
@@ -526,6 +539,8 @@
 					</form>
 				</Card.Content>
 			</Card.Root>
+
+			<ChangePasswordCard />
 		</Tabs.Content>
 	</Tabs.Root>
 </div>

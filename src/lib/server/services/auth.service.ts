@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { users, type User } from '#lib/server/db/schema.js';
+import { authSessions, users, type User } from '#lib/server/db/schema.js';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password.js';
 
 export async function findUserByUsername(username: string): Promise<User | null> {
@@ -39,4 +39,38 @@ export async function authenticateUser(username: string, password: string): Prom
 
 	const valid = await verifyPassword(password, user.passwordHash);
 	return valid ? user : null;
+}
+
+export async function changeUserPassword(
+	userId: string,
+	input: {
+		currentPassword: string;
+		newPassword: string;
+		currentSessionId?: string | null;
+	}
+): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' | 'INVALID_CURRENT_PASSWORD' }> {
+	const [user] = await db
+		.select({ id: users.id, passwordHash: users.passwordHash })
+		.from(users)
+		.where(eq(users.id, userId))
+		.limit(1);
+
+	if (!user) return { ok: false, error: 'NOT_FOUND' };
+
+	const valid = await verifyPassword(input.currentPassword, user.passwordHash);
+	if (!valid) return { ok: false, error: 'INVALID_CURRENT_PASSWORD' };
+
+	const nextHash = await hashPassword(input.newPassword);
+	await db.transaction(async (tx) => {
+		await tx.update(users).set({ passwordHash: nextHash }).where(eq(users.id, userId));
+		await tx
+			.delete(authSessions)
+			.where(
+				input.currentSessionId
+					? and(eq(authSessions.userId, userId), ne(authSessions.id, input.currentSessionId))
+					: eq(authSessions.userId, userId)
+			);
+	});
+
+	return { ok: true };
 }

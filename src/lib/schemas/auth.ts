@@ -29,3 +29,14 @@ export const registerSchema = z
 		message: 'Passwords do not match',
 		path: ['confirmPassword']
 	});
+
+export const changePasswordSchema = z
+	.object({
+		currentPassword: z.string().min(1, 'Current password is required').max(128),
+		newPassword: z.string().min(6, 'Password must be at least 6 characters').max(128),
+		confirmPassword: z.string().min(1, 'Please confirm your password')
+	})
+	.refine((data) => data.newPassword === data.confirmPassword, {
+		message: 'Passwords do not match',
+		path: ['confirmPassword']
+	});
