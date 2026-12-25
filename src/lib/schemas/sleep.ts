@@ -7,7 +7,7 @@ export const sleepLogSchema = z.object({
 	wakeTime: optionalTimeHmSchema,
 	durationMinutes: z.coerce.number().int().min(15).max(1440),
 	quality: z.preprocess(
-		(v) => (v === '' || v === null || v === undefined ? null : Number(v)),
+		(v) => (v === undefined ? undefined : v === '' || v === null ? null : Number(v)),
 		z.number().int().min(1).max(5).nullable().optional()
 	),
 	notes: z.string().trim().max(400).optional().nullable()

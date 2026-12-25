@@ -1,3 +1,4 @@
+import { todayLocalIso } from '../env-file.js';
 import {
 	cleanupActiveTimers,
 	connectEvalMcp,
@@ -57,7 +58,7 @@ export interface DecisionWorldContext {
  * Used automatically when the eval MCP server is not running or when --offline is passed.
  */
 export function buildOfflineDemoContext(): DecisionWorldContext {
-	const todayStr = new Date().toISOString().slice(0, 10);
+	const todayStr = todayLocalIso();
 	return {
 		source: 'offline-fixture',
 		activeDateStr: todayStr,
@@ -209,9 +210,7 @@ export async function loadDecisionWorldContext(params: {
 		const activitiesRes = parseMcpToolOutput(rawActivitiesRes);
 		const agendaRes = parseMcpToolOutput(rawAgendaRes);
 
-		const activeDateStr = String(
-			agendaRes.structuredOutput?.activeDateStr ?? new Date().toISOString().slice(0, 10)
-		);
+		const activeDateStr = String(agendaRes.structuredOutput?.activeDateStr ?? todayLocalIso());
 
 		const activities: DecisionActivityItem[] = [];
 		const categoriesMap = new Map<string, DecisionCategoryItem>();

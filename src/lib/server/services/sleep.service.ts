@@ -133,6 +133,7 @@ export async function upsertSleepLog(
 		notes?: string | null;
 	}
 ): Promise<{ id: string }> {
+	const hasTimeUpdate = input.wakeTime !== undefined || input.bedTime !== undefined;
 	let wakeAt: Date | null = null;
 	let bedAt: Date | null = null;
 
@@ -140,6 +141,26 @@ export async function upsertSleepLog(
 		const [wh, wm] = input.wakeTime.split(':').map(Number);
 		wakeAt = zonedDateTimeToUtc(input.date, wh, wm, 0, timeZone);
 		bedAt = new Date(wakeAt.getTime() - input.durationMinutes * 60_000);
+	} else if (input.bedTime && /^\d{2}:\d{2}$/.test(input.bedTime)) {
+		const [bh, bm] = input.bedTime.split(':').map(Number);
+		// Evening bedtimes (>= 18:00) belong to the previous calendar night relative to wake date.
+		const bedDate = bh >= 18 ? addDays(input.date, -1) : input.date;
+		bedAt = zonedDateTimeToUtc(bedDate, bh, bm, 0, timeZone);
+		wakeAt = new Date(bedAt.getTime() + input.durationMinutes * 60_000);
+	}
+
+	const conflictSet: Partial<typeof sleepLogs.$inferInsert> = {
+		durationMinutes: input.durationMinutes
+	};
+	if (hasTimeUpdate) {
+		conflictSet.bedAt = bedAt;
+		conflictSet.wakeAt = wakeAt;
+	}
+	if (input.quality !== undefined) {
+		conflictSet.quality = input.quality;
+	}
+	if (input.notes !== undefined) {
+		conflictSet.notes = input.notes?.trim() || null;
 	}
 
 	const [row] = await db
@@ -155,13 +176,7 @@ export async function upsertSleepLog(
 		})
 		.onConflictDoUpdate({
 			target: [sleepLogs.userId, sleepLogs.date],
-			set: {
-				bedAt,
-				wakeAt,
-				durationMinutes: input.durationMinutes,
-				quality: input.quality ?? null,
-				notes: input.notes?.trim() || null
-			}
+			set: conflictSet
 		})
 		.returning({ id: sleepLogs.id });
 

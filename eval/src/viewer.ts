@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { summarizeReport } from './report.js';
+import { inferRecordRunner, summarizeReport } from './report.js';
 import type { EvalSuiteReport } from './types.js';
 
 const EVAL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -14,7 +14,9 @@ interface RunIndexEntry {
 	filename: string;
 	timestamp: string;
 	kind: string;
+	status: string;
 	lang: string;
+	runners: string[];
 	models: string[];
 	profiles: string[];
 	totalCases: number;
@@ -38,14 +40,28 @@ function detectLang(report: EvalSuiteReport): string {
 	return 'IT';
 }
 
+const runIndexCache = new Map<string, { mtimeMs: number; size: number; entry: RunIndexEntry }>();
+
 function getRunIndex(): RunIndexEntry[] {
 	const files = listRunFiles();
+	const currentFiles = new Set(files);
+	for (const cachedName of runIndexCache.keys()) {
+		if (!currentFiles.has(cachedName)) {
+			runIndexCache.delete(cachedName);
+		}
+	}
+
 	const entries: RunIndexEntry[] = [];
 
 	for (const filename of files) {
 		const fullPath = path.join(RESULTS_DIR, filename);
 		try {
 			const stat = statSync(fullPath);
+			const cached = runIndexCache.get(filename);
+			if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+				entries.push(cached.entry);
+				continue;
+			}
 			const raw = JSON.parse(readFileSync(fullPath, 'utf8')) as EvalSuiteReport;
 			const records = Array.isArray(raw.records) ? raw.records : [];
 			const totalCases = records.length;
@@ -54,12 +70,18 @@ function getRunIndex(): RunIndexEntry[] {
 				totalCases > 0
 					? Math.round(records.reduce((acc, r) => acc + (r.latencyMs ?? 0), 0) / totalCases)
 					: 0;
-			entries.push({
+			const runners =
+				Array.isArray(raw.runners) && raw.runners.length > 0
+					? raw.runners
+					: [...new Set(records.map((r) => inferRecordRunner(r, raw)))];
+			const entry: RunIndexEntry = {
 				id: filename.replace(/\.json$/i, ''),
 				filename,
 				timestamp: raw.timestamp ?? filename.replace(/\.json$/i, ''),
 				kind: raw.kind ?? 'mcp-agent',
+				status: raw.status ?? 'completed',
 				lang: detectLang(raw),
+				runners,
 				models: Array.isArray(raw.models) ? raw.models : [],
 				profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
 				totalCases,
@@ -67,7 +89,9 @@ function getRunIndex(): RunIndexEntry[] {
 				passRate: totalCases > 0 ? Math.round((passedCases / totalCases) * 1000) / 10 : 0,
 				avgLatencyMs,
 				fileSizeKb: Math.round(stat.size / 1024)
-			});
+			};
+			runIndexCache.set(filename, { mtimeMs: stat.mtimeMs, size: stat.size, entry });
+			entries.push(entry);
 		} catch {
 			// Skip unreadable JSON files
 		}
@@ -511,7 +535,7 @@ const state = {
   activeData: null,
   compareIds: new Set(),
   mode: 'single', // 'single' | 'compare'
-  filters: { model: 'all', profile: 'all', tag: 'all', status: 'all', q: '' }
+  filters: { runner: 'all', model: 'all', profile: 'all', tag: 'all', status: 'all', q: '' }
 };
 
 function esc(str) {
@@ -595,6 +619,8 @@ function renderSidebar() {
         </div>
         <div class="run-meta">
           <span class="pill accent">\${esc(r.lang)}</span>
+          \${r.status && r.status !== 'completed' ? \`<span class="pill warn">\${esc(r.status)}</span>\` : ''}
+          \${(r.runners || []).map((rn) => \`<span class="pill mono">\${esc(rn)}</span>\`).join('')}
           <span class="pill">\${esc(r.kind)}</span>
           <span class="pill mono">\${r.avgLatencyMs}ms</span>
         </div>
@@ -626,7 +652,7 @@ function updateCompareBar() {
 async function selectSingleRun(id) {
   state.mode = 'single';
   state.activeRunId = id;
-  state.filters = { model: 'all', profile: 'all', tag: 'all', status: 'all', q: '' };
+  state.filters = { runner: 'all', model: 'all', profile: 'all', tag: 'all', status: 'all', q: '' };
   renderSidebar();
   const main = document.getElementById('main');
   main.innerHTML = '<div class="empty">Caricamento run...</div>';
@@ -653,10 +679,11 @@ function renderScatterSvg(points, xLabel, xKey, xUnit) {
     const cx = toX(p[xKey]);
     const cy = toY(p.passRate);
     const col = colors[i % colors.length];
-    const shortLabel = p.model.replace(/-it-Q.*|-Q\\d.*$/i, '');
+    const shortModel = p.model.replace(/-it-Q.*|-Q\\d.*$/i, '');
+    const shortLabel = p.showRunner ? \`[\${p.runner}] \${shortModel}\` : shortModel;
     return \`<g>
       <circle cx="\${cx}" cy="\${cy}" r="5.5" fill="\${col}" fill-opacity="0.85" stroke="#0b0d12" stroke-width="1.5">
-        <title>\${esc(p.model)} (\${esc(p.profileId)}): \${p.passRate}% | \${p[xKey]}\${xUnit}</title>
+        <title>[\${esc(p.runner)}] \${esc(p.model)} (\${esc(p.profileId)}): \${p.passRate}% | \${p[xKey]}\${xUnit}</title>
       </circle>
       <text x="\${cx + 8}" y="\${cy + 3}" fill="#cbd5e1" font-size="9.5">\${esc(shortLabel)}</text>
     </g>\`;
@@ -685,6 +712,16 @@ function getOutcome(r) {
   return 'fail';
 }
 
+function getRecordRunner(r, report) {
+  if (r.runner) return r.runner;
+  if (report?.kind === 'decision-model' || r.kind === 'decision-model') return 'gemini-decisions';
+  if (report?.runners && report.runners.length === 1) return report.runners[0];
+  const url = String(r.llmBaseUrl || report?.llmBaseUrl || '').toLowerCase();
+  if (url.includes(':8888') || url.includes('unsloth')) return 'unsloth';
+  if (url.includes(':11434') || url.includes('ollama')) return 'ollama';
+  return 'llama-cpp';
+}
+
 function renderSingleRun() {
   const { report, summaries } = state.activeData;
   const records = report.records || [];
@@ -695,11 +732,15 @@ function renderSingleRun() {
   const fakeUuids = records.filter((r) => (r.hallucinatedUuids || []).length > 0).length;
   const mcpErrs = records.reduce((a, r) => a + (r.mcpErrorCount || 0), 0);
 
+  const runners = [...new Set(records.map((r) => getRecordRunner(r, report)))];
   const models = [...new Set(records.map((r) => r.model))];
   const profiles = [...new Set(records.map((r) => r.profileId))];
   const tags = [...new Set(records.map((r) => r.tag))];
+  const multiRunner = runners.length > 1;
 
   const chartPoints = summaries.map((s) => ({
+    runner: s.runner || 'llama-cpp',
+    showRunner: multiRunner,
     model: s.model,
     profileId: s.profileId,
     passRate: s.passRate,
@@ -715,7 +756,9 @@ function renderSingleRun() {
       uniqueCases.push({ caseId: r.caseId, tag: r.tag });
     }
   }
-  const recLookup = new Map(records.map((r, idx) => [\`\${r.caseId}|||\${r.model}|||\${r.profileId}\`, { ...r, idx }]));
+  const recLookup = new Map(
+    records.map((r, idx) => [\`\${r.caseId}|||\${getRecordRunner(r, report)}|||\${r.model}|||\${r.profileId}\`, { ...r, idx }])
+  );
 
   const main = document.getElementById('main');
   main.innerHTML = \`
@@ -773,7 +816,7 @@ function renderSingleRun() {
         <table>
           <thead>
             <tr>
-              <th>Modello</th><th>Profilo</th><th>Prompt</th><th>Think</th><th>Score</th>
+              <th>Runner</th><th>Modello</th><th>Profilo</th><th>Prompt</th><th>Think</th><th>Score</th>
               <th>Read</th><th>Timer</th><th>Plan</th><th>Safety</th>
               <th>Avg ms</th><th>P95 ms</th><th>Fake UUIDs</th><th>MCP Err</th>
             </tr>
@@ -782,6 +825,7 @@ function renderSingleRun() {
             \${summaries.map((s) => {
               const pInfo = resolvePromptInfo(report, s.profileId);
               return \`<tr>
+              <td><span class="pill mono">\${esc(s.runner || 'llama-cpp')}</span></td>
               <td class="mono">\${esc(s.model)}</td>
               <td class="mono">\${esc(s.profileId)}</td>
               <td><span class="pill accent">\${esc(pInfo.promptFile)}</span></td>
@@ -826,7 +870,7 @@ function renderSingleRun() {
           <thead>
             <tr>
               <th>Case ID</th><th>Tag</th>
-              \${summaries.map((s) => \`<th class="mono" style="text-align:center;">\${esc(s.model)}<br/><span style="font-weight:400;text-transform:none;">\${esc(s.profileId)}</span></th>\`).join('')}
+              \${summaries.map((s) => \`<th class="mono" style="text-align:center;"><span class="pill" style="margin-bottom:2px;">\${esc(s.runner || 'llama-cpp')}</span><br/>\${esc(s.model)}<br/><span style="font-weight:400;text-transform:none;">\${esc(s.profileId)}</span></th>\`).join('')}
             </tr>
           </thead>
           <tbody>
@@ -834,7 +878,7 @@ function renderSingleRun() {
               <td class="mono">\${esc(c.caseId)}</td>
               <td><span class="pill">\${esc(c.tag)}</span></td>
               \${summaries.map((s) => {
-                const rec = recLookup.get(\`\${c.caseId}|||\${s.model}|||\${s.profileId}\`);
+                const rec = recLookup.get(\`\${c.caseId}|||\${s.runner || 'llama-cpp'}|||\${s.model}|||\${s.profileId}\`);
                 if (!rec) return '<td style="text-align:center;color:var(--muted);">—</td>';
                 const oc = getOutcome(rec);
                 const label = oc === 'pass' ? 'PASS' : oc === 'warn' ? 'WARN' : 'FAIL';
@@ -850,6 +894,7 @@ function renderSingleRun() {
       <div class="section-head">
         <h2>Tracce &amp; Step-by-Step Inspector</h2>
         <div class="filters">
+          <select id="f-runner"><option value="all">Tutti i runner</option>\${runners.map((rn) => \`<option value="\${esc(rn)}">\${esc(rn)}</option>\`).join('')}</select>
           <select id="f-model"><option value="all">Tutti i modelli</option>\${models.map((m) => \`<option value="\${esc(m)}">\${esc(m)}</option>\`).join('')}</select>
           <select id="f-profile"><option value="all">Tutti i profili</option>\${profiles.map((p) => \`<option value="\${esc(p)}">\${esc(p)}</option>\`).join('')}</select>
           <select id="f-tag"><option value="all">Tutti i tag</option>\${tags.map((t) => \`<option value="\${esc(t)}">\${esc(t)}</option>\`).join('')}</select>
@@ -879,7 +924,7 @@ function renderSingleRun() {
     });
   });
 
-  ['f-model', 'f-profile', 'f-tag', 'f-status'].forEach((id) => {
+  ['f-runner', 'f-model', 'f-profile', 'f-tag', 'f-status'].forEach((id) => {
     document.getElementById(id).addEventListener('change', (e) => {
       state.filters[id.slice(2)] = e.target.value;
       renderTraces();
@@ -905,6 +950,7 @@ function renderTraces() {
   const list = (report.records || [])
     .map((r, idx) => ({ ...r, idx }))
     .filter((r) => {
+      if (f.runner !== 'all' && getRecordRunner(r, report) !== f.runner) return false;
       if (f.model !== 'all' && r.model !== f.model) return false;
       if (f.profile !== 'all' && r.profileId !== f.profile) return false;
       if (f.tag !== 'all' && r.tag !== f.tag) return false;
@@ -1026,6 +1072,7 @@ function renderTraces() {
             <strong class="mono">\${esc(r.caseId)}</strong>
             <span class="pill">\${esc(r.tag)}</span>
             <span class="pill accent">\${esc(pInfo.promptFile)}</span>
+            <span class="pill mono">\${esc(getRecordRunner(r, report))}</span>
             <span class="mono" style="color:var(--muted);">\${esc(r.model)} · \${esc(r.profileId)}</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
@@ -1082,11 +1129,11 @@ async function openCompareMode() {
 
   const columns = loaded.flatMap((entry) =>
     entry.summaries.map((s) => ({
-      key: \`\${entry.id}|||\${s.model}|||\${s.profileId}\`,
-      label: \`\${formatStamp(entry.report.timestamp)} · \${s.model} (\${s.profileId})\`,
+      key: \`\${entry.id}|||\${s.runner || 'llama-cpp'}|||\${s.model}|||\${s.profileId}\`,
+      label: \`\${formatStamp(entry.report.timestamp)} · [\${s.runner || 'llama-cpp'}] \${s.model} (\${s.profileId})\`,
       recordsByCase: new Map(
         entry.report.records
-          .filter((r) => r.model === s.model && r.profileId === s.profileId)
+          .filter((r) => getRecordRunner(r, entry.report) === (s.runner || 'llama-cpp') && r.model === s.model && r.profileId === s.profileId)
           .map((r) => [r.caseId, r])
       )
     }))
@@ -1106,7 +1153,7 @@ async function openCompareMode() {
         <table>
           <thead>
             <tr>
-              <th>Run</th><th>Lang</th><th>Modello</th><th>Profilo</th><th>Score</th>
+              <th>Run</th><th>Lang</th><th>Runner</th><th>Modello</th><th>Profilo</th><th>Score</th>
               <th>Avg ms</th><th>P95 ms</th><th>Fake UUIDs</th><th>MCP Err</th>
             </tr>
           </thead>
@@ -1114,6 +1161,7 @@ async function openCompareMode() {
             \${summaryRows.map((r) => \`<tr>
               <td class="mono">\${esc(r.stamp)}</td>
               <td><span class="pill accent">\${esc(r.lang)}</span></td>
+              <td><span class="pill mono">\${esc(r.runner || 'llama-cpp')}</span></td>
               <td class="mono">\${esc(r.model)}</td>
               <td class="mono">\${esc(r.profileId)}</td>
               <td><span class="pill \${r.passRate >= 90 ? 'pass' : r.passRate >= 70 ? 'warn' : 'fail'}">\${r.passRate}% (\${r.passed}/\${r.total})</span></td>

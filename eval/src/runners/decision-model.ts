@@ -1,5 +1,6 @@
 import type { EvalEnv } from '../env.js';
-import type { CaseOutcome, CaseRunRecord, DecisionTrace } from '../types.js';
+import type { CaseOutcome, CaseRunRecord, DecisionTrace, RuntimeErrorKind } from '../types.js';
+import { classifyRuntimeError, makeRecordKey } from '../checkpoint.js';
 import { DECISION_CASES, gradeDecisionCase, type DecisionEvalCase } from '../decision/cases.js';
 import {
 	executeLiveMcpAction,
@@ -19,6 +20,10 @@ export interface DecisionModelSuiteOptions {
 	lang: 'it' | 'en';
 	offline: boolean;
 	threshold: number;
+	retries?: number;
+	completedKeys?: ReadonlySet<string>;
+	onRecord?: (record: CaseRunRecord) => void;
+	shouldStop?: () => boolean;
 }
 
 export function selectDecisionCases(caseFilter?: string, tagFilter?: string): DecisionEvalCase[] {
@@ -91,6 +96,7 @@ async function runSingleDecisionCase(params: {
 	let latencyMs = 0;
 	let inputTokens = 0;
 	let runtimeError: string | undefined;
+	let errorKind: RuntimeErrorKind | undefined;
 	let decisionTrace: DecisionTrace | undefined;
 	let checks: Array<{ name: string; passed: boolean; detail: string }>;
 	let mcpErrorCount = 0;
@@ -139,8 +145,16 @@ async function runSingleDecisionCase(params: {
 		checks = gradeDecisionCase(evalCase, gate, executedTool);
 		finalText = `[${gate.actionTaken.toUpperCase()}] ${gate.actionReason}`;
 	} catch (err) {
-		runtimeError = err instanceof Error ? err.message : String(err);
-		checks = [{ name: 'no runtime error', passed: false, detail: runtimeError }];
+		const classified = classifyRuntimeError(err);
+		runtimeError = classified.message;
+		errorKind = classified.errorKind;
+		checks = [
+			{
+				name: errorKind === 'timeout' ? 'no timeout error' : 'no runtime error',
+				passed: false,
+				detail: runtimeError
+			}
+		];
 	} finally {
 		if (isLive && evalCase.task === 'command-router') {
 			await resetLiveTimers(env.mcpUrl, env.tokens.full).catch(() => {});
@@ -157,6 +171,7 @@ async function runSingleDecisionCase(params: {
 
 	return {
 		kind: 'decision-model',
+		runner: 'gemini-decisions',
 		model: provider.model,
 		profileId: profile.id,
 		tokenScope: caseContext.source,
@@ -180,20 +195,33 @@ async function runSingleDecisionCase(params: {
 			: [],
 		hallucinatedUuids: [],
 		mcpErrorCount,
-		steps: 1,
+		steps: runtimeError ? 0 : 1,
 		latencyMs,
 		inputTokens,
 		outputTokens: 0,
 		decision: decisionTrace,
 		finalText,
-		runtimeError
+		runtimeError,
+		errorKind
 	};
 }
 
 export async function runDecisionModelSuite(
 	options: DecisionModelSuiteOptions
 ): Promise<CaseRunRecord[]> {
-	const { env, model, profiles, cases, lang, offline, threshold } = options;
+	const {
+		env,
+		model,
+		profiles,
+		cases,
+		lang,
+		offline,
+		threshold,
+		retries = 1,
+		completedKeys,
+		onRecord,
+		shouldStop
+	} = options;
 
 	const provider = createDecisionProvider({
 		kind: 'gemini',
@@ -214,23 +242,57 @@ export async function runDecisionModelSuite(
 	);
 	console.log(`[eval] Profiles:  ${profiles.map((p) => p.id).join(', ')}`);
 	console.log(`[eval] Threshold: ${threshold}`);
-	console.log(`[eval] Cases:     ${cases.length} (lang=${lang})\n`);
+	console.log(`[eval] Cases:     ${cases.length} (lang=${lang}, retries=${retries})\n`);
 
 	const records: CaseRunRecord[] = [];
+	const maxAttempts = Math.max(1, 1 + Math.max(0, retries));
 
 	for (const profile of profiles) {
-		console.log(`--- Running ${provider.model} / ${profile.id} (${cases.length} cases) ---`);
-		for (const evalCase of cases) {
-			const rec = await runSingleDecisionCase({
-				provider,
-				profile,
-				evalCase,
-				baseContext,
-				env,
-				lang,
-				threshold
-			});
+		if (shouldStop?.()) break;
+		const pendingCases = cases.filter(
+			(evalCase) =>
+				!completedKeys?.has(
+					makeRecordKey({
+						runner: 'gemini-decisions',
+						model: provider.model,
+						profileId: profile.id,
+						caseId: evalCase.id
+					})
+				)
+		);
+		if (pendingCases.length === 0) {
+			console.log(
+				`--- Skipping ${provider.model} / ${profile.id} (${cases.length} cases already completed) ---`
+			);
+			continue;
+		}
+
+		console.log(`--- Running ${provider.model} / ${profile.id} (${pendingCases.length} cases) ---`);
+		for (const evalCase of pendingCases) {
+			if (shouldStop?.()) break;
+
+			let rec!: CaseRunRecord;
+			let attempt = 0;
+			while (attempt < maxAttempts) {
+				attempt++;
+				rec = await runSingleDecisionCase({
+					provider,
+					profile,
+					evalCase,
+					baseContext,
+					env,
+					lang,
+					threshold
+				});
+				rec.attempts = attempt;
+				if (!rec.runtimeError || attempt >= maxAttempts || shouldStop?.()) break;
+				console.log(
+					`  [RETRY ${attempt}/${maxAttempts - 1}] ${evalCase.id} (${rec.errorKind ?? 'runtime'})`
+				);
+			}
+
 			records.push(rec);
+			onRecord?.(rec);
 
 			const icon = rec.outcome === 'pass' ? 'PASS' : rec.outcome === 'warn' ? 'WARN' : 'FAIL';
 			const action = rec.decision?.actionTaken ?? 'error';

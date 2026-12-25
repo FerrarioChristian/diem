@@ -35,7 +35,7 @@ type ProfileDef = Omit<AgentProfile, 'systemPrompt'>;
 const PROFILE_DEFS: Record<string, ProfileDef> = {
 	'read-concise': {
 		id: 'read-concise',
-		description: 'Read-only scope (4 tools) with concise system prompt',
+		description: 'Read-only scope (6 tools) with concise system prompt',
 		tokenScope: 'read',
 		promptFile: 'concise.md',
 		temperature: 0,
@@ -43,7 +43,7 @@ const PROFILE_DEFS: Record<string, ProfileDef> = {
 	},
 	'timer-concise': {
 		id: 'timer-concise',
-		description: 'Read + Timer scope (6 tools) with concise system prompt',
+		description: 'Read + Timer scope (9 tools) with concise system prompt',
 		tokenScope: 'timer',
 		promptFile: 'concise.md',
 		temperature: 0,
@@ -51,7 +51,7 @@ const PROFILE_DEFS: Record<string, ProfileDef> = {
 	},
 	'full-concise': {
 		id: 'full-concise',
-		description: 'Full scope (8 tools: read + timer + plan) with concise system prompt',
+		description: 'Full scope (14 tools: read + timer + plan) with concise system prompt',
 		tokenScope: 'full',
 		promptFile: 'concise.md',
 		temperature: 0,
@@ -59,7 +59,7 @@ const PROFILE_DEFS: Record<string, ProfileDef> = {
 	},
 	'full-fast': {
 		id: 'full-fast',
-		description: 'Full scope (8 tools) with concise prompt and thinking disabled',
+		description: 'Full scope (14 tools) with concise prompt and thinking disabled',
 		tokenScope: 'full',
 		promptFile: 'concise.md',
 		temperature: 0,
@@ -68,7 +68,7 @@ const PROFILE_DEFS: Record<string, ProfileDef> = {
 	},
 	'full-strict': {
 		id: 'full-strict',
-		description: 'Full scope (8 tools) with strict schema & anti-hallucination prompt',
+		description: 'Full scope (14 tools) with strict schema & anti-hallucination prompt',
 		tokenScope: 'full',
 		promptFile: 'strict.md',
 		temperature: 0,

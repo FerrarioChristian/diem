@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import type {
 	CaseRunRecord,
 	CaseTag,
@@ -27,6 +25,7 @@ export interface TagBreakdown {
 
 export interface GroupSummary {
 	key: string;
+	runner: string;
 	model: string;
 	profileId: string;
 	thinkingMode: ThinkingModeLabel;
@@ -40,6 +39,7 @@ export interface GroupSummary {
 	hallucinationCount: number;
 	mcpErrors: number;
 	runtimeErrors: number;
+	timeoutErrors: number;
 	totalInputTokens: number;
 	totalOutputTokens: number;
 	avgSystemTokens: number;
@@ -62,10 +62,25 @@ function computePercentile(values: number[], p: number): number {
 	return Math.round(sorted[Math.max(0, idx)]);
 }
 
+export function inferRecordRunner(rec: CaseRunRecord, report?: EvalSuiteReport): string {
+	if (rec.runner) return rec.runner;
+	if (report?.kind === 'decision-model' || rec.kind === 'decision-model') {
+		return 'gemini-decisions';
+	}
+	if (report?.runners && report.runners.length === 1) {
+		return report.runners[0];
+	}
+	const url = (rec.llmBaseUrl || report?.llmBaseUrl || '').toLowerCase();
+	if (url.includes(':8888') || url.includes('unsloth')) return 'unsloth';
+	if (url.includes(':11434') || url.includes('ollama')) return 'ollama';
+	return 'llama-cpp';
+}
+
 export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 	const groups = new Map<string, CaseRunRecord[]>();
 	for (const rec of report.records) {
-		const key = `${rec.model}|||${rec.profileId}`;
+		const runner = inferRecordRunner(rec, report);
+		const key = `${runner}|||${rec.model}|||${rec.profileId}`;
 		const list = groups.get(key) ?? [];
 		list.push(rec);
 		groups.set(key, list);
@@ -82,6 +97,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 		const avgSteps = Number((list.reduce((acc, r) => acc + r.steps, 0) / total).toFixed(2));
 		const hallucinationCount = list.filter((r) => r.hallucinatedUuids.length > 0).length;
 		const mcpErrors = list.reduce((acc, r) => acc + r.mcpErrorCount, 0);
+		const timeoutErrors = list.filter((r) => r.errorKind === 'timeout').length;
 		const runtimeErrors = list.filter((r) => Boolean(r.runtimeError)).length;
 		const totalInputTokens = list.reduce((acc, r) => acc + r.inputTokens, 0);
 		const totalOutputTokens = list.reduce((acc, r) => acc + r.outputTokens, 0);
@@ -153,6 +169,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 
 		summaries.push({
 			key,
+			runner: inferRecordRunner(list[0], report),
 			model: list[0].model,
 			profileId: list[0].profileId,
 			thinkingMode: list[0].thinkingMode ?? 'default',
@@ -166,6 +183,7 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			hallucinationCount,
 			mcpErrors,
 			runtimeErrors,
+			timeoutErrors,
 			totalInputTokens,
 			totalOutputTokens,
 			avgSystemTokens,
@@ -206,6 +224,7 @@ export function printTerminalSummary(report: EvalSuiteReport): void {
 	}
 	console.table(
 		summaries.map((s) => ({
+			Runner: s.runner,
 			Model: s.model,
 			Profile: s.profileId,
 			Think: s.thinkingMode,
@@ -217,7 +236,8 @@ export function printTerminalSummary(report: EvalSuiteReport): void {
 			'Avg ms': s.avgLatencyMs,
 			'P95 ms': s.p95LatencyMs,
 			'Fake UUIDs': s.hallucinationCount,
-			'MCP Errs': s.mcpErrors
+			'MCP Errs': s.mcpErrors,
+			Timeouts: s.timeoutErrors
 		}))
 	);
 }
@@ -1050,7 +1070,13 @@ function renderMatrix() {
 			const flags = [];
 			if (rec.hallucinatedUuids.length > 0) flags.push('<span class="flag-pill">UUID</span>');
 			if (rec.mcpErrorCount > 0) flags.push('<span class="flag-pill">ERR</span>');
-			if (rec.runtimeError) flags.push('<span class="flag-pill">CRASH</span>');
+			if (rec.runtimeError) {
+				flags.push(
+					rec.errorKind === 'timeout'
+						? '<span class="flag-pill">TIMEOUT</span>'
+						: '<span class="flag-pill">CRASH</span>'
+				);
+			}
 			return \`
 				<td class="matrix-cell" data-record-idx="\${rec.index}" title="Clicca per aprire il trace">
 					<div class="cell-box \${rec.passed ? 'pass' : 'fail'}">
@@ -1229,29 +1255,4 @@ renderTraces();
 </script>
 </body>
 </html>`;
-}
-
-export function saveJsonReport(evalDir: string, report: EvalSuiteReport): string {
-	const resultsDir = path.join(evalDir, 'results');
-	mkdirSync(resultsDir, { recursive: true });
-	const safeStamp = report.timestamp.replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
-	const jsonPath = path.join(resultsDir, `${safeStamp}.json`);
-	writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
-	return jsonPath;
-}
-
-export function saveReportFiles(
-	evalDir: string,
-	report: EvalSuiteReport
-): { jsonPath: string; htmlPath: string } {
-	const resultsDir = path.join(evalDir, 'results');
-	mkdirSync(resultsDir, { recursive: true });
-	const safeStamp = report.timestamp.replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
-	const jsonPath = path.join(resultsDir, `${safeStamp}.json`);
-	const htmlPath = path.join(resultsDir, `${safeStamp}.html`);
-
-	writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
-	writeFileSync(htmlPath, buildHtmlReport(report), 'utf8');
-
-	return { jsonPath, htmlPath };
 }

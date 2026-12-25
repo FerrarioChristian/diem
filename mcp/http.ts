@@ -16,7 +16,7 @@ const mcpHandler = createMcpHandler((ctx) => {
 	if (!auth) {
 		throw new Error('Missing authenticated TimeTrack context');
 	}
-	return createTimeTrackMcpServer(() => auth);
+	return createTimeTrackMcpServer(() => auth, auth.scopes);
 });
 
 function extractBearerToken(request: Request): string | null {
@@ -94,17 +94,31 @@ export async function handleMcpHttpRequest(request: Request): Promise<Response> 
 	});
 }
 
+const MAX_MCP_BODY_BYTES = 1024 * 1024;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 if (import.meta.main) {
 	const port = Number(process.env.MCP_PORT ?? 3001);
 	const hostname = process.env.MCP_HOST ?? '127.0.0.1';
+	const allowedHosts = getAllowedHostnames();
+	const allowedOrigins = getAllowedOrigins();
 
 	const server = Bun.serve({
 		port,
 		hostname,
+		maxRequestBodySize: MAX_MCP_BODY_BYTES,
 		fetch: handleMcpHttpRequest
 	});
 
 	console.error(
 		`[timetrack-mcp] Streamable HTTP listening on http://${server.hostname}:${server.port}/mcp`
 	);
+	console.error(
+		`[timetrack-mcp] Host validation: [${allowedHosts.join(', ')}] | Origin validation: [${allowedOrigins.join(', ')}]`
+	);
+	if (!LOOPBACK_HOSTS.has(hostname.toLowerCase())) {
+		console.error(
+			`[timetrack-mcp] WARNING: bound to non-loopback host "${hostname}". Put a TLS reverse proxy in front and verify MCP_ALLOWED_HOSTS / MCP_ALLOWED_ORIGINS.`
+		);
+	}
 }

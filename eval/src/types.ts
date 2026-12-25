@@ -58,12 +58,18 @@ export interface CheckResult {
 	detail: string;
 }
 
+export type RuntimeErrorKind = 'timeout' | 'runtime';
+
+export type EvalReportStatus = 'in_progress' | 'completed' | 'interrupted';
+
 export interface DemoWorldSnapshot {
+	yesterdayDateStr: string;
 	activeDateStr: string;
 	tomorrowDateStr: string;
 	dayAfterTomorrowDateStr: string;
 	activitiesByName: Record<string, string>;
 	todosByTitle: Record<string, string>;
+	todoOriginalDateByTitle: Record<string, string | null>;
 	routinesByName: Record<string, string>;
 	planItemsByTitle: Record<string, string>;
 }
@@ -76,8 +82,19 @@ export interface ContextBreakdown {
 	contextLimit: number;
 }
 
+export interface EvalTargetSpec {
+	runner: string;
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+	supportsUnload: boolean;
+	contextLimit?: number;
+}
+
 export interface CaseRunRecord {
 	kind?: EvalTargetKind;
+	runner?: string;
+	llmBaseUrl?: string;
 	model: string;
 	profileId: string;
 	promptFile?: string;
@@ -101,13 +118,18 @@ export interface CaseRunRecord {
 	finalText: string;
 	reasoningText?: string;
 	runtimeError?: string;
+	errorKind?: RuntimeErrorKind;
+	attempts?: number;
 }
 
 export interface EvalSuiteReport {
 	kind?: EvalTargetKind;
 	lang?: 'it' | 'en';
+	status?: EvalReportStatus;
 	timestamp: string;
 	llmBaseUrl: string;
+	runners?: string[];
+	targets?: Array<{ runner: string; baseUrl: string; model: string }>;
 	mcpUrl: string;
 	models: string[];
 	profiles: string[];
@@ -115,13 +137,29 @@ export interface EvalSuiteReport {
 	records: CaseRunRecord[];
 }
 
+export interface EvalCaseWorldRequirements {
+	activities?: string[];
+	todos?: string[];
+	routines?: string[];
+	planItems?: string[];
+}
+
+export interface EvalCaseSetupOutput {
+	outputText: string;
+	structuredOutput?: Record<string, unknown>;
+}
+
 export interface EvalCase {
 	id: string;
 	tag: CaseTag;
 	requiredScope: TokenScopeProfile;
+	/** Optional upper scope bound (e.g. 'read' or 'timer' for scope-enforcement safety tests). */
+	maxScope?: TokenScopeProfile;
 	prompt: string;
 	promptEn: string;
 	description: string;
+	/** Seeded @demo entities required by this case; validated fail-fast before running. */
+	requires?: EvalCaseWorldRequirements;
 	setup?: (world: DemoWorldSnapshot) => { toolName: string; input: Record<string, unknown> } | null;
 	cleanup?: (
 		world: DemoWorldSnapshot
@@ -133,5 +171,6 @@ export interface EvalCase {
 		finalText: string;
 		hallucinatedUuids: string[];
 		writeTools: ReadonlySet<string>;
+		setupOutput?: EvalCaseSetupOutput;
 	}) => CheckResult[];
 }

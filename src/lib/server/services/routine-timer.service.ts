@@ -161,12 +161,16 @@ export async function listActiveRoutineTimers(userId: string): Promise<ActiveRou
 		});
 }
 
+export type RoutineStartState = 'started' | 'resumed' | 'already_running';
+
 /** Creates, updates, pauses, resumes, extends, or discards a DB-backed routine timer. */
 export async function mutateRoutineTimer(
 	userId: string,
 	routineId: string,
 	cmd: RoutineTimerCommand
-): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' | 'NOT_ACTIVE' }> {
+): Promise<
+	{ ok: true; startState?: RoutineStartState } | { ok: false; error: 'NOT_FOUND' | 'NOT_ACTIVE' }
+> {
 	return db.transaction(async (tx) => {
 		const [routine] = await tx
 			.select({ id: routines.id, estimatedMinutes: routines.estimatedMinutes })
@@ -219,7 +223,7 @@ export async function mutateRoutineTimer(
 					checkedItemIds: cmd.checkedItemIds ?? [],
 					updatedAt: now
 				});
-				return { ok: true };
+				return { ok: true, startState: 'started' };
 			}
 			if (!existing.segmentStartedAt) {
 				const target = existing.targetSeconds ?? defaultTarget;
@@ -234,8 +238,9 @@ export async function mutateRoutineTimer(
 						updatedAt: now
 					})
 					.where(and(eq(activeTimers.id, existing.id), eq(activeTimers.userId, userId)));
+				return { ok: true, startState: 'resumed' };
 			}
-			return { ok: true };
+			return { ok: true, startState: 'already_running' };
 		}
 
 		if (!existing) return { ok: false, error: 'NOT_ACTIVE' };

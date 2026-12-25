@@ -8,11 +8,19 @@ import { sleepLogSchema } from '#lib/schemas/sleep.js';
 import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
 import { createPlanItem, reschedulePlanItem } from '#lib/server/services/calendar.service.js';
 import { completeRoutine, postponeRoutine } from '#lib/server/services/routine.service.js';
+import { stopActivitySession } from '#lib/server/services/session.service.js';
 import { upsertSleepLog } from '#lib/server/services/sleep.service.js';
 import { createTodo, rescheduleTodo } from '#lib/server/services/todo.service.js';
-import { addDays, diffDays } from '#lib/utils/date.js';
+import { addDays } from '#lib/utils/date.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
 import { requireScope } from '../auth.js';
+import {
+	assertDateInWindow,
+	collectIgnoredParams,
+	formatIgnoredParamsNote,
+	formatZodIssues,
+	mcpError
+} from './helpers.js';
 
 export function registerPlanningTools(server: McpServer, getAuth: () => ValidatedApiToken): void {
 	registerPlanItemTool(server, getAuth);
@@ -84,18 +92,14 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 				auth.user.bedTime
 			);
 			const targetDate = input.date ?? addDays(activeDateStr, 1);
-			const delta = diffDays(activeDateStr, targetDate);
-			if (delta < 0 || delta > 14) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: `Date "${targetDate}" is out of the allowed planning window (${activeDateStr} to +14 days).`
-						}
-					]
-				};
-			}
+			const windowErr = assertDateInWindow({
+				targetDate,
+				referenceDate: activeDateStr,
+				minDelta: 0,
+				maxDelta: 14,
+				windowLabel: 'planning'
+			});
+			if (windowErr) return windowErr;
 
 			const parsed = dailyPlanItemSchema.safeParse({
 				date: targetDate,
@@ -108,15 +112,9 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 			});
 
 			if (!parsed.success) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: `Validation error: ${parsed.error.issues[0]?.message ?? 'Invalid plan item'}`
-						}
-					]
-				};
+				return mcpError(
+					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid plan item')}`
+				);
 			}
 
 			if (parsed.data.itemType === 'WORK_TARGET') {
@@ -221,6 +219,23 @@ function registerCreateTodoTool(server: McpServer, getAuth: () => ValidatedApiTo
 			if (!guard.ok) return guard.errorResult;
 			const { auth } = guard;
 
+			if (plannedDate) {
+				const { activeDateStr } = resolveActiveDay(
+					new Date(),
+					auth.user.timezone,
+					auth.user.wakeTime,
+					auth.user.bedTime
+				);
+				const windowErr = assertDateInWindow({
+					targetDate: plannedDate,
+					referenceDate: activeDateStr,
+					minDelta: -30,
+					maxDelta: 365,
+					windowLabel: 'todo planning'
+				});
+				if (windowErr) return windowErr;
+			}
+
 			const res = await createTodo(auth.user.id, activityId, {
 				title,
 				estimatedMinutes: estimatedMinutes ?? null,
@@ -278,8 +293,11 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				date: z
 					.string()
 					.regex(/^\d{4}-\d{2}-\d{2}$/)
+					.nullable()
 					.optional()
-					.describe('New date in YYYY-MM-DD format (required for ROUTINE).'),
+					.describe(
+						'New date in YYYY-MM-DD format (required for ROUTINE; pass null on TODO to unschedule back to backlog).'
+					),
 				startTime: z
 					.string()
 					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -298,8 +316,9 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				id: z.string(),
 				previousDate: z.string().optional(),
 				previousTime: z.string().optional(),
-				newDate: z.string().optional(),
-				newTime: z.string().optional()
+				newDate: z.string().nullable().optional(),
+				newTime: z.string().optional(),
+				ignoredParams: z.array(z.string()).optional()
 			}),
 			annotations: {
 				readOnlyHint: false,
@@ -313,19 +332,31 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 			if (!guard.ok) return guard.errorResult;
 			const { auth } = guard;
 
+			if (typeof date === 'string') {
+				const { activeDateStr } = resolveActiveDay(
+					new Date(),
+					auth.user.timezone,
+					auth.user.wakeTime,
+					auth.user.bedTime
+				);
+				const windowErr = assertDateInWindow({
+					targetDate: date,
+					referenceDate: activeDateStr,
+					minDelta: -30,
+					maxDelta: 90,
+					windowLabel: 'reschedule'
+				});
+				if (windowErr) return windowErr;
+			}
+
 			if (kind === 'ROUTINE') {
 				if (!date) {
-					return {
-						isError: true,
-						content: [
-							{
-								type: 'text',
-								text: 'Validation error: "date" (YYYY-MM-DD) is required when rescheduling/postponing a ROUTINE.'
-							}
-						]
-					};
+					return mcpError(
+						'Validation error: "date" (YYYY-MM-DD) is required when rescheduling/postponing a ROUTINE.'
+					);
 				}
 
+				const ignoredParams = collectIgnoredParams({ startTime, plannedMinutes });
 				const [existingRoutine] = await db
 					.select({ postponedUntil: routines.postponedUntil })
 					.from(routines)
@@ -333,10 +364,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					.limit(1);
 
 				if (!existingRoutine) {
-					return {
-						isError: true,
-						content: [{ type: 'text', text: `Routine "${id}" not found. Call search_items first.` }]
-					};
+					return mcpError(`Routine "${id}" not found. Call search_items first.`);
 				}
 
 				await postponeRoutine(auth.user.id, id, date);
@@ -345,7 +373,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					content: [
 						{
 							type: 'text',
-							text: `Postponed ROUTINE ${id} until ${date}.`
+							text: `Postponed ROUTINE ${id} until ${date}.${formatIgnoredParamsNote(kind, ignoredParams)}`
 						}
 					],
 					structuredContent: {
@@ -354,12 +382,19 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 						...(existingRoutine.postponedUntil
 							? { previousDate: existingRoutine.postponedUntil }
 							: {}),
-						newDate: date
+						newDate: date,
+						...(ignoredParams.length > 0 ? { ignoredParams } : {})
 					}
 				};
 			}
 
 			if (kind === 'PLAN_ITEM') {
+				if (date === null) {
+					return mcpError(
+						'Validation error: PLAN_ITEM requires a valid YYYY-MM-DD date and cannot be unscheduled with null.'
+					);
+				}
+
 				const [existing] = await db
 					.select({ date: dailyPlanItems.date, startTime: dailyPlanItems.startTime })
 					.from(dailyPlanItems)
@@ -367,12 +402,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					.limit(1);
 
 				if (!existing) {
-					return {
-						isError: true,
-						content: [
-							{ type: 'text', text: `Plan item "${id}" not found. Call search_items first.` }
-						]
-					};
+					return mcpError(`Plan item "${id}" not found. Call search_items first.`);
 				}
 
 				await reschedulePlanItem(auth.user.id, id, {
@@ -405,6 +435,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				};
 			}
 
+			const ignoredParams = collectIgnoredParams({ plannedMinutes });
 			const [existingTodo] = await db
 				.select({
 					plannedDate: activityTodos.plannedDate,
@@ -415,18 +446,14 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				.limit(1);
 
 			if (!existingTodo) {
-				return {
-					isError: true,
-					content: [{ type: 'text', text: `Todo "${id}" not found. Call search_items first.` }]
-				};
+				return mcpError(`Todo "${id}" not found. Call search_items first.`);
 			}
 
-			await rescheduleTodo(
-				auth.user.id,
-				id,
-				date !== undefined ? date : existingTodo.plannedDate,
-				startTime !== undefined ? startTime : existingTodo.preferredTime
-			);
+			const nextDate = date !== undefined ? date : existingTodo.plannedDate;
+			const nextTime =
+				date === null ? null : startTime !== undefined ? startTime : existingTodo.preferredTime;
+
+			await rescheduleTodo(auth.user.id, id, nextDate, nextTime);
 
 			const structured = {
 				kind,
@@ -435,23 +462,21 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				...(existingTodo.preferredTime !== null
 					? { previousTime: existingTodo.preferredTime }
 					: {}),
-				...(date !== undefined
-					? { newDate: date }
-					: existingTodo.plannedDate !== null
-						? { newDate: existingTodo.plannedDate }
-						: {}),
-				...(startTime !== undefined
-					? { newTime: startTime }
-					: existingTodo.preferredTime !== null
-						? { newTime: existingTodo.preferredTime }
-						: {})
+				...(nextDate !== null ? { newDate: nextDate } : { newDate: null }),
+				...(nextTime !== null ? { newTime: nextTime } : {}),
+				...(ignoredParams.length > 0 ? { ignoredParams } : {})
 			};
+
+			const actionSummary =
+				date === null
+					? `Unscheduled TODO ${id} back to backlog (was ${existingTodo.plannedDate ?? 'unscheduled'}).`
+					: `Rescheduled TODO ${id} (was ${existingTodo.plannedDate ?? 'unscheduled'}${existingTodo.preferredTime ? ` ${existingTodo.preferredTime}` : ''}).`;
 
 			return {
 				content: [
 					{
 						type: 'text',
-						text: `Rescheduled TODO ${id} (was ${existingTodo.plannedDate ?? 'unscheduled'}${existingTodo.preferredTime ? ` ${existingTodo.preferredTime}` : ''}).`
+						text: `${actionSummary}${formatIgnoredParamsNote(kind, ignoredParams)}`
 					}
 				],
 				structuredContent: structured
@@ -481,6 +506,7 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 				kind: z.enum(['TODO', 'PLAN_ITEM', 'ROUTINE']),
 				id: z.string(),
 				alreadyCompleted: z.boolean().optional(),
+				activeTimerStopped: z.boolean().optional(),
 				completionId: z.string().optional()
 			}),
 			annotations: {
@@ -507,26 +533,40 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					.limit(1);
 
 				if (!existing) {
-					return {
-						isError: true,
-						content: [{ type: 'text', text: `Todo "${id}" not found. Call search_items first.` }]
-					};
+					return mcpError(`Todo "${id}" not found. Call search_items first.`);
 				}
 
 				if (existing.status === 'DONE') {
 					return {
 						content: [{ type: 'text', text: `TODO "${existing.title}" (${id}) was already DONE.` }],
-						structuredContent: { kind, id, alreadyCompleted: true }
+						structuredContent: { kind, id, alreadyCompleted: true, activeTimerStopped: false }
 					};
 				}
 
-				await db
-					.update(activityTodos)
-					.set({ status: 'DONE', completedAt: new Date() })
-					.where(and(eq(activityTodos.id, id), eq(activityTodos.userId, auth.user.id)));
+				// Atomically stop any active timer tracking this todo while marking it DONE.
+				const stopped = await stopActivitySession(auth.user.id, id, {
+					...(notes !== undefined ? { notes } : {}),
+					markTodoDone: true
+				});
+				if (!stopped.ok) {
+					await db
+						.update(activityTodos)
+						.set({ status: 'DONE', completedAt: new Date() })
+						.where(and(eq(activityTodos.id, id), eq(activityTodos.userId, auth.user.id)));
+				}
 				return {
-					content: [{ type: 'text', text: `Marked TODO "${existing.title}" (${id}) as DONE.` }],
-					structuredContent: { kind, id, alreadyCompleted: false }
+					content: [
+						{
+							type: 'text',
+							text: `Marked TODO "${existing.title}" (${id}) as DONE${stopped.ok ? ' (stopped active timer)' : ''}.`
+						}
+					],
+					structuredContent: {
+						kind,
+						id,
+						alreadyCompleted: false,
+						activeTimerStopped: stopped.ok
+					}
 				};
 			}
 
@@ -542,12 +582,7 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					.limit(1);
 
 				if (!existing) {
-					return {
-						isError: true,
-						content: [
-							{ type: 'text', text: `Plan item "${id}" not found. Call search_items first.` }
-						]
-					};
+					return mcpError(`Plan item "${id}" not found. Call search_items first.`);
 				}
 
 				if (existing.completed) {
@@ -555,19 +590,33 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 						content: [
 							{ type: 'text', text: `PLAN_ITEM "${existing.title}" (${id}) was already completed.` }
 						],
-						structuredContent: { kind, id, alreadyCompleted: true }
+						structuredContent: { kind, id, alreadyCompleted: true, activeTimerStopped: false }
 					};
 				}
 
-				await db
-					.update(dailyPlanItems)
-					.set({ completed: true })
-					.where(and(eq(dailyPlanItems.id, id), eq(dailyPlanItems.userId, auth.user.id)));
+				const stopped = await stopActivitySession(auth.user.id, id, {
+					...(notes !== undefined ? { notes } : {}),
+					markPlanItemDone: true
+				});
+				if (!stopped.ok) {
+					await db
+						.update(dailyPlanItems)
+						.set({ completed: true })
+						.where(and(eq(dailyPlanItems.id, id), eq(dailyPlanItems.userId, auth.user.id)));
+				}
 				return {
 					content: [
-						{ type: 'text', text: `Marked PLAN_ITEM "${existing.title}" (${id}) as completed.` }
+						{
+							type: 'text',
+							text: `Marked PLAN_ITEM "${existing.title}" (${id}) as completed${stopped.ok ? ' (stopped active timer)' : ''}.`
+						}
 					],
-					structuredContent: { kind, id, alreadyCompleted: false }
+					structuredContent: {
+						kind,
+						id,
+						alreadyCompleted: false,
+						activeTimerStopped: stopped.ok
+					}
 				};
 			}
 
@@ -619,6 +668,11 @@ function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToke
 					.regex(/^\d{4}-\d{2}-\d{2}$/)
 					.optional()
 					.describe('Date YYYY-MM-DD (defaults to today; allowed range: -7 days..today).'),
+				bedTime: z
+					.string()
+					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+					.optional()
+					.describe('Optional bedtime in HH:MM 24h format.'),
 				wakeTime: z
 					.string()
 					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -631,7 +685,7 @@ function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToke
 					.max(5)
 					.optional()
 					.describe('Optional sleep quality score from 1 (poor) to 5 (great).'),
-				notes: z.string().trim().max(500).optional()
+				notes: z.string().trim().max(400).optional()
 			}),
 			outputSchema: z.object({
 				id: z.string(),
@@ -645,7 +699,7 @@ function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToke
 				openWorldHint: false
 			}
 		},
-		async ({ durationMinutes, date, wakeTime, quality, notes }) => {
+		async ({ durationMinutes, date, bedTime, wakeTime, quality, notes }) => {
 			const guard = requireScope(getAuth, 'plan');
 			if (!guard.ok) return guard.errorResult;
 			const { auth } = guard;
@@ -657,46 +711,39 @@ function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToke
 				auth.user.bedTime
 			);
 			const targetDate = date ?? activeDateStr;
-			const delta = diffDays(activeDateStr, targetDate);
-			if (delta < -7 || delta > 0) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: `Date "${targetDate}" is outside the allowed sleep log window (-7 days to ${activeDateStr}).`
-						}
-					]
-				};
-			}
+			const windowErr = assertDateInWindow({
+				targetDate,
+				referenceDate: activeDateStr,
+				minDelta: -7,
+				maxDelta: 0,
+				windowLabel: 'sleep log'
+			});
+			if (windowErr) return windowErr;
 
 			const parsed = sleepLogSchema.safeParse({
 				date: targetDate,
 				durationMinutes,
+				bedTime,
 				wakeTime,
 				quality,
 				notes
 			});
 
 			if (!parsed.success) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: `Validation error: ${parsed.error.issues[0]?.message ?? 'Invalid sleep log'}`
-						}
-					]
-				};
+				return mcpError(
+					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid sleep log')}`
+				);
 			}
 
 			const res = await upsertSleepLog(auth.user.id, auth.user.timezone, parsed.data);
+
+			const timeNote = wakeTime ? ` (woke at ${wakeTime})` : bedTime ? ` (bed at ${bedTime})` : '';
 
 			return {
 				content: [
 					{
 						type: 'text',
-						text: `Logged sleep for ${targetDate}: ${durationMinutes}m${wakeTime ? ` (woke at ${wakeTime})` : ''}.`
+						text: `Logged sleep for ${targetDate}: ${durationMinutes}m${timeNote}.`
 					}
 				],
 				structuredContent: {

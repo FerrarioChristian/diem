@@ -524,6 +524,15 @@ async function verifyOwnedCategory(
 	return owned ? owned.id : null;
 }
 
+async function getNextPlanItemSortOrder(userId: string, date: string): Promise<number> {
+	const existingOnDay = await db
+		.select({ sortOrder: dailyPlanItems.sortOrder })
+		.from(dailyPlanItems)
+		.where(and(eq(dailyPlanItems.userId, userId), eq(dailyPlanItems.date, date)));
+
+	return existingOnDay.length > 0 ? Math.max(...existingOnDay.map((r) => r.sortOrder)) + 1 : 0;
+}
+
 export async function createPlanItem(
 	userId: string,
 	input: {
@@ -547,13 +556,7 @@ export async function createPlanItem(
 			: (input.title ?? '').trim() || 'Untitled';
 	const normalizedType: DailyPlanType = input.itemType === 'WORK_TARGET' ? 'WORK_TARGET' : 'EVENT';
 
-	const existingOnDay = await db
-		.select({ sortOrder: dailyPlanItems.sortOrder })
-		.from(dailyPlanItems)
-		.where(and(eq(dailyPlanItems.userId, userId), eq(dailyPlanItems.date, input.date)));
-
-	const nextSort =
-		existingOnDay.length > 0 ? Math.max(...existingOnDay.map((r) => r.sortOrder)) + 1 : 0;
+	const nextSort = await getNextPlanItemSortOrder(userId, input.date);
 
 	const [created] = await db
 		.insert(dailyPlanItems)
@@ -632,12 +635,25 @@ export async function reschedulePlanItem(
 		date: string;
 		startTime: string | null;
 		plannedMinutes: number | null;
+		sortOrder: number;
 	}> = {};
 	if (input.date !== undefined) setValues.date = input.date;
 	if (input.startTime !== undefined) setValues.startTime = input.startTime?.trim() || null;
 	if (input.plannedMinutes !== undefined) setValues.plannedMinutes = input.plannedMinutes;
 
 	if (Object.keys(setValues).length === 0) return { ok: true };
+
+	if (input.date !== undefined) {
+		const [existing] = await db
+			.select({ date: dailyPlanItems.date })
+			.from(dailyPlanItems)
+			.where(and(eq(dailyPlanItems.id, itemId), eq(dailyPlanItems.userId, userId)))
+			.limit(1);
+		if (!existing) return { ok: false, error: 'NOT_FOUND' };
+		if (existing.date !== input.date) {
+			setValues.sortOrder = await getNextPlanItemSortOrder(userId, input.date);
+		}
+	}
 
 	const updated = await db
 		.update(dailyPlanItems)

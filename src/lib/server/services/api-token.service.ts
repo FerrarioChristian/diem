@@ -11,7 +11,14 @@ export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
 export interface ValidatedApiToken {
 	tokenId: string;
 	user: SessionUser;
-	scopes: string[];
+	scopes: ApiTokenScope[];
+}
+
+const VALID_SCOPE_SET = new Set<string>(API_TOKEN_SCOPES);
+const LAST_USED_THROTTLE_MS = 60_000;
+
+function normalizeScopes(rawScopes: string[]): ApiTokenScope[] {
+	return rawScopes.filter((s): s is ApiTokenScope => VALID_SCOPE_SET.has(s));
 }
 
 export function hashApiToken(rawToken: string): string {
@@ -83,6 +90,7 @@ export async function validateApiToken(rawToken: string): Promise<ValidatedApiTo
 		.select({
 			tokenId: apiTokens.id,
 			scopes: apiTokens.scopes,
+			lastUsedAt: apiTokens.lastUsedAt,
 			expiresAt: apiTokens.expiresAt,
 			revokedAt: apiTokens.revokedAt,
 			userId: users.id,
@@ -107,11 +115,13 @@ export async function validateApiToken(rawToken: string): Promise<ValidatedApiTo
 		return null;
 	}
 
-	await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.tokenId));
+	if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+		await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.tokenId));
+	}
 
 	return {
 		tokenId: row.tokenId,
-		scopes: row.scopes,
+		scopes: normalizeScopes(row.scopes),
 		user: {
 			id: row.userId,
 			username: row.username,
