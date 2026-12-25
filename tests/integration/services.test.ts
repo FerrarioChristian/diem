@@ -53,7 +53,8 @@ import {
 	pauseSessionTimer,
 	resumeSessionTimer,
 	startActivitySession,
-	stopActivitySession
+	stopActivitySession,
+	updateSessionPomodoro
 } from '#lib/server/services/session.service.js';
 import {
 	createTodo,
@@ -417,5 +418,40 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		const seg = sessionsAfterOverride[0];
 		expect(seg.endAt).not.toBeNull();
 		expect(seg.endAt!.getTime()).toBe(seg.startAt.getTime());
+	});
+
+	test('switching Stopwatch <-> Countdown preserves original targetSeconds without resetting', async () => {
+		const act = await createActivity(userAId, { name: 'Tab Switch Regression Test' });
+		const started = await startActivitySession(userAId, act.id, { pomodoroMinutes: 40 });
+		expect(started.ok).toBe(true);
+
+		const [before] = await db
+			.select({ mode: activeTimers.mode, targetSeconds: activeTimers.targetSeconds })
+			.from(activeTimers)
+			.where(eq(activeTimers.activityId, act.id));
+		expect(before.mode).toBe('countdown');
+		expect(before.targetSeconds).toBe(2400);
+
+		// Switch to stopwatch -> mode changes, targetSeconds is preserved
+		expect(await updateSessionPomodoro(userAId, act.id, { clear: true })).toEqual({ ok: true });
+		const [asStopwatch] = await db
+			.select({ mode: activeTimers.mode, targetSeconds: activeTimers.targetSeconds })
+			.from(activeTimers)
+			.where(eq(activeTimers.activityId, act.id));
+		expect(asStopwatch.mode).toBe('stopwatch');
+		expect(asStopwatch.targetSeconds).toBe(2400);
+
+		// Switch back to countdown -> resumes exact same 2400s target
+		expect(
+			await updateSessionPomodoro(userAId, act.id, { resumeCountdown: true, durationMinutes: 25 })
+		).toEqual({ ok: true });
+		const [resumed] = await db
+			.select({ mode: activeTimers.mode, targetSeconds: activeTimers.targetSeconds })
+			.from(activeTimers)
+			.where(eq(activeTimers.activityId, act.id));
+		expect(resumed.mode).toBe('countdown');
+		expect(resumed.targetSeconds).toBe(2400);
+
+		await stopActivitySession(userAId, act.id, { discard: true });
 	});
 });

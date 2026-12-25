@@ -11,7 +11,6 @@
 	let baseTitle = $state('');
 	let lastAppliedTitle: string | null = null;
 
-	// Capture the page's natural <svelte:head> title after each route navigation
 	$effect(() => {
 		void page.url.pathname;
 		void tick().then(() => {
@@ -25,38 +24,42 @@
 	let liveTitle = $derived.by<string | null>(() => {
 		const appName = m.app_name();
 
-		// 1. Active countdown session (running or completed)
-		const runningPomo =
+		// 1. Active Pomodoro break
+		const activeBreak = timerDialog.activeBreaks[0];
+		if (activeBreak) {
+			const snap = timerDialog.getBreakSnapshotForMeta(activeBreak, liveClock.nowMs);
+			const prefix = snap ? formatMinSec(snap.remainingSeconds) : '00:00';
+			return `${prefix} · ${m.timer_break_label()} — ${appName}`;
+		}
+
+		// 2. Active countdown / Pomodoro session
+		const runningCountdown =
 			timerDialog.activeCountdownSessions.find((s) => s.segmentStartedAt !== null) ??
 			timerDialog.activeCountdownSessions[0];
-		if (runningPomo) {
-			const snap = timerDialog.getSnapshotForSession(runningPomo, liveClock.nowMs);
-			const prefix = snap.remainingSeconds > 0 ? formatMinSec(snap.remainingSeconds) : '00:00';
-			return `${prefix} · ${runningPomo.activityName} — ${appName}`;
+		if (runningCountdown) {
+			const snap = timerDialog.getSnapshotForSession(runningCountdown, liveClock.nowMs);
+			const prefix =
+				snap.remainingSeconds > 0
+					? snap.remainingSeconds >= 3600
+						? formatClock(snap.remainingSeconds)
+						: formatMinSec(snap.remainingSeconds)
+					: '00:00';
+			return `${prefix} · ${runningCountdown.activityName} — ${appName}`;
 		}
 
-		// 2. Active client-side Pomodoro break
-		if (timerDialog.breakState) {
-			const rem = timerDialog.breakRemainingSeconds;
-			const label =
-				timerDialog.breakState.kind === 'long'
-					? m.pomodoro_break_long_label()
-					: m.pomodoro_break_short_label();
-			return `${formatMinSec(rem)} · ${label} — ${appName}`;
-		}
-
-		// 3. Active routine countdown
+		// 3. Running routine timer
 		const runningRoutine = routineTimer.activeTimers.find((rt) => rt.segmentStartedAt !== null);
 		if (runningRoutine) {
 			if (runningRoutine.mode === 'countdown') {
 				const rem = routineTimer.getRemainingSeconds(runningRoutine);
-				return `${formatMinSec(rem)} · ${runningRoutine.routineName} — ${appName}`;
+				const prefix = rem >= 3600 ? formatClock(rem) : formatMinSec(rem);
+				return `${prefix} · ${runningRoutine.routineName} — ${appName}`;
 			}
 			const elapsed = routineTimer.getElapsedSeconds(runningRoutine);
 			return `${formatClock(elapsed)} · ${runningRoutine.routineName} — ${appName}`;
 		}
 
-		// 4. Active stopwatch session
+		// 4. Running stopwatch session
 		const runningStopwatch = timerFlow.activeSessions.find((s) => s.segmentStartedAt !== null);
 		if (runningStopwatch) {
 			const snap = timerFlow.getSessionSnapshot(runningStopwatch, liveClock.nowMs);

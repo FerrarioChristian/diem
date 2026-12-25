@@ -80,6 +80,23 @@ export function computeCountdownSnapshot(input: CountdownSnapshotInput): Countdo
 
 export const FORGOTTEN_TIMER_THRESHOLD_SECONDS = 8 * 60 * 60;
 
+/**
+ * Computes how many Pomodoro focus cycles cover a planned task duration
+ * (e.g. 120m task with 25m focus + 5m break = 4 cycles; 120m with 50m + 10m = 2 cycles).
+ * Returns `null` when the task has no estimated duration (open-ended Pomodoro).
+ */
+export function computePomodoroCycles(
+	estimatedMinutes: number | null | undefined,
+	workMinutes: number,
+	breakMinutes: number
+): number | null {
+	if (!estimatedMinutes || !Number.isFinite(estimatedMinutes) || estimatedMinutes <= 0) {
+		return null;
+	}
+	const block = Math.max(1, Math.round(workMinutes) + Math.max(0, Math.round(breakMinutes)));
+	return Math.max(1, Math.round(estimatedMinutes / block));
+}
+
 export function isTimerForgotten(
 	elapsedSeconds: number,
 	thresholdSeconds = FORGOTTEN_TIMER_THRESHOLD_SECONDS

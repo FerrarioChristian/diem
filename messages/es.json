@@ -1195,5 +1195,18 @@
 	"timer_dialog_title": "Temporizador",
 	"timer_pomodoro_breaks_toggle": "Descansos Pomodoro",
 	"pomodoro_finish_short_break": "Terminar y descanso ({minutes}m)",
-	"pomodoro_finish_long_break": "Terminar y descanso largo ({minutes}m)"
+	"pomodoro_finish_long_break": "Terminar y descanso largo ({minutes}m)",
+	"settings_pomodoro_work_label": "Enfoque Pomodoro (min)",
+	"settings_pomodoro_break_label": "Descanso Pomodoro (min)",
+	"timer_mode_countdown_tab": "Cuenta atrás",
+	"timer_pomodoro_focus_min": "Enfoque (min)",
+	"timer_pomodoro_break_min": "Descanso (min)",
+	"timer_pomodoro_cycles_for_estimate": "Para bloque de ~{duration}",
+	"timer_pomodoro_cycles_label": "Ciclos previstos",
+	"timer_pomodoro_cycles_count": "{count} ciclos",
+	"timer_break_label": "Descanso",
+	"timer_break_tooltip": "Tomar {minutes}m de descanso",
+	"timer_next_cycle_btn": "Iniciar ciclo {next}",
+	"pomodoro_cycle_open": "Ciclo {current}",
+	"timer_pomodoro_cycles_one": "1 ciclo"
 }

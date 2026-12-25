@@ -134,9 +134,10 @@ class RoutineTimerStore {
 	async setModeForRoutine(
 		routineId: string,
 		mode: RoutineTimerMode,
-		targetMinutes?: number
+		targetMinutes?: number,
+		resetFromNow?: boolean
 	): Promise<boolean> {
-		return this.sendCommand(routineId, { action: 'set_mode', mode, targetMinutes });
+		return this.sendCommand(routineId, { action: 'set_mode', mode, targetMinutes, resetFromNow });
 	}
 
 	async pause(routineId: string) {

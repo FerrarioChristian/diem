@@ -4,6 +4,7 @@ import {
 	clampOverrideEndAt,
 	computeCountdownSnapshot,
 	computeElapsedSeconds,
+	computePomodoroCycles,
 	computeTimerSnapshot,
 	createCompletionTracker,
 	isTimerForgotten,
@@ -146,5 +147,14 @@ describe('timer domain engine', () => {
 
 		// Override in the future clamps to now
 		expect(clampOverrideEndAt(start, now + 600_000, now).getTime()).toBe(now);
+	});
+
+	test('computePomodoroCycles derives cycle count from task estimate and focus+break rhythm', () => {
+		expect(computePomodoroCycles(120, 25, 5)).toBe(4);
+		expect(computePomodoroCycles(120, 50, 10)).toBe(2);
+		expect(computePomodoroCycles(60, 25, 5)).toBe(2);
+		expect(computePomodoroCycles(20, 25, 5)).toBe(1);
+		expect(computePomodoroCycles(null, 25, 5)).toBeNull();
+		expect(computePomodoroCycles(0, 25, 5)).toBeNull();
 	});
 });

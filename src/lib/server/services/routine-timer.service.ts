@@ -38,7 +38,7 @@ export type RoutineTimerCommand =
 	| { action: 'pause' }
 	| { action: 'resume' }
 	| { action: 'reset' }
-	| { action: 'set_mode'; mode: RoutineTimerMode; targetMinutes?: number }
+	| { action: 'set_mode'; mode: RoutineTimerMode; targetMinutes?: number; resetFromNow?: boolean }
 	| { action: 'extend'; extraMinutes: number }
 	| { action: 'toggle_step'; stepId: string; checked: boolean }
 	| { action: 'discard' };
@@ -286,7 +286,9 @@ export async function mutateRoutineTimer(
 			case 'set_mode': {
 				const nextTarget =
 					cmd.mode === 'countdown' && cmd.targetMinutes && cmd.targetMinutes > 0
-						? Math.max(currentElapsed + 60, Math.round(cmd.targetMinutes) * 60)
+						? cmd.resetFromNow
+							? currentElapsed + Math.round(cmd.targetMinutes) * 60
+							: Math.max(currentElapsed + 60, Math.round(cmd.targetMinutes) * 60)
 						: currentTarget;
 				const finished = cmd.mode === 'countdown' && currentElapsed >= nextTarget;
 				await tx

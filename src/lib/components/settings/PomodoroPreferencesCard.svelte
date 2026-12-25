@@ -83,41 +83,29 @@
 
 		<Separator />
 
-		<div class="grid gap-3 sm:grid-cols-3">
+		<div class="grid gap-3 sm:grid-cols-2">
 			<div class="space-y-1.5">
-				<Label for="pomo-short-break">{m.settings_pomodoro_short_break_label()}</Label>
+				<Label for="pomo-work-mins">{m.settings_pomodoro_work_label()}</Label>
 				<Input
-					id="pomo-short-break"
+					id="pomo-work-mins"
+					type="number"
+					min={5}
+					max={120}
+					value={timerAlerts.pomodoroWorkMinutes}
+					onchange={(e) =>
+						timerAlerts.setPomodoroWorkMinutes(Number((e.currentTarget as HTMLInputElement).value))}
+				/>
+			</div>
+			<div class="space-y-1.5">
+				<Label for="pomo-break-mins">{m.settings_pomodoro_break_label()}</Label>
+				<Input
+					id="pomo-break-mins"
 					type="number"
 					min={1}
 					max={30}
-					value={timerAlerts.shortBreakMinutes}
+					value={timerAlerts.pomodoroBreakMinutes}
 					onchange={(e) =>
-						timerAlerts.setShortBreakMinutes(Number((e.currentTarget as HTMLInputElement).value))}
-				/>
-			</div>
-			<div class="space-y-1.5">
-				<Label for="pomo-long-break">{m.settings_pomodoro_long_break_label()}</Label>
-				<Input
-					id="pomo-long-break"
-					type="number"
-					min={5}
-					max={60}
-					value={timerAlerts.longBreakMinutes}
-					onchange={(e) =>
-						timerAlerts.setLongBreakMinutes(Number((e.currentTarget as HTMLInputElement).value))}
-				/>
-			</div>
-			<div class="space-y-1.5">
-				<Label for="pomo-cycles">{m.settings_pomodoro_cycles_label()}</Label>
-				<Input
-					id="pomo-cycles"
-					type="number"
-					min={2}
-					max={8}
-					value={timerAlerts.cyclesBeforeLongBreak}
-					onchange={(e) =>
-						timerAlerts.setCyclesBeforeLongBreak(
+						timerAlerts.setPomodoroBreakMinutes(
 							Number((e.currentTarget as HTMLInputElement).value)
 						)}
 				/>

@@ -34,7 +34,9 @@ export const startSessionApiSchema = z
 export const updatePomodoroSchema = z.object({
 	durationMinutes: z.number().int().min(1).max(240).optional(),
 	extendMinutes: z.number().int().min(1).max(120).optional(),
-	clear: z.boolean().optional()
+	clear: z.boolean().optional(),
+	resumeCountdown: z.boolean().optional(),
+	resetFromNow: z.boolean().optional()
 });
 
 export const stopSessionWrapUpSchema = z.object({

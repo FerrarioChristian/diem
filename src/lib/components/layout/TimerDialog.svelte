@@ -5,36 +5,39 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import Coffee from '@lucide/svelte/icons/coffee';
 	import Link2 from '@lucide/svelte/icons/link-2';
+	import Minus from '@lucide/svelte/icons/minus';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-	import SkipForward from '@lucide/svelte/icons/skip-forward';
 	import Square from '@lucide/svelte/icons/square';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
 	import VolumeX from '@lucide/svelte/icons/volume-x';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { timerAlerts } from '#lib/client/timer-alerts.svelte.js';
 	import { createCompletionTracker, toEpochMs } from '#lib/domain/timer.js';
 	import { createModalKeymap } from '#lib/shortcuts/dialog.js';
-	import { getFocusMeta } from '#lib/ui/focus.js';
-	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
+	import { formatClock, formatDuration, formatMinSec } from '#lib/utils/duration.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
-	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
+	import {
+		getRoutineTargetKey,
+		getSessionTargetKey,
+		timerDialog,
+		type TimerDialogMode
+	} from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	const BASE_PRESETS = [15, 25, 45, 50];
+	const COUNTDOWN_PRESETS = [15, 25, 45, 60];
 	const RADIUS = 54;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
@@ -47,39 +50,45 @@
 	let target = $derived(timerDialog.target);
 	let isRoutine = $derived(target?.kind === 'ROUTINE');
 	let routine = $derived(target?.kind === 'ROUTINE' ? target.routine : null);
-	let focusMeta = $derived.by(() => {
-		if (!target) return null;
-		const level = target.kind === 'ROUTINE' ? target.routine.focusLevel : target.focusLevel;
-		return getFocusMeta(level);
-	});
+	let pomo = $derived(timerDialog.activePomodoro);
 
 	let titleText = $derived.by(() => {
 		if (!target) return '';
 		return target.kind === 'ROUTINE' ? target.routine.name : target.title;
 	});
 
-	let durationPresets = $derived.by(() => {
+	let countdownPresets = $derived.by(() => {
 		const extra =
 			target?.kind === 'ROUTINE'
 				? target.routine.estimatedMinutes
 				: (target?.defaultMinutes ?? null);
-		const list = [...BASE_PRESETS];
+		const list = [...COUNTDOWN_PRESETS];
 		if (extra && extra > 0 && extra <= 240 && !list.includes(extra)) {
 			list.push(extra);
 		}
 		return list.sort((a, b) => a - b).slice(0, 5);
 	});
 
-	let activeProgress = $derived(
-		timerDialog.isBreakActive ? timerDialog.breakProgressPercent : timerDialog.progressPercent
-	);
-	let dashOffset = $derived(CIRCUMFERENCE * (1 - activeProgress / 100));
+	let pomodoroPresets = $derived.by(() => {
+		const presets: Array<{ work: number; brk: number }> = [
+			{ work: 25, brk: 5 },
+			{ work: 50, brk: 10 }
+		];
+		const customWork = timerAlerts.pomodoroWorkMinutes;
+		const customBreak = timerAlerts.pomodoroBreakMinutes;
+		if (!presets.some((p) => p.work === customWork && p.brk === customBreak)) {
+			presets.unshift({ work: customWork, brk: customBreak });
+		}
+		return presets;
+	});
+
+	let dashOffset = $derived(CIRCUMFERENCE * (1 - timerDialog.progressPercent / 100));
 
 	let displayClock = $derived.by(() => {
 		if (timerDialog.isBreakActive) {
 			return formatMinSec(timerDialog.breakRemainingSeconds);
 		}
-		if (timerDialog.mode === 'countdown') {
+		if (timerDialog.mode === 'countdown' || timerDialog.mode === 'pomodoro') {
 			const sec = timerDialog.remainingSeconds;
 			return sec >= 3600 ? formatClock(sec) : formatMinSec(sec);
 		}
@@ -93,8 +102,7 @@
 	);
 
 	let showTodoPicker = $derived(
-		!timerDialog.isBreakActive &&
-			!timerDialog.isActive &&
+		!timerDialog.isActive &&
 			target?.kind === 'ACTIVITY' &&
 			target.preselectedTodoId === undefined &&
 			target.openTodos.length > 0
@@ -108,50 +116,43 @@
 		)
 	);
 
-	let showCycleBadge = $derived(
-		timerDialog.isBreakActive ||
-			(timerDialog.mode === 'countdown' && timerDialog.pomodoroBreaksEnabled)
-	);
-
-	let cycleBadgeLabel = $derived.by(() => {
-		if (!showCycleBadge) return null;
-		const total = timerDialog.cyclesBeforeLongBreak;
-		const completed = timerDialog.completedCyclesToday;
-		const current =
-			timerDialog.status === 'running' || timerDialog.status === 'paused'
-				? (completed % total) + 1
-				: completed === 0
-					? 0
-					: ((completed - 1) % total) + 1;
-		return current > 0
-			? m.pomodoro_cycle_badge({ current: String(current), total: String(total) })
-			: null;
+	let cycleLabel = $derived.by(() => {
+		if (!pomo) return null;
+		return pomo.totalCycles
+			? m.pomodoro_cycle_badge({
+					current: String(pomo.currentCycle),
+					total: String(pomo.totalCycles)
+				})
+			: m.pomodoro_cycle_open({ current: String(pomo.currentCycle) });
 	});
 
-	let breakActionLabel = $derived(
-		timerDialog.nextBreakKind === 'long'
-			? m.pomodoro_save_long_break({ minutes: String(timerDialog.nextBreakMinutes) })
-			: m.pomodoro_save_short_break({ minutes: String(timerDialog.nextBreakMinutes) })
+	let isFinalPomodoroCycle = $derived(
+		Boolean(pomo && pomo.totalCycles !== null && pomo.currentCycle >= pomo.totalCycles)
 	);
 
-	let earlyBreakLabel = $derived(
-		timerDialog.nextBreakKind === 'long'
-			? m.pomodoro_finish_long_break({ minutes: String(timerDialog.nextBreakMinutes) })
-			: m.pomodoro_finish_short_break({ minutes: String(timerDialog.nextBreakMinutes) })
+	let estimatedTaskMinutes = $derived(
+		target?.kind === 'ROUTINE' ? target.routine.estimatedMinutes : (target?.defaultMinutes ?? null)
 	);
+
+	function stepMode(delta: -1 | 1) {
+		const order: TimerDialogMode[] = ['stopwatch', 'countdown', 'pomodoro'];
+		const idx = order.indexOf(timerDialog.mode);
+		const next = order[(idx + delta + order.length) % order.length];
+		void timerDialog.setMode(next);
+	}
 
 	function triggerPrimaryAction() {
 		if (busy) return;
-		if (timerDialog.isBreakActive) {
-			void timerDialog.resumeAfterBreak();
-			return;
-		}
 		if (!timerDialog.isActive) {
 			void timerDialog.start();
 			return;
 		}
-		if (timerDialog.status === 'completed' && timerDialog.pomodoroBreaksEnabled) {
-			void timerDialog.finishBlockAndStartBreak();
+		if (timerDialog.isBreakActive) {
+			void timerDialog.startNextPomodoroCycle();
+			return;
+		}
+		if (timerDialog.status === 'completed' && pomo && !isFinalPomodoroCycle) {
+			timerDialog.startPomodoroBreak();
 			return;
 		}
 		void timerDialog.stopOrComplete();
@@ -170,16 +171,16 @@
 		{
 			keys: ['ArrowLeft', 'H'],
 			when: () => !timerDialog.isBreakActive && !busy,
-			run: () => void timerDialog.setMode('stopwatch')
+			run: () => stepMode(-1)
 		},
 		{
 			keys: ['ArrowRight', 'L'],
 			when: () => !timerDialog.isBreakActive && !busy,
-			run: () => void timerDialog.setMode('countdown')
+			run: () => stepMode(1)
 		},
 		{
 			keys: 'Space',
-			when: () => !timerDialog.isBreakActive && !busy,
+			when: () => !busy,
 			run: () => {
 				if (timerDialog.isActive) {
 					void timerDialog.togglePause();
@@ -192,15 +193,18 @@
 			keys: ['+', '='],
 			when: () =>
 				!busy &&
-				(timerDialog.isBreakActive || (timerDialog.isActive && timerDialog.mode === 'countdown')),
+				(timerDialog.isBreakActive || (timerDialog.isActive && timerDialog.mode !== 'stopwatch')),
 			run: () => void timerDialog.extend(5)
 		},
 		{ keys: 'Enter', run: triggerPrimaryAction }
 	]);
 
-	// 1. Notify once when an Activity / Plan-Item countdown reaches zero
+	// 1. Notify once when an Activity / Plan-Item countdown or Pomodoro cycle reaches zero
 	$effect(() => {
-		const sessions = timerDialog.activeCountdownSessions.filter((s) => s.segmentStartedAt !== null);
+		const sessions = timerDialog.activeCountdownSessions.filter(
+			(s) =>
+				s.segmentStartedAt !== null && timerDialog.getPomodoroForSession(s)?.breakEndAtMs == null
+		);
 		if (sessions.length === 0) {
 			sessionCompletionTracker.evaluate([]);
 			return;
@@ -223,21 +227,25 @@
 		for (const key of sessionCompletionTracker.evaluate(items)) {
 			const s = byKey[key];
 			if (!s) continue;
-			if (timerDialog.pomodoroBreaksActivity) {
-				timerDialog.recordCompletedCycle();
-			}
 			timerAlerts.playChime('work_done');
 			const toastMsg = m.pomodoro_finished_toast({ name: s.activityName });
 			timerAlerts.sendNotification(m.timer_dialog_title(), toastMsg, `timer-work-${s.id}`);
 			toast.success(toastMsg);
+			const meta = timerDialog.getPomodoroForSession(s);
+			if (meta && (!meta.totalCycles || meta.currentCycle < meta.totalCycles)) {
+				timerDialog.startPomodoroBreakForKey(getSessionTargetKey(s));
+			}
 			timerDialog.openForActiveSession(s);
 		}
 	});
 
-	// 2. Notify once when a Routine countdown reaches zero
+	// 2. Notify once when a Routine countdown or Pomodoro cycle reaches zero
 	$effect(() => {
 		const countdowns = routineTimer.activeTimers.filter(
-			(t) => t.mode === 'countdown' && t.segmentStartedAt !== null
+			(t) =>
+				t.mode === 'countdown' &&
+				t.segmentStartedAt !== null &&
+				timerDialog.getPomodoroForRoutine(t.routineId)?.breakEndAtMs == null
 		);
 		if (countdowns.length === 0) {
 			routineCompletionTracker.evaluate([]);
@@ -258,39 +266,45 @@
 		for (const key of routineCompletionTracker.evaluate(items)) {
 			const t = byKey[key];
 			if (!t) continue;
-			if (timerDialog.pomodoroBreaksRoutine) {
-				timerDialog.recordCompletedCycle();
-			}
 			timerAlerts.playChime('work_done');
 			const msg = m.routine_timer_countdown_finished({ name: t.routineName });
 			timerAlerts.sendNotification(t.routineName, msg, `routine-${t.routineId}`);
 			toast.success(msg);
+			const meta = timerDialog.getPomodoroForRoutine(t.routineId);
+			if (meta && (!meta.totalCycles || meta.currentCycle < meta.totalCycles)) {
+				timerDialog.startPomodoroBreakForKey(getRoutineTargetKey(t.routineId));
+			}
 			timerDialog.openForActiveRoutine(t.routineId);
 		}
 	});
 
 	// 3. Notify once when a Pomodoro break reaches zero
 	$effect(() => {
-		const br = timerDialog.breakState;
-		if (!br) {
+		const breaks = timerDialog.activeBreaks;
+		if (breaks.length === 0) {
 			breakCompletionTracker.evaluate([]);
 			return;
 		}
 		const now = liveClock.nowMs;
-		const key = `break:${br.endAtMs}:${br.totalSeconds}`;
-		const triggered = breakCompletionTracker.evaluate([
-			{
+		const byKey: Record<string, (typeof breaks)[number]> = {};
+		const items = breaks.map((meta) => {
+			const snap = timerDialog.getBreakSnapshotForMeta(meta, now)!;
+			const key = `break:${meta.targetKey}:${meta.breakEndAtMs}`;
+			byKey[key] = meta;
+			return {
 				key,
-				remainingSeconds: timerDialog.breakRemainingSeconds,
-				overdueSeconds: Math.max(0, (now - br.endAtMs) / 1000)
-			}
-		]);
-		if (triggered.length > 0) {
+				remainingSeconds: snap.remainingSeconds,
+				overdueSeconds: Math.max(0, (now - meta.breakEndAtMs!) / 1000)
+			};
+		});
+		for (const key of breakCompletionTracker.evaluate(items)) {
+			const meta = byKey[key];
+			if (!meta) continue;
 			timerAlerts.playChime('break_done');
 			const msg = m.pomodoro_break_finished_toast();
-			timerAlerts.sendNotification(m.timer_dialog_title(), msg, 'pomo-break');
+			timerAlerts.sendNotification(m.timer_dialog_title(), msg, `pomo-break-${meta.targetKey}`);
 			toast.success(msg);
-			timerDialog.open = true;
+			timerDialog.openForTargetKey(meta.targetKey);
 		}
 	});
 </script>
@@ -304,59 +318,17 @@
 			dialogContentEl?.focus();
 		}}
 		onkeydown={handleDialogKeydown}
-		class="sm:max-w-md"
+		class="sm:max-w-sm"
 	>
-		{#if timerDialog.isBreakActive || target}
+		{#if target}
 			<Dialog.Header>
-				<div class="flex items-center justify-between gap-2 pr-6">
-					<div class="flex flex-wrap items-center gap-1.5">
-						<Dialog.Title class="truncate">
-							{#if timerDialog.isBreakActive}
-								{timerDialog.breakState?.kind === 'long'
-									? m.pomodoro_break_long_label()
-									: m.pomodoro_break_short_label()}
-							{:else}
-								{titleText}
-							{/if}
-						</Dialog.Title>
-
-						{#if timerDialog.isBreakActive}
-							<Badge variant="secondary" class="text-xs text-emerald-600 dark:text-emerald-400">
-								<Coffee class="mr-1 size-3" />
-								{timerDialog.breakStatus === 'completed'
-									? m.common_done()
-									: m.pomodoro_break_active_badge()}
-							</Badge>
-						{:else if timerDialog.status === 'running'}
-							<Badge
-								variant="outline"
-								class="gap-1.5 border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300"
-							>
-								<span class="size-1.5 animate-pulse rounded-full bg-emerald-500"></span>
-								{m.routine_timer_status_tracking()}
-							</Badge>
-						{:else if timerDialog.status === 'paused'}
-							<Badge variant="secondary" class="text-xs text-muted-foreground">
-								{m.active_sessions_paused()}
-							</Badge>
-						{:else if timerDialog.status === 'completed'}
-							<Badge
-								variant="outline"
-								class="border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300"
-							>
-								{m.active_sessions_block_complete()}
-							</Badge>
-						{:else if focusMeta}
-							<Badge variant="outline" class="gap-1.5 text-xs {focusMeta.badgeClass}">
-								<span class="size-1.5 rounded-full {focusMeta.dotClass}"></span>
-								{focusMeta.label}
-							</Badge>
-						{/if}
-
-						{#if cycleBadgeLabel}
-							<Badge variant="outline" class="text-xs font-normal tabular-nums">
-								{cycleBadgeLabel}
-							</Badge>
+				<div class="flex items-center justify-between gap-2 pr-7">
+					<div class="flex min-w-0 items-center gap-2">
+						<Dialog.Title class="truncate">{titleText}</Dialog.Title>
+						{#if cycleLabel}
+							<span class="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+								{cycleLabel}
+							</span>
 						{/if}
 					</div>
 
@@ -372,7 +344,7 @@
 							{#if timerAlerts.soundEnabled}
 								<Volume2 class="size-3.5 text-muted-foreground" />
 							{:else}
-								<VolumeX class="size-3.5 text-muted-foreground/50" />
+								<VolumeX class="size-3.5 text-muted-foreground/45" />
 							{/if}
 						</Button>
 						{#if timerAlerts.notificationPermission !== 'unsupported'}
@@ -388,28 +360,15 @@
 								{#if timerAlerts.notificationsEnabled}
 									<Bell class="size-3.5 text-muted-foreground" />
 								{:else}
-									<BellOff class="size-3.5 text-muted-foreground/50" />
+									<BellOff class="size-3.5 text-muted-foreground/45" />
 								{/if}
 							</Button>
 						{/if}
 					</div>
 				</div>
 
-				{#if timerDialog.isBreakActive}
-					<Dialog.Description class="truncate">
-						{#if timerDialog.breakState?.resumeTarget}
-							{m.pomodoro_break_next_up({
-								name:
-									timerDialog.breakState.resumeTarget.kind === 'ROUTINE'
-										? timerDialog.breakState.resumeTarget.routine.name
-										: timerDialog.breakState.resumeTarget.title
-							})}
-						{:else}
-							{m.pomodoro_break_recharge_hint()}
-						{/if}
-					</Dialog.Description>
-				{:else if routine?.description}
-					<Dialog.Description>{routine.description}</Dialog.Description>
+				{#if routine?.description}
+					<Dialog.Description class="truncate">{routine.description}</Dialog.Description>
 				{:else if routine?.activityName}
 					<Dialog.Description class="inline-flex items-center gap-1.5 text-xs">
 						<Link2 class="size-3" />
@@ -422,74 +381,162 @@
 				{/if}
 			</Dialog.Header>
 
-			<div class="space-y-4 py-2">
+			<div class="space-y-4 pt-1">
 				{#if !timerDialog.isBreakActive}
 					<Tabs.Root
 						value={timerDialog.mode}
 						onValueChange={(v) => {
-							void timerDialog.setMode(v === 'countdown' ? 'countdown' : 'stopwatch');
+							const next: TimerDialogMode = v === 'countdown' || v === 'pomodoro' ? v : 'stopwatch';
+							void timerDialog.setMode(next);
 						}}
 					>
-						<Tabs.List class="grid w-full grid-cols-2">
+						<Tabs.List class="grid w-full grid-cols-3">
 							<Tabs.Trigger value="stopwatch" disabled={busy}>
 								{m.routine_timer_mode_stopwatch()}
 							</Tabs.Trigger>
 							<Tabs.Trigger value="countdown" disabled={busy}>
-								{m.routine_timer_mode_countdown({ minutes: String(timerDialog.durationMinutes) })}
+								{m.timer_mode_countdown_tab()}
+							</Tabs.Trigger>
+							<Tabs.Trigger value="pomodoro" disabled={busy}>
+								{m.activities_pomodoro()}
 							</Tabs.Trigger>
 						</Tabs.List>
 					</Tabs.Root>
 
+					<!-- Countdown idle duration selector -->
 					{#if timerDialog.mode === 'countdown' && !timerDialog.isActive}
+						<div class="flex flex-wrap items-center justify-center gap-1.5">
+							{#each countdownPresets as mins (mins)}
+								<Button
+									type="button"
+									size="xs"
+									variant={timerDialog.draftCountdownMinutes === mins ? 'default' : 'outline'}
+									onclick={() => timerDialog.setCountdownMinutes(mins)}
+								>
+									{mins}m
+								</Button>
+							{/each}
+							<Input
+								type="number"
+								min={1}
+								max={240}
+								value={timerDialog.draftCountdownMinutes}
+								onchange={(e) =>
+									timerDialog.setCountdownMinutes(
+										Number((e.currentTarget as HTMLInputElement).value)
+									)}
+								aria-label={m.picker_duration_label()}
+								class="h-7 w-16 text-center text-xs tabular-nums"
+							/>
+						</div>
+					{/if}
+
+					<!-- Pomodoro idle rhythm & cycles selector -->
+					{#if timerDialog.mode === 'pomodoro' && !timerDialog.isActive}
 						<div class="space-y-2.5">
 							<div class="flex flex-wrap items-center justify-center gap-1.5">
-								{#each durationPresets as mins (mins)}
+								{#each pomodoroPresets as preset (`${preset.work}-${preset.brk}`)}
+									{@const selected =
+										timerDialog.draftPomodoroWorkMinutes === preset.work &&
+										timerDialog.draftPomodoroBreakMinutes === preset.brk}
 									<Button
 										type="button"
 										size="xs"
-										variant={timerDialog.draftMinutes === mins ? 'default' : 'outline'}
-										onclick={() => timerDialog.setDuration(mins)}
+										variant={selected ? 'default' : 'outline'}
+										onclick={() => timerDialog.setPomodoroPreset(preset.work, preset.brk)}
 									>
-										{mins}m
+										{preset.work}/{preset.brk}m
 									</Button>
 								{/each}
-								<Input
-									type="number"
-									min={1}
-									max={240}
-									value={timerDialog.draftMinutes}
-									onchange={(e) =>
-										timerDialog.setDuration(Number((e.currentTarget as HTMLInputElement).value))}
-									aria-label={m.picker_duration_label()}
-									class="h-7 w-16 text-center text-xs tabular-nums"
-								/>
 							</div>
 
-							<div
-								class="flex items-center justify-between rounded-xl border bg-muted/20 px-3 py-2"
-							>
-								<Label
-									for="timer-pomo-breaks-switch"
-									class="flex cursor-pointer items-center gap-2 text-xs font-medium"
-								>
-									<Coffee class="size-3.5 text-muted-foreground" />
-									<span>{m.timer_pomodoro_breaks_toggle()}</span>
-									<span class="font-normal text-muted-foreground tabular-nums">
-										({timerAlerts.shortBreakMinutes}m / {timerAlerts.longBreakMinutes}m)
-									</span>
-								</Label>
-								<Switch
-									id="timer-pomo-breaks-switch"
-									checked={timerDialog.pomodoroBreaksEnabled}
-									onCheckedChange={(v) => timerDialog.setPomodoroBreaksEnabled(Boolean(v))}
-								/>
+							<div class="grid grid-cols-2 gap-2">
+								<div class="space-y-1">
+									<Label for="pomo-draft-work" class="text-xs text-muted-foreground">
+										{m.timer_pomodoro_focus_min()}
+									</Label>
+									<Input
+										id="pomo-draft-work"
+										type="number"
+										min={5}
+										max={120}
+										value={timerDialog.draftPomodoroWorkMinutes}
+										onchange={(e) =>
+											timerDialog.setPomodoroPreset(
+												Number((e.currentTarget as HTMLInputElement).value),
+												timerDialog.draftPomodoroBreakMinutes
+											)}
+										class="h-8 text-xs tabular-nums"
+									/>
+								</div>
+								<div class="space-y-1">
+									<Label for="pomo-draft-break" class="text-xs text-muted-foreground">
+										{m.timer_pomodoro_break_min()}
+									</Label>
+									<Input
+										id="pomo-draft-break"
+										type="number"
+										min={1}
+										max={30}
+										value={timerDialog.draftPomodoroBreakMinutes}
+										onchange={(e) =>
+											timerDialog.setPomodoroPreset(
+												timerDialog.draftPomodoroWorkMinutes,
+												Number((e.currentTarget as HTMLInputElement).value)
+											)}
+										class="h-8 text-xs tabular-nums"
+									/>
+								</div>
 							</div>
+
+							{#if timerDialog.draftPomodoroCycles !== null}
+								<div
+									class="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs"
+								>
+									<span class="text-muted-foreground">
+										{#if estimatedTaskMinutes}
+											{m.timer_pomodoro_cycles_for_estimate({
+												duration: formatDuration(estimatedTaskMinutes * 60)
+											})}
+										{:else}
+											{m.timer_pomodoro_cycles_label()}
+										{/if}
+									</span>
+									<div class="flex items-center gap-1 tabular-nums">
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											onclick={() => timerDialog.adjustPomodoroCycles(-1)}
+											aria-label="-1"
+										>
+											<Minus class="size-3" />
+										</Button>
+										<span class="min-w-12 text-center font-medium">
+											{timerDialog.draftPomodoroCycles === 1
+												? m.timer_pomodoro_cycles_one()
+												: m.timer_pomodoro_cycles_count({
+														count: String(timerDialog.draftPomodoroCycles)
+													})}
+										</span>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											onclick={() => timerDialog.adjustPomodoroCycles(1)}
+											aria-label="+1"
+										>
+											<Plus class="size-3" />
+										</Button>
+									</div>
+								</div>
+							{/if}
 						</div>
 					{/if}
 				{/if}
 
 				<!-- Progress Ring -->
-				<div class="flex flex-col items-center gap-4">
+				<div class="flex flex-col items-center gap-2 py-1">
 					<div class="relative flex size-36 items-center justify-center">
 						<svg class="size-full -rotate-90" viewBox="0 0 128 128">
 							<circle
@@ -498,7 +545,7 @@
 								r={RADIUS}
 								fill="none"
 								stroke="currentColor"
-								stroke-width="6"
+								stroke-width="5"
 								class="text-muted"
 							/>
 							<circle
@@ -507,7 +554,7 @@
 								r={RADIUS}
 								fill="none"
 								stroke="currentColor"
-								stroke-width="6"
+								stroke-width="5"
 								stroke-linecap="round"
 								stroke-dasharray={CIRCUMFERENCE}
 								stroke-dashoffset={dashOffset}
@@ -520,106 +567,135 @@
 							<span class="text-2xl font-semibold tracking-tight tabular-nums">
 								{displayClock}
 							</span>
-							{#if timerDialog.isBreakActive && timerDialog.breakStatus === 'completed'}
-								<span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-									{m.pomodoro_break_done_label()}
+							{#if timerDialog.isBreakActive}
+								<span
+									class="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"
+								>
+									<Coffee class="size-3" />
+									{timerDialog.breakStatus === 'completed'
+										? m.pomodoro_break_done_label()
+										: m.timer_break_label()}
 								</span>
-							{:else if !timerDialog.isBreakActive && timerDialog.status === 'completed'}
-								<span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+							{:else if timerDialog.status === 'paused'}
+								<span class="text-xs text-muted-foreground">
+									{m.active_sessions_paused()}
+								</span>
+							{:else if timerDialog.status === 'completed'}
+								<span class="text-xs font-medium text-amber-600 dark:text-amber-400">
 									{m.active_sessions_times_up()}
 								</span>
-							{:else if !timerDialog.isBreakActive && timerDialog.mode === 'countdown' && timerDialog.elapsedSeconds > 0}
+							{:else if timerDialog.isActive && timerDialog.mode !== 'stopwatch' && timerDialog.elapsedSeconds > 0}
 								<span class="text-xs text-muted-foreground tabular-nums">
-									{m.routine_timer_elapsed({ time: formatMinSec(timerDialog.elapsedSeconds) })}
+									{formatClock(timerDialog.elapsedSeconds)}
 								</span>
 							{/if}
 						</div>
 					</div>
 
-					<!-- Primary Actions -->
+					<!-- Discreet +5m / +2m chip directly under the ring -->
 					{#if timerDialog.isBreakActive}
-						<div class="flex w-full items-center gap-2">
-							<Button type="button" variant="outline" onclick={() => timerDialog.extendBreak(2)}>
-								<Plus class="size-4" />
-								2m
-							</Button>
-							<Button
-								type="button"
-								class="flex-1"
-								disabled={busy}
-								onclick={() => void timerDialog.resumeAfterBreak()}
-							>
-								<Play class="size-4" />
-								{timerDialog.breakState?.resumeTarget
-									? m.pomodoro_break_resume_work()
-									: m.pomodoro_break_end_btn()}
-							</Button>
-						</div>
-					{:else if !timerDialog.isActive}
 						<Button
 							type="button"
-							class="w-full"
-							disabled={busy}
-							onclick={() => void timerDialog.start()}
+							variant="ghost"
+							size="xs"
+							class="text-muted-foreground"
+							onclick={() => timerDialog.extendBreak(2)}
 						>
-							<Play class="size-4 fill-current" />
-							{timerDialog.mode === 'countdown'
-								? m.pomodoro_start_session({ minutes: String(timerDialog.draftMinutes) })
-								: m.activities_start()}
-							<Kbd.Root
-								class="ml-0.5 hidden bg-primary-foreground/15 text-primary-foreground sm:inline-flex"
-							>
-								↵
-							</Kbd.Root>
+							<Plus class="size-3" />
+							2m
 						</Button>
-					{:else if timerDialog.status === 'completed' && timerDialog.pomodoroBreaksEnabled}
-						<div class="flex w-full flex-col gap-2">
+					{:else if timerDialog.isActive && timerDialog.mode !== 'stopwatch'}
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							class="text-muted-foreground"
+							disabled={busy}
+							onclick={() => void timerDialog.extend(5)}
+						>
+							<Plus class="size-3" />
+							5m
+						</Button>
+					{/if}
+				</div>
+
+				<!-- Primary Controls (single uncluttered row) -->
+				{#if !timerDialog.isActive}
+					<Button
+						type="button"
+						class="w-full"
+						disabled={busy}
+						onclick={() => void timerDialog.start()}
+					>
+						<Play class="size-4 fill-current" />
+						{m.activities_start()}
+						<Kbd.Root
+							class="ml-0.5 hidden bg-primary-foreground/15 text-primary-foreground sm:inline-flex"
+						>
+							↵
+						</Kbd.Root>
+					</Button>
+				{:else if timerDialog.isBreakActive}
+					<div class="flex items-center gap-2">
+						<Button
+							type="button"
+							class="flex-1"
+							disabled={busy}
+							onclick={() => void timerDialog.startNextPomodoroCycle()}
+						>
+							<Play class="size-3.5 fill-current" />
+							{m.timer_next_cycle_btn({ next: String((pomo?.currentCycle ?? 1) + 1) })}
+						</Button>
+						{#if isRoutine}
 							<Button
 								type="button"
-								class="w-full"
+								variant="outline"
 								disabled={busy}
-								onclick={() => void timerDialog.finishBlockAndStartBreak()}
+								onclick={() => void timerDialog.stopOrComplete()}
 							>
-								<Coffee class="size-4" />
-								{breakActionLabel}
+								<Check class="size-4" />
+								{m.routines_quick_complete()}
 							</Button>
-							<div class="flex w-full items-center gap-2">
-								<Button
-									type="button"
-									variant="outline"
-									class="flex-1"
-									disabled={busy}
-									onclick={() => void timerDialog.extend(5)}
-								>
-									<Plus class="size-4" />
-									5m
-								</Button>
-								{#if isRoutine}
-									<Button
-										type="button"
-										class="flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
-										disabled={busy}
-										onclick={() => void timerDialog.stopOrComplete()}
-									>
-										<Check class="size-4" />
-										{m.routines_quick_complete()}
-									</Button>
-								{:else}
-									<Button
-										type="button"
-										variant="destructive"
-										class="flex-1"
-										disabled={busy}
-										onclick={() => void timerDialog.stopOrComplete()}
-									>
-										<Square class="size-3.5 fill-current" />
-										{m.pomodoro_stop_save()}
-									</Button>
-								{/if}
-							</div>
-						</div>
-					{:else}
-						<div class="flex w-full flex-wrap items-center justify-center gap-2">
+						{:else}
+							<Button
+								type="button"
+								variant="destructive"
+								disabled={busy}
+								onclick={() => void timerDialog.stopOrComplete()}
+							>
+								<Square class="size-3 fill-current" />
+								{m.activities_stop()}
+							</Button>
+						{/if}
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							disabled={busy}
+							class="text-muted-foreground hover:text-destructive"
+							onclick={() => void timerDialog.discard()}
+							aria-label={m.timer_discard()}
+							title={m.timer_discard()}
+						>
+							<Trash2 class="size-4" />
+						</Button>
+					</div>
+				{:else}
+					<div class="flex items-center gap-2">
+						{#if pomo}
+							<Button
+								type="button"
+								variant={timerDialog.status === 'completed' && !isFinalPomodoroCycle
+									? 'default'
+									: 'outline'}
+								disabled={busy}
+								onclick={() => timerDialog.startPomodoroBreak()}
+								title={m.timer_break_tooltip({ minutes: String(pomo.breakMinutes) })}
+							>
+								<Coffee class="size-3.5" />
+								{m.pomodoro_pause()}
+							</Button>
+						{:else}
 							<Button
 								type="button"
 								variant="outline"
@@ -634,55 +710,57 @@
 									{m.pomodoro_pause()}
 								{/if}
 							</Button>
+						{/if}
 
-							{#if timerDialog.mode === 'countdown'}
-								<Button
-									type="button"
-									variant="outline"
-									disabled={busy}
-									onclick={() => void timerDialog.extend(5)}
-								>
-									<Plus class="size-3.5" />
-									5m
-								</Button>
-							{/if}
+						{#if isRoutine}
+							<Button
+								type="button"
+								class="flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
+								disabled={busy}
+								onclick={() => void timerDialog.stopOrComplete()}
+							>
+								<Check class="size-4" />
+								{m.routines_quick_complete()}
+							</Button>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="ghost"
+								disabled={busy}
+								class="text-muted-foreground"
+								onclick={() => void timerDialog.resetRoutine()}
+								aria-label={m.pomodoro_reset()}
+								title={m.pomodoro_reset()}
+							>
+								<RotateCcw class="size-3.5" />
+							</Button>
+						{:else}
+							<Button
+								type="button"
+								variant="destructive"
+								class="flex-1"
+								disabled={busy}
+								onclick={() => void timerDialog.stopOrComplete()}
+							>
+								<Square class="size-3 fill-current" />
+								{m.activities_stop()}
+							</Button>
+						{/if}
 
-							{#if isRoutine}
-								<Button
-									type="button"
-									size="icon-sm"
-									variant="outline"
-									disabled={busy}
-									onclick={() => void timerDialog.resetRoutine()}
-									aria-label={m.pomodoro_reset()}
-									title={m.pomodoro_reset()}
-								>
-									<RotateCcw class="size-3.5" />
-								</Button>
-								<Button
-									type="button"
-									class="flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
-									disabled={busy}
-									onclick={() => void timerDialog.stopOrComplete()}
-								>
-									<Check class="size-4" />
-									{m.routines_quick_complete()}
-								</Button>
-							{:else}
-								<Button
-									type="button"
-									variant="destructive"
-									class="flex-1"
-									disabled={busy}
-									onclick={() => void timerDialog.stopOrComplete()}
-								>
-									<Square class="size-3.5 fill-current" />
-									{m.pomodoro_stop_save()}
-								</Button>
-							{/if}
-						</div>
-					{/if}
-				</div>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							disabled={busy}
+							class="text-muted-foreground hover:text-destructive"
+							onclick={() => void timerDialog.discard()}
+							aria-label={m.timer_discard()}
+							title={m.timer_discard()}
+						>
+							<Trash2 class="size-4" />
+						</Button>
+					</div>
+				{/if}
 
 				<!-- Contextual Panel 1: Activity Todo Picker (only before starting, when open todos exist) -->
 				{#if showTodoPicker && target?.kind === 'ACTIVITY'}
@@ -736,7 +814,7 @@
 				{/if}
 
 				<!-- Contextual Panel 2: Routine Checklist -->
-				{#if !timerDialog.isBreakActive && routine && routine.checklistItems.length > 0}
+				{#if routine && routine.checklistItems.length > 0}
 					<div class="space-y-2 rounded-xl border p-3">
 						<p class="text-xs font-medium text-muted-foreground">{m.routines_checklist()}</p>
 						<div class="space-y-2">
@@ -758,71 +836,6 @@
 					</div>
 				{/if}
 			</div>
-
-			<Dialog.Footer class="flex-wrap gap-2 sm:justify-between">
-				{#if timerDialog.isBreakActive}
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						class="text-muted-foreground"
-						onclick={() => timerDialog.skipBreak()}
-					>
-						<SkipForward class="size-3.5" />
-						{m.pomodoro_break_skip()}
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onclick={() => (timerDialog.open = false)}
-					>
-						{m.pomodoro_minimize()}
-					</Button>
-				{:else if !timerDialog.isActive}
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onclick={() => (timerDialog.open = false)}
-					>
-						{m.common_cancel()}
-					</Button>
-				{:else}
-					<div class="flex flex-wrap items-center gap-1">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={busy}
-							class="text-muted-foreground hover:text-destructive"
-							onclick={() => void timerDialog.discard()}
-						>
-							{m.timer_discard()}
-						</Button>
-						{#if timerDialog.mode === 'countdown' && timerDialog.pomodoroBreaksEnabled && timerDialog.status !== 'completed'}
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={busy}
-								onclick={() => void timerDialog.finishBlockAndStartBreak()}
-							>
-								<Coffee class="size-3.5" />
-								{earlyBreakLabel}
-							</Button>
-						{/if}
-					</div>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onclick={() => (timerDialog.open = false)}
-					>
-						{m.pomodoro_minimize()}
-					</Button>
-				{/if}
-			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

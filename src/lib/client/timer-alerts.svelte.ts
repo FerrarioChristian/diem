@@ -5,9 +5,8 @@ export type NotificationPermissionState = 'default' | 'granted' | 'denied' | 'un
 interface StoredAlertPrefs {
 	soundEnabled?: boolean;
 	notificationsEnabled?: boolean;
-	shortBreakMinutes?: number;
-	longBreakMinutes?: number;
-	cyclesBeforeLongBreak?: number;
+	pomodoroWorkMinutes?: number;
+	pomodoroBreakMinutes?: number;
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -37,9 +36,8 @@ class TimerAlertsStore {
 	soundEnabled = $state(true);
 	notificationsEnabled = $state(false);
 	notificationPermission = $state<NotificationPermissionState>('default');
-	shortBreakMinutes = $state(5);
-	longBreakMinutes = $state(15);
-	cyclesBeforeLongBreak = $state(4);
+	pomodoroWorkMinutes = $state(25);
+	pomodoroBreakMinutes = $state(5);
 
 	private hydrated = false;
 
@@ -52,9 +50,8 @@ class TimerAlertsStore {
 		this.hydrated = true;
 		const prefs = loadPrefs();
 		this.soundEnabled = typeof prefs.soundEnabled === 'boolean' ? prefs.soundEnabled : true;
-		this.shortBreakMinutes = clampInt(prefs.shortBreakMinutes, 5, 1, 30);
-		this.longBreakMinutes = clampInt(prefs.longBreakMinutes, 15, 5, 60);
-		this.cyclesBeforeLongBreak = clampInt(prefs.cyclesBeforeLongBreak, 4, 2, 8);
+		this.pomodoroWorkMinutes = clampInt(prefs.pomodoroWorkMinutes, 25, 5, 120);
+		this.pomodoroBreakMinutes = clampInt(prefs.pomodoroBreakMinutes, 5, 1, 30);
 		this.notificationPermission = readNotificationPermission();
 		this.notificationsEnabled =
 			Boolean(prefs.notificationsEnabled) && this.notificationPermission === 'granted';
@@ -66,9 +63,8 @@ class TimerAlertsStore {
 			const payload: StoredAlertPrefs = {
 				soundEnabled: this.soundEnabled,
 				notificationsEnabled: this.notificationsEnabled,
-				shortBreakMinutes: this.shortBreakMinutes,
-				longBreakMinutes: this.longBreakMinutes,
-				cyclesBeforeLongBreak: this.cyclesBeforeLongBreak
+				pomodoroWorkMinutes: this.pomodoroWorkMinutes,
+				pomodoroBreakMinutes: this.pomodoroBreakMinutes
 			};
 			window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 		} catch {
@@ -89,18 +85,13 @@ class TimerAlertsStore {
 		this.persist();
 	}
 
-	setShortBreakMinutes(minutes: number) {
-		this.shortBreakMinutes = clampInt(minutes, 5, 1, 30);
+	setPomodoroWorkMinutes(minutes: number) {
+		this.pomodoroWorkMinutes = clampInt(minutes, 25, 5, 120);
 		this.persist();
 	}
 
-	setLongBreakMinutes(minutes: number) {
-		this.longBreakMinutes = clampInt(minutes, 15, 5, 60);
-		this.persist();
-	}
-
-	setCyclesBeforeLongBreak(cycles: number) {
-		this.cyclesBeforeLongBreak = clampInt(cycles, 4, 2, 8);
+	setPomodoroBreakMinutes(minutes: number) {
+		this.pomodoroBreakMinutes = clampInt(minutes, 5, 1, 30);
 		this.persist();
 	}
 
@@ -130,7 +121,7 @@ class TimerAlertsStore {
 	}
 
 	/**
-	 * Synthesizes a soft two-tone chime using the browser's Web Audio API.
+	 * Synthesizes a soft chime using the browser's Web Audio API.
 	 * Requires no bundled audio files and fails silently if autoplay is blocked.
 	 */
 	playChime(kind: 'work_done' | 'break_done' = 'work_done', force = false) {

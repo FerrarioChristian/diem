@@ -1195,5 +1195,18 @@
 	"timer_dialog_title": "Timer",
 	"timer_pomodoro_breaks_toggle": "Pomodoro-Pausen",
 	"pomodoro_finish_short_break": "Beenden & Pause ({minutes}m)",
-	"pomodoro_finish_long_break": "Beenden & lange Pause ({minutes}m)"
+	"pomodoro_finish_long_break": "Beenden & lange Pause ({minutes}m)",
+	"settings_pomodoro_work_label": "Pomodoro-Fokus (Min.)",
+	"settings_pomodoro_break_label": "Pomodoro-Pause (Min.)",
+	"timer_mode_countdown_tab": "Countdown",
+	"timer_pomodoro_focus_min": "Fokus (Min.)",
+	"timer_pomodoro_break_min": "Pause (Min.)",
+	"timer_pomodoro_cycles_for_estimate": "Für ~{duration}-Block",
+	"timer_pomodoro_cycles_label": "Geplante Zyklen",
+	"timer_pomodoro_cycles_count": "{count} Zyklen",
+	"timer_break_label": "Pause",
+	"timer_break_tooltip": "{minutes}m Pause starten",
+	"timer_next_cycle_btn": "Zyklus {next} starten",
+	"pomodoro_cycle_open": "Zyklus {current}",
+	"timer_pomodoro_cycles_one": "1 Zyklus"
 }

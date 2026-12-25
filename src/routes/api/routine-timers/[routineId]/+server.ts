@@ -21,7 +21,8 @@ const routineTimerCommandSchema: z.ZodType<RoutineTimerCommand> = z.discriminate
 	z.object({
 		action: z.literal('set_mode'),
 		mode: z.enum(['stopwatch', 'countdown']),
-		targetMinutes: z.number().int().min(1).max(240).optional()
+		targetMinutes: z.number().int().min(1).max(240).optional(),
+		resetFromNow: z.boolean().optional()
 	}),
 	z.object({ action: z.literal('extend'), extraMinutes: z.number().int().min(1).max(120) }),
 	z.object({
