@@ -1,0 +1,112 @@
+<script lang="ts">
+	import ListTodo from '@lucide/svelte/icons/list-todo';
+	import Plus from '@lucide/svelte/icons/plus';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
+	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	interface Props {
+		backlogTodos: ActivityTodoView[];
+		activities: Array<{
+			id: string;
+			name: string;
+			categoryColor: string;
+		}>;
+		onPlanTodo: (todo: ActivityTodoView) => void;
+	}
+
+	let { backlogTodos, activities, onPlanTodo }: Props = $props();
+
+	let search = $state('');
+	let selectedActivityId = $state('all');
+
+	let activityOptions = $derived<ComboboxOption[]>([
+		{ value: 'all', label: m.tomorrow_all_activities() },
+		...activities.map((a) => ({
+			value: a.id,
+			label: a.name,
+			dotClass: getCategoryColor(a.categoryColor).dotClass
+		}))
+	]);
+
+	let filteredBacklog = $derived.by(() => {
+		const q = search.trim().toLowerCase();
+		return backlogTodos.filter((t) => {
+			if (selectedActivityId !== 'all' && t.activityId !== selectedActivityId) return false;
+			if (q) {
+				const hay = `${t.title} ${t.activityName} ${t.categoryName ?? ''}`.toLowerCase();
+				if (!hay.includes(q)) return false;
+			}
+			return true;
+		});
+	});
+</script>
+
+<section class="space-y-2.5">
+	<div class="flex items-center justify-between">
+		<div class="flex items-center gap-1.5">
+			<ListTodo class="size-3.5 text-blue-500" />
+			<h2 class="text-sm font-semibold tracking-tight">
+				{m.tomorrow_backlog_heading({ count: String(backlogTodos.length) })}
+			</h2>
+		</div>
+		<Button href="/activities" variant="ghost" size="xs">{m.nav_activities()}</Button>
+	</div>
+
+	{#if backlogTodos.length === 0}
+		<p class="py-2 text-xs text-muted-foreground">
+			{m.tomorrow_backlog_empty()}
+		</p>
+	{:else}
+		<div class="flex items-center gap-1.5">
+			<Input
+				bind:value={search}
+				placeholder={m.tomorrow_backlog_search()}
+				class="h-7 flex-1 text-xs"
+				aria-label={m.tomorrow_backlog_search()}
+			/>
+			<Combobox
+				bind:value={selectedActivityId}
+				options={activityOptions}
+				placeholder={m.common_all()}
+				searchPlaceholder={m.tomorrow_backlog_filter_activity()}
+				class="h-7 w-32 text-xs"
+				ariaLabel={m.tomorrow_backlog_filter_activity()}
+			/>
+		</div>
+
+		<div class="max-h-72 overflow-y-auto">
+			{#each filteredBacklog as todo (todo.id)}
+				{@const focus = getFocusMeta(todo.focusLevel)}
+				<div class="flex items-center justify-between gap-2 py-2">
+					<div class="min-w-0 flex-1">
+						<div class="flex items-center gap-1.5">
+							<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
+							<a
+								href="/activities/{todo.activityId}/todos/{todo.id}"
+								class="truncate text-sm font-medium hover:underline"
+							>
+								{todo.title}
+							</a>
+						</div>
+						<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+							<span class="truncate">{todo.activityName}</span>
+							{#if todo.estimatedMinutes}
+								<span class="shrink-0 tabular-nums">· ~{todo.estimatedMinutes}m</span>
+							{/if}
+						</div>
+					</div>
+
+					<Button variant="outline" size="xs" onclick={() => onPlanTodo(todo)}>
+						<Plus class="size-3" />
+						{m.tomorrow_plan_btn()}
+					</Button>
+				</div>
+			{/each}
+		</div>
+	{/if}
+</section>

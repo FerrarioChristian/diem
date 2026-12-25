@@ -2,20 +2,11 @@
 	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
-	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import ListRestart from '@lucide/svelte/icons/list-restart';
-	import FastForward from '@lucide/svelte/icons/fast-forward';
-	import Layers from '@lucide/svelte/icons/layers';
-	import ListTodo from '@lucide/svelte/icons/list-todo';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import TimePromptDialog from '#lib/components/shared/TimePromptDialog.svelte';
@@ -23,19 +14,20 @@
 	import DurationPromptDialog from '#lib/components/shared/DurationPromptDialog.svelte';
 	import PlanningBudgetStrip from '#lib/components/tomorrow/PlanningBudgetStrip.svelte';
 	import TomorrowPlanRow from '#lib/components/tomorrow/TomorrowPlanRow.svelte';
+	import TomorrowUnfinishedInbox from '#lib/components/tomorrow/TomorrowUnfinishedInbox.svelte';
+	import TomorrowBacklogSidebar from '#lib/components/tomorrow/TomorrowBacklogSidebar.svelte';
+	import TomorrowUpcomingRoutines from '#lib/components/tomorrow/TomorrowUpcomingRoutines.svelte';
+	import TomorrowRoutineGroups from '#lib/components/tomorrow/TomorrowRoutineGroups.svelte';
 	import QuickAddTomorrowDialog, {
 		type QuickAddMode
 	} from '#lib/components/tomorrow/QuickAddTomorrowDialog.svelte';
 	import ScheduleSettingsDialog from '#lib/components/sleep/ScheduleSettingsDialog.svelte';
-	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
-	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { addDays, addMinutesToHm } from '#lib/utils/date.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
-	import { getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
-	import { formatDuration } from '#lib/utils/duration.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { applyScheduleChanges, toggleItemAllowOverlap } from '#lib/client/schedule-actions.js';
 	import {
@@ -60,10 +52,6 @@
 	let selectedType = $state<'all' | 'WORK' | 'ROUTINE' | 'EVENT'>('all');
 	let selectedFocusLevels = $state<FocusLevel[]>([]);
 	let selectedGroupFilterId = $state<string | null>(null);
-
-	// Backlog sidebar filter
-	let backlogSearch = $state('');
-	let backlogActivityId = $state('all');
 
 	// Dialog states
 	let quickAddOpen = $state(false);
@@ -111,15 +99,6 @@
 		{ value: 'WORK', label: m.calendar_filter_work() },
 		{ value: 'ROUTINE', label: m.calendar_filter_routines() },
 		{ value: 'EVENT', label: m.calendar_filter_events() }
-	]);
-
-	let backlogActivityOptions = $derived<ComboboxOption[]>([
-		{ value: 'all', label: m.tomorrow_all_activities() },
-		...data.tomorrow.activities.map((a) => ({
-			value: a.id,
-			label: a.name,
-			dotClass: getCategoryColor(a.categoryColor).dotClass
-		}))
 	]);
 
 	function matchesFilters(item: TomorrowPlanItem): boolean {
@@ -415,18 +394,6 @@
 			? (data.tomorrow.routineGroups.find((g) => g.groupId === selectedGroupFilterId)?.name ?? null)
 			: null
 	);
-
-	let filteredBacklog = $derived.by(() => {
-		const q = backlogSearch.trim().toLowerCase();
-		return data.tomorrow.backlogTodos.filter((t) => {
-			if (backlogActivityId !== 'all' && t.activityId !== backlogActivityId) return false;
-			if (q) {
-				const hay = `${t.title} ${t.activityName} ${t.categoryName ?? ''}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
-	});
 
 	function openQuickAdd(mode: QuickAddMode) {
 		quickAddMode = mode;
@@ -971,234 +938,28 @@
 
 		<!-- Right Column: Planning Inbox -->
 		<aside class="space-y-6">
-			<!-- 1. Evening Triage: Unfinished Today -->
-			{#if data.tomorrow.unfinishedToday.length > 0}
-				<section class="space-y-2.5">
-					<div class="flex items-center justify-between">
-						<div class="flex items-center gap-1.5">
-							<AlertCircle class="size-3.5 text-amber-500" />
-							<h2 class="text-sm font-semibold tracking-tight">
-								{m.tomorrow_unfinished_heading({
-									count: String(data.tomorrow.unfinishedToday.length)
-								})}
-							</h2>
-						</div>
-						<Button href="/" variant="ghost" size="xs">{m.common_today()}</Button>
-					</div>
-					<p class="text-xs text-muted-foreground">
-						{m.tomorrow_unfinished_desc()}
-					</p>
+			<TomorrowUnfinishedInbox
+				items={data.tomorrow.unfinishedToday}
+				onMoveToTomorrow={moveUnfinishedToTomorrow}
+				onSkipTodayRoutine={skipUnfinishedTodayRoutine}
+			/>
 
-					<div class="max-h-64 overflow-y-auto border-t">
-						{#each data.tomorrow.unfinishedToday as item (item.id)}
-							{@const focus = getFocusMeta(item.focusLevel)}
-							<div class="flex items-center justify-between gap-2 py-2">
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center gap-1.5">
-										<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
-										<span class="truncate text-sm font-medium">{item.title}</span>
-									</div>
-									<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-										<span>
-											{item.kind === 'ROUTINE' ? m.active_sessions_routine_badge() : item.subtitle}
-										</span>
-										{#if item.estimatedMinutes}
-											<span class="tabular-nums">· ~{item.estimatedMinutes}m</span>
-										{/if}
-									</div>
-								</div>
+			<TomorrowBacklogSidebar
+				backlogTodos={data.tomorrow.backlogTodos}
+				activities={data.tomorrow.activities}
+				onPlanTodo={planBacklogTodoForTomorrow}
+			/>
 
-								<div class="flex shrink-0 items-center gap-1">
-									{#if item.kind === 'ROUTINE'}
-										<Button
-											variant="ghost"
-											size="icon"
-											class="text-muted-foreground"
-											onclick={() => skipUnfinishedTodayRoutine(item)}
-											title={m.tomorrow_skip_today_title()}
-											aria-label={m.tomorrow_skip_today_title()}
-										>
-											<FastForward />
-										</Button>
-									{/if}
-									<Button
-										variant="outline"
-										size="xs"
-										onclick={() => moveUnfinishedToTomorrow(item)}
-										title={m.tomorrow_move_title()}
-									>
-										<ArrowRight class="size-3" />
-										{m.tomorrow_move_btn()}
-									</Button>
-								</div>
-							</div>
-						{/each}
-					</div>
-				</section>
-			{/if}
+			<TomorrowUpcomingRoutines
+				routines={data.tomorrow.upcomingRoutines}
+				onPullToTomorrow={pullUpcomingRoutineToTomorrow}
+			/>
 
-			<!-- 2. Activity Todo Backlog -->
-			<section class="space-y-2.5">
-				<div class="flex items-center justify-between">
-					<div class="flex items-center gap-1.5">
-						<ListTodo class="size-3.5 text-blue-500" />
-						<h2 class="text-sm font-semibold tracking-tight">
-							{m.tomorrow_backlog_heading({ count: String(data.tomorrow.backlogTodos.length) })}
-						</h2>
-					</div>
-					<Button href="/activities" variant="ghost" size="xs">{m.nav_activities()}</Button>
-				</div>
-
-				{#if data.tomorrow.backlogTodos.length === 0}
-					<p class="py-2 text-xs text-muted-foreground">
-						{m.tomorrow_backlog_empty()}
-					</p>
-				{:else}
-					<div class="flex items-center gap-1.5">
-						<Input
-							bind:value={backlogSearch}
-							placeholder={m.tomorrow_backlog_search()}
-							class="h-7 flex-1 text-xs"
-							aria-label={m.tomorrow_backlog_search()}
-						/>
-						<Combobox
-							bind:value={backlogActivityId}
-							options={backlogActivityOptions}
-							placeholder={m.common_all()}
-							searchPlaceholder={m.tomorrow_backlog_filter_activity()}
-							class="h-7 w-32 text-xs"
-							ariaLabel={m.tomorrow_backlog_filter_activity()}
-						/>
-					</div>
-
-					<div class="max-h-72 overflow-y-auto">
-						{#each filteredBacklog as todo (todo.id)}
-							{@const focus = getFocusMeta(todo.focusLevel)}
-							<div class="flex items-center justify-between gap-2 py-2">
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center gap-1.5">
-										<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
-										<a
-											href="/activities/{todo.activityId}/todos/{todo.id}"
-											class="truncate text-sm font-medium hover:underline"
-										>
-											{todo.title}
-										</a>
-									</div>
-									<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-										<span class="truncate">{todo.activityName}</span>
-										{#if todo.estimatedMinutes}
-											<span class="shrink-0 tabular-nums">· ~{todo.estimatedMinutes}m</span>
-										{/if}
-									</div>
-								</div>
-
-								<Button
-									variant="outline"
-									size="xs"
-									onclick={() => planBacklogTodoForTomorrow(todo)}
-								>
-									<Plus class="size-3" />
-									{m.tomorrow_plan_btn()}
-								</Button>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
-
-			<!-- 3. Upcoming Routines (+2..4 days) -->
-			{#if data.tomorrow.upcomingRoutines.length > 0}
-				<section class="space-y-2.5">
-					<div class="flex items-center justify-between">
-						<div class="flex items-center gap-1.5">
-							<CalendarPlus class="size-3.5 text-emerald-500" />
-							<h2 class="text-sm font-semibold tracking-tight">
-								{m.tomorrow_upcoming_heading({
-									count: String(data.tomorrow.upcomingRoutines.length)
-								})}
-							</h2>
-						</div>
-						<Button href="/routines" variant="ghost" size="xs">{m.nav_routines()}</Button>
-					</div>
-					<p class="text-xs text-muted-foreground">
-						{m.tomorrow_upcoming_desc()}
-					</p>
-
-					<div class="max-h-60 overflow-y-auto border-t">
-						{#each data.tomorrow.upcomingRoutines as up (up.id)}
-							{@const focus = getFocusMeta(up.focusLevel)}
-							<div class="flex items-center justify-between gap-2 py-2">
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center gap-1.5">
-										<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
-										<a
-											href="/routines/{up.id}"
-											class="truncate text-sm font-medium hover:underline"
-										>
-											{up.name}
-										</a>
-									</div>
-									<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-										<span>+{up.daysAfterTomorrow}d ({up.projectedDate.slice(5)})</span>
-										<span class="tabular-nums">· ~{up.estimatedMinutes}m</span>
-									</div>
-								</div>
-
-								<Button
-									variant="outline"
-									size="xs"
-									onclick={() => pullUpcomingRoutineToTomorrow(up.id, up.name)}
-								>
-									<CalendarPlus class="size-3" />
-									{m.tomorrow_pull_btn()}
-								</Button>
-							</div>
-						{/each}
-					</div>
-				</section>
-			{/if}
-
-			<!-- 4. Tomorrow's Routine Groups -->
-			{#if data.tomorrow.routineGroups.length > 0}
-				<section class="space-y-2.5">
-					<div class="flex items-center gap-1.5">
-						<Layers class="size-3.5 text-indigo-500" />
-						<h2 class="text-sm font-semibold tracking-tight">{m.tomorrow_groups_heading()}</h2>
-					</div>
-
-					<div class="space-y-1.5">
-						{#each data.tomorrow.routineGroups as grp (grp.groupId)}
-							{@const isFiltered = selectedGroupFilterId === grp.groupId}
-							<button
-								type="button"
-								onclick={() => (selectedGroupFilterId = isFiltered ? null : grp.groupId)}
-								class="flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors {isFiltered
-									? 'border-indigo-500/50 bg-indigo-500/5'
-									: 'bg-card hover:bg-muted/30'}"
-							>
-								<div class="min-w-0">
-									<div class="flex items-center gap-1.5">
-										<CategoryIcon
-											icon={grp.categoryIcon}
-											class="size-3.5 shrink-0 text-muted-foreground"
-										/>
-										<span class="truncate text-sm font-medium">{grp.name}</span>
-										{#if grp.preferredTime}
-											<Badge variant="outline" class="h-4 px-1 text-xs font-normal tabular-nums">
-												{grp.preferredTime}
-											</Badge>
-										{/if}
-									</div>
-								</div>
-								<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
-									{grp.routineCount} · ~{formatDuration(grp.totalEstimatedMinutes * 60)}
-								</span>
-							</button>
-						{/each}
-					</div>
-				</section>
-			{/if}
+			<TomorrowRoutineGroups
+				groups={data.tomorrow.routineGroups}
+				{selectedGroupFilterId}
+				onSelectGroupFilter={(id) => (selectedGroupFilterId = id)}
+			/>
 		</aside>
 	</div>
 </div>
