@@ -81,6 +81,7 @@ export interface TodayAgendaItem {
 	routineId?: string;
 	todoId?: string;
 	planItemId?: string;
+	planItemType?: DailyPlanType;
 	routine?: RoutineView;
 }
 
@@ -533,7 +534,8 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			recurrenceLabel: null,
 			activityId: p.activityId,
 			activityName: p.activityName,
-			planItemId: p.id
+			planItemId: p.id,
+			planItemType: p.itemType
 		});
 	}
 

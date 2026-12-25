@@ -177,12 +177,26 @@
 				]
 			: [
 					item.activityId || item.planItemId
-						? {
-								label: m.todos_start_timer(),
-								icon: Play,
-								shortcut: 'today.timer' as const,
-								onSelect: startActivityTimer
-							}
+						? isActivityRunning
+							? {
+									label: m.timer_stop_timer(),
+									icon: Square,
+									variant: 'destructive' as const,
+									shortcut: 'today.timer' as const,
+									onSelect: () =>
+										item.kind === 'PLAN' && item.planItemId
+											? timerFlow.requestStopByPlanItemId(item.planItemId, item.title)
+											: timerFlow.requestStopByActivityId(
+													item.activityId!,
+													item.activityName ?? item.title
+												)
+								}
+							: {
+									label: m.todos_start_timer(),
+									icon: Play,
+									shortcut: 'today.timer' as const,
+									onSelect: startActivityTimer
+								}
 						: null,
 					(item.activityId || item.planItemId) && onStartCountdown
 						? {
@@ -443,9 +457,9 @@
 										variant="outline"
 										class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
 									>
-										{item.subtitle === 'Event'
+										{item.planItemType === 'EVENT'
 											? m.calendar_type_event()
-											: item.subtitle === 'Activity Block'
+											: item.planItemType === 'WORK_TARGET'
 												? m.calendar_type_work_target()
 												: (item.subtitle ?? m.today_agenda_plan_badge())}
 									</Badge>

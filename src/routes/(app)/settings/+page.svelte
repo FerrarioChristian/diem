@@ -17,6 +17,7 @@
 	import User from '@lucide/svelte/icons/user';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -61,6 +62,11 @@
 	let copiedHttpConfig = $state(false);
 	let tokenDialogOpen = $state(false);
 	let mcpGuideOpen = $state(false);
+	let confirmingTokenAction = $state<{
+		mode: 'revoke' | 'delete';
+		id: string;
+		name: string;
+	} | null>(null);
 
 	const EXPIRY_LABELS = $derived<Record<string, string>>({
 		'0': m.settings_expiry_never(),
@@ -446,25 +452,35 @@
 
 										<div class="flex items-center gap-1.5">
 											{#if !isRevoked}
-												<form method="POST" action="?/revokeToken" use:enhance>
-													<input type="hidden" name="tokenId" value={tok.id} />
-													<Button type="submit" size="sm" variant="outline">
-														{m.settings_revoke()}
-													</Button>
-												</form>
-											{/if}
-											<form method="POST" action="?/deleteToken" use:enhance>
-												<input type="hidden" name="tokenId" value={tok.id} />
 												<Button
-													type="submit"
-													size="icon-sm"
-													variant="ghost"
-													title={m.common_delete()}
-													aria-label={m.common_delete()}
+													type="button"
+													size="sm"
+													variant="outline"
+													onclick={() =>
+														(confirmingTokenAction = {
+															mode: 'revoke',
+															id: tok.id,
+															name: tok.name
+														})}
 												>
-													<Trash2 class="size-4 text-destructive" />
+													{m.settings_revoke()}
 												</Button>
-											</form>
+											{/if}
+											<Button
+												type="button"
+												size="icon-sm"
+												variant="ghost"
+												title={m.common_delete()}
+												aria-label={m.common_delete()}
+												onclick={() =>
+													(confirmingTokenAction = {
+														mode: 'delete',
+														id: tok.id,
+														name: tok.name
+													})}
+											>
+												<Trash2 class="size-4 text-destructive" />
+											</Button>
 										</div>
 									</div>
 								{/each}
@@ -684,3 +700,43 @@
 		</div>
 	</Dialog.Content>
 </Dialog.Root>
+
+<AlertDialog.Root
+	open={confirmingTokenAction !== null}
+	onOpenChange={(v) => {
+		if (!v) confirmingTokenAction = null;
+	}}
+>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{confirmingTokenAction?.mode === 'revoke'
+					? m.settings_token_revoke_confirm_title({ name: confirmingTokenAction.name })
+					: m.settings_token_delete_confirm_title({ name: confirmingTokenAction?.name ?? '' })}
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				{confirmingTokenAction?.mode === 'revoke'
+					? m.settings_token_revoke_confirm_desc()
+					: m.settings_token_delete_confirm_desc()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<form
+				method="POST"
+				action={confirmingTokenAction?.mode === 'revoke' ? '?/revokeToken' : '?/deleteToken'}
+				use:enhance={() => {
+					return async ({ update }) => {
+						confirmingTokenAction = null;
+						await update();
+					};
+				}}
+			>
+				<input type="hidden" name="tokenId" value={confirmingTokenAction?.id ?? ''} />
+				<AlertDialog.Action type="submit" variant="destructive">
+					{confirmingTokenAction?.mode === 'revoke' ? m.settings_revoke() : m.common_delete()}
+				</AlertDialog.Action>
+			</form>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

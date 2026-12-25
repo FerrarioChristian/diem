@@ -30,9 +30,14 @@
 	let useCustomUrl = $state(false);
 	let mcpUrl = $state('');
 
+	let lastSyncedKey = '';
 	$effect(() => {
-		useCustomUrl = aiAssistant.settings.mcp.useCustomUrl;
-		mcpUrl = aiAssistant.settings.mcp.url;
+		const mcp = aiAssistant.settings.mcp;
+		const nextKey = JSON.stringify([mcp.useCustomUrl, mcp.url]);
+		if (nextKey === lastSyncedKey) return;
+		lastSyncedKey = nextKey;
+		useCustomUrl = mcp.useCustomUrl;
+		mcpUrl = mcp.url;
 	});
 
 	const hasUnsavedUrl = $derived(

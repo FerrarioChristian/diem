@@ -7,7 +7,7 @@ import {
 	toggleTodoStatus,
 	updateTodo
 } from '#lib/server/services/todo.service.js';
-import { toLocalDateString } from '#lib/utils/date.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const detail = await getTodoDetails(locals.user!.id, params.todoId);
@@ -15,7 +15,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		throw error(404, 'Todo not found');
 	}
 
-	const todayStr = toLocalDateString(new Date(), locals.user!.timezone);
+	const todayStr = resolveActiveDay(
+		new Date(),
+		locals.user!.timezone,
+		locals.user!.wakeTime,
+		locals.user!.bedTime
+	).activeDateStr;
 	return { detail, todayStr };
 };
 

@@ -8,7 +8,7 @@ import { getUserAiSettingsView } from '#lib/server/services/ai-settings.service.
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, routines } from '#lib/server/db/schema.js';
 import { evaluateRoutine } from '#lib/domain/recurrence.js';
-import { toLocalDateString } from '#lib/utils/date.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	if (!locals.user) {
@@ -55,7 +55,12 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 			getUserAiSettingsView(locals.user.id)
 		]);
 
-	const todayStr = toLocalDateString(new Date(), locals.user.timezone);
+	const todayStr = resolveActiveDay(
+		new Date(),
+		locals.user.timezone,
+		locals.user.wakeTime,
+		locals.user.bedTime
+	).activeDateStr;
 	const dueRoutinesCount = userRoutines.filter(
 		(r) => evaluateRoutine(r, todayStr).isDueOrOverdue
 	).length;

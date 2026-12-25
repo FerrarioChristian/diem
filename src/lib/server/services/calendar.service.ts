@@ -9,6 +9,7 @@ import {
 	dailyPlanItems,
 	type DailyPlanType
 } from '#lib/server/db/schema.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { computeWallClockSecondsInRange, splitSessionByDay } from '#lib/domain/intervals.js';
 import {
 	computePlannedDayBudget,
@@ -169,7 +170,7 @@ export async function getCalendarRangeView(params: {
 }): Promise<CalendarRangeView> {
 	const { userId, timeZone, view, wakeTime = '08:00', bedTime = '23:30' } = params;
 	const now = new Date();
-	const todayStr = toLocalDateString(now, timeZone);
+	const todayStr = resolveActiveDay(now, timeZone, wakeTime, bedTime).activeDateStr;
 	const tomorrowStr = addDays(todayStr, 1);
 	const anchorDate =
 		params.anchorDate && /^\d{4}-\d{2}-\d{2}$/.test(params.anchorDate)

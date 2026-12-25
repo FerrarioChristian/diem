@@ -34,8 +34,12 @@
 	let testing = $state(false);
 	let llmHealth = $state<LlmHealthResult | null>(null);
 
+	let lastSyncedKey = '';
 	$effect(() => {
 		const llm = aiAssistant.settings.llm;
+		const nextKey = JSON.stringify([llm.useCustom, llm.baseUrl, llm.model, llm.enableThinking]);
+		if (nextKey === lastSyncedKey) return;
+		lastSyncedKey = nextKey;
 		useCustom = llm.useCustom;
 		baseUrl = llm.baseUrl;
 		model = llm.model;

@@ -15,6 +15,7 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import { toast } from 'svelte-sonner';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -62,8 +63,7 @@
 	let doneTodos = $derived(todos.filter((t) => t.status === 'DONE' && !pendingTodoIds.has(t.id)));
 	let displayedTodos = $derived(showDone ? doneTodos : openTodos);
 
-	let deleteForm: HTMLFormElement | undefined = $state();
-	let deleteTodoId = $state('');
+	let deletingTodo = $state<ActivityTodoView | null>(null);
 
 	let postponeTarget = $state<ActivityTodoView | null>(null);
 	let postponeDate = $state('');
@@ -97,9 +97,8 @@
 		}
 	}
 
-	function triggerDelete(id: string) {
-		deleteTodoId = id;
-		queueMicrotask(() => deleteForm?.requestSubmit());
+	function triggerDelete(todo: ActivityTodoView) {
+		deletingTodo = todo;
 	}
 
 	function tomorrowStr(): string {
@@ -263,26 +262,11 @@
 				label: m.common_delete(),
 				icon: Trash2,
 				variant: 'destructive',
-				onSelect: () => triggerDelete(todo.id)
+				onSelect: () => triggerDelete(todo)
 			}
 		];
 	}
 </script>
-
-<form
-	bind:this={deleteForm}
-	method="POST"
-	action="?/deleteTodo"
-	class="hidden"
-	use:enhance={() => {
-		return async ({ result, update }) => {
-			if (result.type === 'success') toast(m.todos_deleted_toast());
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="todoId" value={deleteTodoId} />
-</form>
 
 <section id="todos" class="space-y-4">
 	<div class="flex flex-wrap items-center justify-between gap-2">
@@ -515,3 +499,38 @@
 	}}
 	onClose={() => (postponeTarget = null)}
 />
+
+<AlertDialog.Root
+	open={deletingTodo !== null}
+	onOpenChange={(v) => {
+		if (!v) deletingTodo = null;
+	}}
+>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.todos_delete_confirm_title()}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.todos_delete_confirm_desc({ activity: activityName })}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<form
+				method="POST"
+				action="?/deleteTodo"
+				use:enhance={() => {
+					return async ({ result, update }) => {
+						deletingTodo = null;
+						if (result.type === 'success') toast(m.todos_deleted_toast());
+						await update();
+					};
+				}}
+			>
+				<input type="hidden" name="todoId" value={deletingTodo?.id ?? ''} />
+				<AlertDialog.Action type="submit" variant="destructive">
+					{m.common_delete()}
+				</AlertDialog.Action>
+			</form>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

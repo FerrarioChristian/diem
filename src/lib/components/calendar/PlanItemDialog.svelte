@@ -151,8 +151,9 @@
 		return found?.defaultEstimatedMinutes ? String(found.defaultEstimatedMinutes) : fallback;
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
+		if (open && !wasOpen) {
 			if (editing) {
 				date = editing.date;
 				mode = editing.itemType === 'WORK_TARGET' ? 'WORK_BLOCK' : 'EVENT';
@@ -179,6 +180,7 @@
 				notes = '';
 			}
 		}
+		wasOpen = open;
 	});
 
 	let formAction = $derived(

@@ -52,13 +52,36 @@
 	let sessions = $derived(data.detail.sessions);
 	let isTrackingNow = $derived(data.detail.isTrackingNow);
 
-	let title = $derived(todo.title);
-	let notes = $derived(todo.notes ?? '');
-	let estimatedMinutes = $derived(todo.estimatedMinutes ? String(todo.estimatedMinutes) : '');
-	let plannedDate = $derived(todo.plannedDate ?? '');
-	let timeSlot = $derived<TimeSlot>(todo.timeSlot);
-	let preferredTime = $derived(todo.preferredTime ?? '');
-	let focusLevelOverride = $derived<string>(todo.focusLevelOverride ?? '__inherit__');
+	let title = $state('');
+	let notes = $state('');
+	let estimatedMinutes = $state('');
+	let plannedDate = $state('');
+	let timeSlot = $state<TimeSlot>('FLEXIBLE');
+	let preferredTime = $state('');
+	let focusLevelOverride = $state<string>('__inherit__');
+
+	let lastSyncedKey = '';
+	$effect(() => {
+		const nextKey = JSON.stringify([
+			todo.id,
+			todo.title,
+			todo.notes ?? '',
+			todo.estimatedMinutes ?? null,
+			todo.plannedDate ?? '',
+			todo.timeSlot,
+			todo.preferredTime ?? '',
+			todo.focusLevelOverride ?? '__inherit__'
+		]);
+		if (nextKey === lastSyncedKey) return;
+		lastSyncedKey = nextKey;
+		title = todo.title;
+		notes = todo.notes ?? '';
+		estimatedMinutes = todo.estimatedMinutes ? String(todo.estimatedMinutes) : '';
+		plannedDate = todo.plannedDate ?? '';
+		timeSlot = todo.timeSlot;
+		preferredTime = todo.preferredTime ?? '';
+		focusLevelOverride = todo.focusLevelOverride ?? '__inherit__';
+	});
 
 	let saving = $state(false);
 	let deleteOpen = $state(false);

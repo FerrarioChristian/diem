@@ -145,8 +145,9 @@
 		...activities.map((act) => ({ value: act.id, label: act.name }))
 	]);
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
+		if (open && !wasOpen) {
 			if (editing) {
 				name = editing.name;
 				description = editing.description ?? '';
@@ -186,6 +187,7 @@
 			}
 			newStepText = '';
 		}
+		wasOpen = open;
 	});
 
 	function handlePickGroup(val: string) {
