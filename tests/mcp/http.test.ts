@@ -63,6 +63,37 @@ describe('TimeTrack MCP Streamable HTTP handler', () => {
 		expect(badOriginRes.status).toBe(403);
 	});
 
+	it('handles CORS OPTIONS preflight for allowed origins and rejects disallowed origins', async () => {
+		const allowedPreflight = await handleMcpHttpRequest(
+			new Request('http://127.0.0.1:3001/mcp', {
+				method: 'OPTIONS',
+				headers: {
+					host: '127.0.0.1:3001',
+					origin: 'http://localhost:5173',
+					'access-control-request-method': 'POST'
+				}
+			})
+		);
+		expect(allowedPreflight.status).toBe(204);
+		expect(allowedPreflight.headers.get('access-control-allow-origin')).toBe(
+			'http://localhost:5173'
+		);
+		expect(allowedPreflight.headers.get('access-control-allow-methods')).toContain('POST');
+		expect(allowedPreflight.headers.get('access-control-allow-headers')).toContain('Authorization');
+		expect(allowedPreflight.headers.get('vary')).toContain('Origin');
+
+		const blockedPreflight = await handleMcpHttpRequest(
+			new Request('http://127.0.0.1:3001/mcp', {
+				method: 'OPTIONS',
+				headers: {
+					host: '127.0.0.1:3001',
+					origin: 'https://evil.attacker.example'
+				}
+			})
+		);
+		expect(blockedPreflight.status).toBe(403);
+	});
+
 	it('rejects invalid, expired, and revoked Bearer tokens with 401', async () => {
 		const demoUserId = await getDemoUserId();
 		const expiredToken = await createApiToken({

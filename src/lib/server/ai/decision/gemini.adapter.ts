@@ -68,6 +68,13 @@ function roundProb(val: number): number {
 	return Number.isFinite(val) ? Number(val.toFixed(4)) : 0;
 }
 
+function extractInputTokens(usage: unknown): number {
+	if (!usage || typeof usage !== 'object') return 0;
+	const rec = usage as Record<string, unknown>;
+	const candidate = rec.total_input_tokens ?? rec.input_tokens ?? rec.total_tokens ?? 0;
+	return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : 0;
+}
+
 function normalizeAnswer(
 	id: string,
 	raw: Record<string, unknown>,
@@ -173,6 +180,7 @@ export class GeminiDecisionAdapter implements DecisionProvider {
 			providerId: this.id,
 			model: this.model,
 			latencyMs,
+			inputTokens: extractInputTokens(response.usage),
 			answers
 		};
 	}

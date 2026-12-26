@@ -45,10 +45,11 @@ eval/
     │   ├── warmup.ts             # Model discovery, VRAM pre-load warm-up, and Router Mode unload
     │   ├── mcp-agent.ts          # Strictly sequential multi-runner MCP agent suite runner
     │   └── decision-model.ts     # System 1 Decision Model (gemini-decision-2) suite runner
-    ├── decision/                 # Decision cases, profiles, context provider, and provider adapter
-    ├── report.ts                 # Terminal matrix summary + JSON persistence + HTML builder
+    ├── decision/                 # Decision cases, context provider, profiles (including `production` backed by #lib/domain/ai/*), and wrapper around #lib/server/ai/decision/
+    ├── ui/                       # Shared HTML/JS dashboard utilities (`shared.ts`, `report-html.ts`, `viewer-html.ts`)
+    ├── report.ts                 # Terminal matrix summary + report aggregation (`summarizeReport`)
     ├── rehtml.ts                 # On-demand standalone HTML regeneration (`bun run report`)
-    ├── viewer.ts                 # Localhost multi-run dashboard & diff viewer (`bun run viewer`)
+    ├── viewer.ts                 # Localhost multi-run dashboard & diff HTTP server (`bun run viewer`)
     ├── run.ts                    # Unified CLI entrypoint (`mcp-agent` & `decision-model` suites)
     └── chat.ts                   # Interactive tool-aware CLI REPL for manual profile debugging
 ```

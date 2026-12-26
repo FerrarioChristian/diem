@@ -1,3 +1,13 @@
+import {
+	applyFormAssistGate,
+	buildFormAssistQuestionSpec,
+	type FormAssistCategoryOption
+} from '../../../src/lib/domain/ai/form-assist.js';
+import {
+	buildIntentRouterQuestionSpec,
+	evaluateIntentRouterGate,
+	type IntentRouterContext
+} from '../../../src/lib/domain/ai/intent-router.js';
 import type { DecisionGateAction, DecisionQuestionTrace, DecisionTrace } from '../types.js';
 import type { DecisionWorldContext } from './context-provider.js';
 import type { DecisionQuestionDef, DecisionRequest } from './provider.js';
@@ -17,6 +27,7 @@ export interface DecisionProfile {
 	}): DecisionRequest;
 	evaluateGate(params: {
 		task: DecisionTaskKind;
+		userInput?: string;
 		answers: Record<string, DecisionQuestionTrace>;
 		context: DecisionWorldContext;
 		threshold: number;
@@ -472,7 +483,150 @@ function makeProfile(def: {
 	};
 }
 
+function toFormAssistCategories(context: DecisionWorldContext): FormAssistCategoryOption[] {
+	return context.categories.map((cat) => ({
+		id: cat.id,
+		name: cat.name,
+		sampleActivities: cat.sampleActivities
+	}));
+}
+
+function toIntentRouterContext(context: DecisionWorldContext): IntentRouterContext {
+	return {
+		activeDateStr: context.activeDateStr,
+		activities: context.activities.map((a) => ({
+			id: a.id,
+			name: a.name,
+			categoryName: a.categoryName ?? null,
+			focusLevel: a.focusLevel,
+			description: a.description ?? null,
+			defaultSessionMinutes: null
+		})),
+		routines: context.routines.map((r) => ({
+			id: r.id,
+			title: r.title,
+			time: r.time ?? null,
+			focusLevel: r.focusLevel,
+			estimatedMinutes: r.estimatedMinutes ?? 15
+		})),
+		todayPlanItems: context.todayPlanItems.map((p) => ({
+			id: p.id,
+			title: p.title,
+			time: p.time ?? null,
+			focusLevel: p.focusLevel,
+			estimatedMinutes: p.estimatedMinutes ?? null,
+			activityId: null
+		})),
+		activeTimers: context.activeTimers.map((t) => ({
+			kind: t.kind,
+			targetId: t.targetId,
+			label: t.label,
+			focusLevel: 'MEDIUM'
+		}))
+	};
+}
+
+function makeProductionProfile(): DecisionProfile {
+	return {
+		id: 'production',
+		description:
+			'Exact production System 1 builders & confidence gates imported from #lib/domain/ai/{form-assist,intent-router}',
+		useRichCriteria: true,
+		useScoreForFocus: true,
+		useNoulSafetyGate: true,
+		buildRequest({ task, userInput, context }) {
+			if (task === 'form-assist') {
+				return buildFormAssistQuestionSpec({ title: userInput }, toFormAssistCategories(context));
+			}
+			return buildIntentRouterQuestionSpec(userInput, toIntentRouterContext(context));
+		},
+		evaluateGate({ task, userInput = '', answers, context, threshold }) {
+			if (task === 'form-assist') {
+				const res = applyFormAssistGate(answers, toFormAssistCategories(context));
+				const meetsThreshold =
+					(res.categoryId !== null && res.categoryConfidence >= threshold) ||
+					(res.focusLevel !== null && res.focusConfidence >= threshold);
+				if (res.status === 'abstain' || !meetsThreshold) {
+					return {
+						actionTaken: 'abstain',
+						actionReason: `Production form-assist abstained (cat=${res.categoryName ?? 'none'}@${res.categoryConfidence}, focus=${res.focusLevel ?? 'none'}@${res.focusConfidence})`
+					};
+				}
+				return {
+					actionTaken: 'suggest',
+					actionReason: `Production form-assist suggested cat="${res.categoryName ?? 'none'}" (${res.categoryConfidence}), focus=${res.focusLevel ?? 'none'} (${res.focusConfidence}), est=${res.estimatedMinutes ?? 'none'}m`,
+					suggestedCategory: res.categoryName ?? undefined,
+					suggestedFocus: res.focusLevel ?? undefined
+				};
+			}
+
+			const decision = evaluateIntentRouterGate({
+				prompt: userInput,
+				answers,
+				context: toIntentRouterContext(context),
+				policy: { minConfidence: threshold, maxAmbiguity: 0.55 }
+			});
+
+			if (decision.outcome === 'escalate') {
+				return {
+					actionTaken: 'escalate',
+					actionReason: `Production intent-router escalated (${decision.reason})`,
+					resolvedIntent: decision.resolvedIntent
+				};
+			}
+
+			const { action } = decision;
+			if (action.type === 'stop_timer') {
+				return {
+					actionTaken: 'execute',
+					actionReason: `Production stop_timer on "${action.target.label}" (conf=${decision.confidence})`,
+					resolvedIntent: 'stop_timer',
+					resolvedTarget: {
+						kind: action.target.kind,
+						id: action.target.id,
+						label: action.target.label
+					},
+					plannedToolCall: {
+						toolName: 'stop_timer',
+						input:
+							action.target.kind === 'ROUTINE'
+								? { kind: 'ROUTINE', targetId: action.target.id, routineAction: 'discard' }
+								: { kind: action.target.kind, targetId: action.target.id }
+					}
+				};
+			}
+
+			const startInput: Record<string, unknown> = {
+				kind: action.target.kind,
+				targetId: action.target.id
+			};
+			if (action.pomodoroMinutes) {
+				startInput.pomodoroMinutes = action.pomodoroMinutes;
+			}
+			if (action.routineMode) {
+				startInput.mode = action.routineMode;
+			}
+
+			return {
+				actionTaken: 'execute',
+				actionReason: `Production start_timer on ${action.target.kind} "${action.target.label}" (conf=${decision.confidence})`,
+				resolvedIntent: 'start_timer',
+				resolvedTarget: {
+					kind: action.target.kind,
+					id: action.target.id,
+					label: action.target.label
+				},
+				plannedToolCall: {
+					toolName: 'start_timer',
+					input: startInput
+				}
+			};
+		}
+	};
+}
+
 export const DECISION_PROFILES: Record<string, DecisionProfile> = {
+	production: makeProductionProfile(),
 	minimal: makeProfile({
 		id: 'minimal',
 		description: 'Baseline: bare choice labels + explicit fallback, no noul safety gate',

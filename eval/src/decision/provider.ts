@@ -1,32 +1,19 @@
+import type {
+	DecisionChoiceQuestion,
+	DecisionNoulQuestion,
+	DecisionQuestion,
+	DecisionScoreQuestion
+} from '../../../src/lib/domain/ai/decision-types.js';
+import {
+	createDecisionProvider as createProdDecisionProvider,
+	type DecisionProviderConfig as ProdDecisionProviderConfig
+} from '../../../src/lib/server/ai/decision/provider.js';
 import type { DecisionQuestionTrace } from '../types.js';
-import { GeminiDecisionProvider } from './providers/gemini.js';
 
-export interface ChoiceQuestionDef {
-	type: 'choice';
-	instructions: string;
-	/** Map of optionId -> description/criteria (2..255 options) */
-	criteria: Record<string, string>;
-}
-
-export interface NoulQuestionDef {
-	type: 'noul';
-	instructions: string;
-	criteria?: {
-		trueDescription?: string;
-		falseDescription?: string;
-	};
-}
-
-export interface ScoreQuestionDef {
-	type: 'score';
-	instructions: string;
-	/** Ordered 0-based rubric levels (2..255 entries) */
-	criteria: string[];
-	/** Optional display labels mapped to each 0-based index (e.g. ['LOW', 'MEDIUM', 'HIGH']) */
-	levelLabels?: string[];
-}
-
-export type DecisionQuestionDef = ChoiceQuestionDef | NoulQuestionDef | ScoreQuestionDef;
+export type ChoiceQuestionDef = DecisionChoiceQuestion;
+export type NoulQuestionDef = DecisionNoulQuestion;
+export type ScoreQuestionDef = DecisionScoreQuestion;
+export type DecisionQuestionDef = DecisionQuestion;
 
 export interface DecisionRequest {
 	input: string;
@@ -42,9 +29,8 @@ export interface DecisionResponse {
 }
 
 /**
- * Provider-agnostic port for evaluating structured decision questions.
- * Adding a new provider (e.g. local classifier or another vendor API) only requires
- * implementing this interface and registering it in `createDecisionProvider`.
+ * Eval-layer port wrapping the production `DecisionProvider` (`src/lib/server/ai/decision/`)
+ * and enriching each answer with `margin` and `inputTokens` telemetry for benchmark reporting.
  */
 export interface DecisionProvider {
 	readonly id: string;
@@ -52,24 +38,46 @@ export interface DecisionProvider {
 	evaluate(request: DecisionRequest): Promise<DecisionResponse>;
 }
 
-export type DecisionProviderConfig = {
-	kind: 'gemini';
-	apiKey: string;
-	model: string;
-};
-
-export function createDecisionProvider(config: DecisionProviderConfig): DecisionProvider {
-	switch (config.kind) {
-		case 'gemini':
-			return new GeminiDecisionProvider({
-				apiKey: config.apiKey,
-				model: config.model
-			});
-	}
-}
+export type DecisionProviderConfig = ProdDecisionProviderConfig;
 
 export function computeTopMargin(scores: Record<string, number>): number {
 	const sorted = Object.values(scores).sort((a, b) => b - a);
 	if (sorted.length < 2) return sorted[0] ?? 0;
 	return Number(Math.max(0, sorted[0] - sorted[1]).toFixed(4));
+}
+
+export function createDecisionProvider(config: DecisionProviderConfig): DecisionProvider {
+	if (config.kind === 'gemini' && !config.apiKey) {
+		throw new Error(
+			'Missing GEMINI_API_KEY in eval/.env.eval. Add your Google AI Studio key to run decision-model evals.'
+		);
+	}
+	const prod = createProdDecisionProvider(config);
+	return {
+		id: prod.id,
+		model: prod.model,
+		async evaluate(request: DecisionRequest): Promise<DecisionResponse> {
+			const res = await prod.evaluate(request);
+			const answers: Record<string, DecisionQuestionTrace> = {};
+			for (const [key, ans] of Object.entries(res.answers)) {
+				const scores = ans.scores ?? {};
+				answers[key] = {
+					id: ans.id,
+					type: ans.type,
+					selected: ans.selected,
+					confidence: ans.confidence,
+					margin: computeTopMargin(scores),
+					scores,
+					...(ans.numericValue !== undefined ? { numericValue: ans.numericValue } : {})
+				};
+			}
+			return {
+				providerId: res.providerId,
+				model: res.model,
+				latencyMs: res.latencyMs,
+				inputTokens: res.inputTokens ?? 0,
+				answers
+			};
+		}
+	};
 }

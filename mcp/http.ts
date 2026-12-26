@@ -5,6 +5,7 @@ import {
 	localhostAllowedOrigins,
 	originValidationResponse
 } from '@modelcontextprotocol/server';
+import { closeDb } from '#lib/server/db/index.js';
 import {
 	validateApiToken,
 	type ValidatedApiToken
@@ -72,13 +73,49 @@ function getAllowedOrigins(): string[] {
 	return extra && extra.length > 0 ? extra : localhostAllowedOrigins();
 }
 
-function unauthorizedResponse(message: string): Response {
+const CORS_ALLOW_METHODS = 'GET, POST, DELETE, OPTIONS';
+const CORS_ALLOW_HEADERS =
+	'Authorization, Content-Type, Accept, Mcp-Session-Id, Last-Event-Id, MCP-Protocol-Version';
+const CORS_EXPOSE_HEADERS = 'Mcp-Session-Id';
+
+function buildCorsHeaders(origin: string | null): Record<string, string> {
+	if (!origin) return {};
+	return {
+		'Access-Control-Allow-Origin': origin,
+		'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
+		'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
+		'Access-Control-Expose-Headers': CORS_EXPOSE_HEADERS,
+		'Access-Control-Max-Age': '600',
+		Vary: 'Origin'
+	};
+}
+
+function withCorsHeaders(response: Response, origin: string | null): Response {
+	if (!origin) return response;
+	const headers = new Headers(response.headers);
+	headers.set('Access-Control-Allow-Origin', origin);
+	headers.set('Access-Control-Expose-Headers', CORS_EXPOSE_HEADERS);
+	const existingVary = headers.get('Vary');
+	if (!existingVary) {
+		headers.set('Vary', 'Origin');
+	} else if (!existingVary.toLowerCase().includes('origin')) {
+		headers.set('Vary', `${existingVary}, Origin`);
+	}
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers
+	});
+}
+
+function unauthorizedResponse(message: string, origin: string | null): Response {
 	return Response.json(
 		{ error: message },
 		{
 			status: 401,
 			headers: {
-				'WWW-Authenticate': 'Bearer realm="timetrack-mcp"'
+				'WWW-Authenticate': 'Bearer realm="timetrack-mcp"',
+				...buildCorsHeaders(origin)
 			}
 		}
 	);
@@ -106,14 +143,23 @@ export async function handleMcpHttpRequest(request: Request): Promise<Response> 
 		return rejected;
 	}
 
+	const validatedOrigin = request.headers.get('origin');
+
+	if (request.method === 'OPTIONS') {
+		return new Response(null, {
+			status: 204,
+			headers: buildCorsHeaders(validatedOrigin)
+		});
+	}
+
 	const rawToken = extractBearerToken(request);
 	if (!rawToken) {
-		return unauthorizedResponse('Missing Authorization: Bearer <token> header');
+		return unauthorizedResponse('Missing Authorization: Bearer <token> header', validatedOrigin);
 	}
 
 	const auth = await validateApiToken(rawToken);
 	if (!auth) {
-		return unauthorizedResponse('Invalid, expired, or revoked API token');
+		return unauthorizedResponse('Invalid, expired, or revoked API token', validatedOrigin);
 	}
 
 	const limit = getRateLimiter().consume(auth.tokenId);
@@ -123,7 +169,8 @@ export async function handleMcpHttpRequest(request: Request): Promise<Response> 
 			{
 				status: 429,
 				headers: {
-					'Retry-After': String(limit.retryAfterSeconds)
+					'Retry-After': String(limit.retryAfterSeconds),
+					...buildCorsHeaders(validatedOrigin)
 				}
 			}
 		);
@@ -179,7 +226,7 @@ export async function handleMcpHttpRequest(request: Request): Promise<Response> 
 		});
 	}
 
-	return response;
+	return withCorsHeaders(response, validatedOrigin);
 }
 
 const MAX_MCP_BODY_BYTES = 1024 * 1024;
@@ -190,12 +237,39 @@ if (import.meta.main) {
 	const hostname = process.env.MCP_HOST ?? '127.0.0.1';
 	const allowedHosts = getAllowedHostnames();
 	const allowedOrigins = getAllowedOrigins();
+	const idleTimeoutSeconds = Math.min(
+		255,
+		Math.max(10, Math.ceil(getRequestTimeoutMs() / 1000) + 5)
+	);
 
 	const server = Bun.serve({
 		port,
 		hostname,
+		idleTimeout: idleTimeoutSeconds,
 		maxRequestBodySize: MAX_MCP_BODY_BYTES,
 		fetch: handleMcpHttpRequest
+	});
+
+	let shuttingDown = false;
+	const shutdown = async (signal: string) => {
+		if (shuttingDown) return;
+		shuttingDown = true;
+		console.error(`[timetrack-mcp] Received ${signal}, shutting down gracefully...`);
+		try {
+			await server.stop();
+			await closeDb();
+		} catch (err) {
+			console.error('[timetrack-mcp] Shutdown error:', err);
+		} finally {
+			process.exit(0);
+		}
+	};
+
+	process.on('SIGINT', () => {
+		void shutdown('SIGINT');
+	});
+	process.on('SIGTERM', () => {
+		void shutdown('SIGTERM');
 	});
 
 	console.error(
