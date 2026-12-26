@@ -25,6 +25,13 @@
 	let search = $state('');
 	let selectedActivityId = $state('all');
 
+	let hasFilters = $derived(search.trim() !== '' || selectedActivityId !== 'all');
+
+	function clearFilters() {
+		search = '';
+		selectedActivityId = 'all';
+	}
+
 	let activityOptions = $derived<ComboboxOption[]>([
 		{ value: 'all', label: m.tomorrow_all_activities() },
 		...activities.map((a) => ({
@@ -83,33 +90,44 @@
 		</div>
 
 		<div class="max-h-72 overflow-y-auto">
-			{#each filteredBacklog as todo (todo.id)}
-				{@const focus = getFocusMeta(todo.focusLevel)}
-				<div class="flex items-center justify-between gap-2 py-2">
-					<div class="min-w-0 flex-1">
-						<div class="flex items-center gap-1.5">
-							<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
-							<a
-								href="/activities/{todo.activityId}/todos/{todo.id}"
-								class="truncate text-sm font-medium hover:underline"
-							>
-								{todo.title}
-							</a>
-						</div>
-						<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-							<span class="truncate">{todo.activityName}</span>
-							{#if todo.estimatedMinutes}
-								<span class="shrink-0 tabular-nums">· ~{todo.estimatedMinutes}m</span>
-							{/if}
-						</div>
-					</div>
-
-					<Button variant="outline" size="xs" onclick={() => onPlanTodo(todo)}>
-						<Plus class="size-3" />
-						{m.tomorrow_plan_btn()}
-					</Button>
+			{#if filteredBacklog.length === 0}
+				<div class="flex flex-col items-center gap-2 py-6 text-center">
+					<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_title()}</p>
+					{#if hasFilters}
+						<Button variant="outline" size="xs" onclick={clearFilters}>
+							{m.tomorrow_clear_filters()}
+						</Button>
+					{/if}
 				</div>
-			{/each}
+			{:else}
+				{#each filteredBacklog as todo (todo.id)}
+					{@const focus = getFocusMeta(todo.focusLevel)}
+					<div class="flex items-center justify-between gap-2 py-2">
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-1.5">
+								<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
+								<a
+									href="/activities/{todo.activityId}/todos/{todo.id}"
+									class="truncate text-sm font-medium hover:underline"
+								>
+									{todo.title}
+								</a>
+							</div>
+							<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+								<span class="truncate">{todo.activityName}</span>
+								{#if todo.estimatedMinutes}
+									<span class="shrink-0 tabular-nums">· ~{todo.estimatedMinutes}m</span>
+								{/if}
+							</div>
+						</div>
+
+						<Button variant="outline" size="xs" onclick={() => onPlanTodo(todo)}>
+							<Plus class="size-3" />
+							{m.tomorrow_plan_btn()}
+						</Button>
+					</div>
+				{/each}
+			{/if}
 		</div>
 	{/if}
 </section>

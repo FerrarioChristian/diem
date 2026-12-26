@@ -16,6 +16,7 @@ import {
 	activitySessions,
 	authSessions,
 	routineChecklistItems,
+	routineCompletions,
 	users
 } from '#lib/server/db/schema.js';
 import { hashPassword } from '#lib/server/auth/password.js';
@@ -28,6 +29,7 @@ import {
 	deleteActivity,
 	getActivityDetails,
 	getActivitySessionCalibrations,
+	listActivitySessionsPage,
 	setActivityArchived,
 	toggleActivityFavorite,
 	updateActivity,
@@ -53,7 +55,9 @@ import {
 	completeRoutine,
 	createRoutine,
 	deleteRoutine,
+	getRoutineDetails,
 	getRoutinesPageData,
+	listRoutineCompletionsPage,
 	postponeRoutine,
 	setRoutineArchived,
 	updateRoutine,
@@ -770,5 +774,113 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		const found = pageData.routines.find((r) => r.id === monthly.id);
 		expect(found?.recurrenceType).toBe('MONTHLY_DATE');
 		expect(found?.targetDayOfMonth).toBe(28);
+	});
+
+	test('History pagination (activities & routines) + bounded routines window + anti-IDOR', async () => {
+		const act = await createActivity(userAId, { name: 'Paginated History Activity' });
+		const now = Date.now();
+		// Insert 4 sessions: 3 recent + 1 older than 90 days (120 days ago)
+		const oldStart = new Date(now - 120 * 24 * 60 * 60 * 1000);
+		const oldEnd = new Date(oldStart.getTime() + 3600 * 1000); // 1h
+		const recentStarts = [3, 2, 1].map((h) => new Date(now - h * 60 * 60 * 1000));
+
+		await db.insert(activitySessions).values([
+			{ userId: userAId, activityId: act.id, startAt: oldStart, endAt: oldEnd },
+			...recentStarts.map((s) => ({
+				userId: userAId,
+				activityId: act.id,
+				startAt: s,
+				endAt: new Date(s.getTime() + 1800 * 1000) // 30m each
+			}))
+		]);
+
+		// getActivityDetails allTimeTotalSeconds includes the >90d session (3600 + 3*1800 = 9000s)
+		const actDetail = await getActivityDetails(userAId, act.id, 'Europe/Rome');
+		expect(actDetail?.totalSessionCount).toBe(4);
+		expect(actDetail?.hasMoreSessions).toBe(false);
+		expect(actDetail?.stats.allTimeTotalSeconds).toBe(9000);
+
+		// Paginated slicing works cleanly + anti-IDOR
+		const page1 = await listActivitySessionsPage(userAId, act.id, { limit: 2, offset: 0 });
+		expect(page1?.sessions).toHaveLength(2);
+		expect(page1?.totalCount).toBe(4);
+		expect(page1?.hasMore).toBe(true);
+
+		const page2 = await listActivitySessionsPage(userAId, act.id, { limit: 2, offset: 2 });
+		expect(page2?.sessions).toHaveLength(2);
+		expect(page2?.hasMore).toBe(false);
+		expect(page1?.sessions.map((s) => s.id)).not.toContain(page2?.sessions[0].id);
+
+		expect(await listActivitySessionsPage(userBId, act.id, { limit: 2, offset: 0 })).toBeNull();
+
+		// Routine completions pagination + bounded 365d heatmap window + all-time SQL KPIs
+		const routine = await createRoutine(userAId, {
+			name: 'Paginated History Routine',
+			estimatedMinutes: 10,
+			recurrenceType: 'DAYS_INTERVAL',
+			frequencyDays: 1,
+			checklistItems: []
+		});
+
+		const twoYearsAgo = new Date(now - 500 * 24 * 60 * 60 * 1000);
+		const oldDateStr = twoYearsAgo.toISOString().slice(0, 10);
+		const recentDateStr = new Date(now - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+		await db.insert(routineCompletions).values([
+			{
+				userId: userAId,
+				routineId: routine.id,
+				completedAt: twoYearsAgo,
+				completedDate: oldDateStr,
+				actualDurationSeconds: 600,
+				onTime: false
+			},
+			{
+				userId: userAId,
+				routineId: routine.id,
+				completedAt: new Date(now - 3 * 60 * 60 * 1000),
+				completedDate: recentDateStr,
+				actualDurationSeconds: 600,
+				onTime: true
+			},
+			{
+				userId: userAId,
+				routineId: routine.id,
+				completedAt: new Date(now - 2 * 60 * 60 * 1000),
+				completedDate: recentDateStr,
+				actualDurationSeconds: 600,
+				onTime: true
+			}
+		]);
+
+		const routineDetail = await getRoutineDetails(userAId, routine.id, 'Europe/Rome');
+		expect(routineDetail?.stats.totalCompletions).toBe(3);
+		expect(routineDetail?.hasMoreCompletions).toBe(false);
+
+		const rPage1 = await listRoutineCompletionsPage(userAId, routine.id, { limit: 2, offset: 0 });
+		expect(rPage1?.completions).toHaveLength(2);
+		expect(rPage1?.totalCount).toBe(3);
+		expect(rPage1?.hasMore).toBe(true);
+
+		const rPage2 = await listRoutineCompletionsPage(userAId, routine.id, { limit: 2, offset: 2 });
+		expect(rPage2?.completions).toHaveLength(1);
+		expect(rPage2?.hasMore).toBe(false);
+
+		expect(
+			await listRoutineCompletionsPage(userBId, routine.id, { limit: 2, offset: 0 })
+		).toBeNull();
+
+		// Heatmap raw completions on /routines exclude the 500-day-old completion
+		const routinesPage = await getRoutinesPageData(userAId, 'Europe/Rome');
+		expect(
+			routinesPage.heatmapRawCompletions.some(
+				(c) => c.routineId === routine.id && c.completedDate === oldDateStr
+			)
+		).toBe(false);
+		expect(
+			routinesPage.heatmapRawCompletions.some(
+				(c) => c.routineId === routine.id && c.completedDate === recentDateStr
+			)
+		).toBe(true);
 	});
 });

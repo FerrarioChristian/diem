@@ -98,6 +98,20 @@
 		selectedFocus === 'all' ? m.common_all_focus_levels() : FOCUS_LEVEL_META[selectedFocus].label
 	);
 
+	let hasActiveFilters = $derived(
+		search.trim() !== '' ||
+			selectedGroupId !== 'all' ||
+			selectedFocus !== 'all' ||
+			selectedTagId !== 'all'
+	);
+
+	function clearFilters() {
+		search = '';
+		selectedGroupId = 'all';
+		selectedFocus = 'all';
+		selectedTagId = 'all';
+	}
+
 	const ROUTINE_TABLE_FUZZY_KEYS: FuzzyKey<RoutineView>[] = [
 		{ name: 'name', weight: 3, get: (r) => r.name },
 		{ name: 'sessionGroup', weight: 1.5, get: (r) => r.sessionGroup },
@@ -487,8 +501,26 @@
 	</div>
 
 	{#if filtered.length === 0}
-		<div class="rounded-2xl border border-dashed py-12 text-center text-sm text-muted-foreground">
-			{m.routines_empty_all()}
+		<div
+			class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed py-12 text-center"
+		>
+			{#if hasActiveFilters}
+				<Search class="size-6 text-muted-foreground/70" />
+				<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+				<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+				<Button variant="outline" size="xs" onclick={clearFilters}>
+					{m.tomorrow_clear_filters()}
+				</Button>
+			{:else if routines.length === 0 && archivedRoutines.length > 0 && !showArchived}
+				<Archive class="size-6 text-muted-foreground/70" />
+				<p class="text-sm font-medium">{m.routines_empty_all()}</p>
+				<p class="text-xs text-muted-foreground">{m.common_all_archived_desc()}</p>
+				<Button variant="outline" size="xs" onclick={() => (showArchived = true)}>
+					{m.common_show_archived()}
+				</Button>
+			{:else}
+				<p class="text-sm text-muted-foreground">{m.routines_empty_all()}</p>
+			{/if}
 		</div>
 	{:else}
 		<div class="divide-y divide-border/50 border-t">

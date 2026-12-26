@@ -140,9 +140,16 @@ export interface RoutineCompletionDetailRow {
 	linkedActivitySessionId: string | null;
 }
 
+export interface RoutineCompletionsPage {
+	completions: RoutineCompletionDetailRow[];
+	totalCount: number;
+	hasMore: boolean;
+}
+
 export interface RoutineDetailView {
 	routine: RoutineView;
 	completions: RoutineCompletionDetailRow[];
+	hasMoreCompletions: boolean;
 	stats: {
 		totalCompletions: number;
 		onTimeRatePercent: number;

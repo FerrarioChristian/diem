@@ -111,3 +111,19 @@ export function parseFormJsonArray<T>(raw: FormDataEntryValue | null, fallback: 
 export function parseFormStringArray(raw: FormDataEntryValue | null): string[] {
 	return parseFormJsonArray<unknown>(raw, []).filter((v): v is string => typeof v === 'string');
 }
+
+export function parsePaginationParams(
+	url: URL,
+	options?: { defaultLimit?: number; maxLimit?: number }
+): { limit: number; offset: number } {
+	const defaultLimit = options?.defaultLimit ?? 30;
+	const maxLimit = options?.maxLimit ?? 100;
+	const rawLimit = Number.parseInt(url.searchParams.get('limit') ?? '', 10);
+	const rawOffset = Number.parseInt(url.searchParams.get('offset') ?? '', 10);
+
+	const limit =
+		Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, maxLimit) : defaultLimit;
+	const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+
+	return { limit, offset };
+}

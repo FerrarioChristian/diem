@@ -6,6 +6,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
+	import Search from '@lucide/svelte/icons/search';
 	import { toast } from 'svelte-sonner';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -367,8 +368,17 @@
 				<div
 					class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed py-14 text-center"
 				>
-					<CheckCircle2 class="size-8 text-emerald-500" />
-					<p class="text-sm font-medium">{m.routines_empty_today()}</p>
+					{#if hasActiveFilters}
+						<Search class="size-7 text-muted-foreground/70" />
+						<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+						<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+						<Button variant="outline" size="xs" onclick={clearFilters}>
+							{m.tomorrow_clear_filters()}
+						</Button>
+					{:else}
+						<CheckCircle2 class="size-8 text-emerald-500" />
+						<p class="text-sm font-medium">{m.routines_empty_today()}</p>
+					{/if}
 				</div>
 			{:else}
 				<div class="space-y-8">

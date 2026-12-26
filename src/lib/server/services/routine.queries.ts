@@ -29,12 +29,18 @@ import { listRoutineGroups } from './routine-group.service.js';
 import { listTags, listTagsForRoutines, type TagRef } from './tag.service.js';
 import {
 	resolveRoutineCategoryId,
+	type RoutineCompletionDetailRow,
+	type RoutineCompletionsPage,
 	type RoutineDetailView,
 	type RoutineGroupRef,
 	type RoutineSessionSummary,
 	type RoutinesPageData,
 	type RoutineView
 } from './routine.types.js';
+
+export const ROUTINE_HISTORY_WINDOW_DAYS = 365;
+export const DEFAULT_ROUTINE_COMPLETIONS_PAGE_SIZE = 30;
+const MAX_ROUTINE_COMPLETIONS_PAGE_SIZE = 100;
 
 export async function getRoutinesPageData(
 	userId: string,
@@ -55,64 +61,82 @@ export async function getRoutinesPageData(
 	const { year, month } = getMonthYear(todayStr);
 	const monthStartStr = startOfMonth(year, month);
 	const heatmapStartStr = addDays(startOfIsoWeek(todayStr), -26 * 7);
+	const historyStartStr = addDays(todayStr, -ROUTINE_HISTORY_WINDOW_DAYS);
 
-	const [groups, routineRows, allCompletions, categoryRows, userTags] = await Promise.all([
-		listRoutineGroups(userId),
-		db
-			.select({
-				id: routines.id,
-				name: routines.name,
-				description: routines.description,
-				routineCategoryId: routines.categoryId,
-				focusLevel: routines.focusLevel,
-				timeSlot: routines.timeSlot,
-				preferredTime: routines.preferredTime,
-				allowOverlap: routines.allowOverlap,
-				estimatedMinutes: routines.estimatedMinutes,
-				recurrenceType: routines.recurrenceType,
-				frequencyDays: routines.frequencyDays,
-				targetDaysOfWeek: routines.targetDaysOfWeek,
-				targetDayOfMonth: routines.targetDayOfMonth,
-				activityId: routines.activityId,
-				activityName: activities.name,
-				activityCategoryId: activities.categoryId,
-				lastCompletedAt: routines.lastCompletedAt,
-				lastCompletedDate: routines.lastCompletedDate,
-				postponedUntil: routines.postponedUntil,
-				skippedUntil: routines.skippedUntil,
-				pulledToDate: routines.pulledToDate,
-				archivedAt: routines.archivedAt
-			})
-			.from(routines)
-			.leftJoin(activities, eq(routines.activityId, activities.id))
-			.where(
-				includeArchived
-					? eq(routines.userId, userId)
-					: and(eq(routines.userId, userId), isNull(routines.archivedAt))
-			)
-			.orderBy(asc(routines.name)),
-		includeHistory
-			? db
-					.select({
-						routineId: routineCompletions.routineId,
-						completedDate: routineCompletions.completedDate,
-						actualDurationSeconds: routineCompletions.actualDurationSeconds,
-						onTime: routineCompletions.onTime
-					})
-					.from(routineCompletions)
-					.where(eq(routineCompletions.userId, userId))
-			: Promise.resolve([]),
-		db
-			.select({
-				id: categories.id,
-				name: categories.name,
-				color: categories.color,
-				icon: categories.icon
-			})
-			.from(categories)
-			.where(eq(categories.userId, userId)),
-		listTags(userId)
-	]);
+	const [groups, routineRows, recentCompletions, completionAggRows, categoryRows, userTags] =
+		await Promise.all([
+			listRoutineGroups(userId),
+			db
+				.select({
+					id: routines.id,
+					name: routines.name,
+					description: routines.description,
+					routineCategoryId: routines.categoryId,
+					focusLevel: routines.focusLevel,
+					timeSlot: routines.timeSlot,
+					preferredTime: routines.preferredTime,
+					allowOverlap: routines.allowOverlap,
+					estimatedMinutes: routines.estimatedMinutes,
+					recurrenceType: routines.recurrenceType,
+					frequencyDays: routines.frequencyDays,
+					targetDaysOfWeek: routines.targetDaysOfWeek,
+					targetDayOfMonth: routines.targetDayOfMonth,
+					activityId: routines.activityId,
+					activityName: activities.name,
+					activityCategoryId: activities.categoryId,
+					lastCompletedAt: routines.lastCompletedAt,
+					lastCompletedDate: routines.lastCompletedDate,
+					postponedUntil: routines.postponedUntil,
+					skippedUntil: routines.skippedUntil,
+					pulledToDate: routines.pulledToDate,
+					archivedAt: routines.archivedAt
+				})
+				.from(routines)
+				.leftJoin(activities, eq(routines.activityId, activities.id))
+				.where(
+					includeArchived
+						? eq(routines.userId, userId)
+						: and(eq(routines.userId, userId), isNull(routines.archivedAt))
+				)
+				.orderBy(asc(routines.name)),
+			includeHistory
+				? db
+						.select({
+							routineId: routineCompletions.routineId,
+							completedDate: routineCompletions.completedDate,
+							actualDurationSeconds: routineCompletions.actualDurationSeconds
+						})
+						.from(routineCompletions)
+						.where(
+							and(
+								eq(routineCompletions.userId, userId),
+								gte(routineCompletions.completedDate, historyStartStr),
+								lte(routineCompletions.completedDate, todayStr)
+							)
+						)
+				: Promise.resolve([]),
+			includeHistory
+				? db
+						.select({
+							totalCompletions: sql<number>`count(*)::int`,
+							onTimeTotal: sql<number>`count(*) filter (where ${routineCompletions.onTime} = true)::int`,
+							durationSumSec: sql<number>`coalesce(sum(${routineCompletions.actualDurationSeconds}) filter (where ${routineCompletions.actualDurationSeconds} > 0), 0)::double precision`,
+							durationCount: sql<number>`count(*) filter (where ${routineCompletions.actualDurationSeconds} > 0)::int`
+						})
+						.from(routineCompletions)
+						.where(eq(routineCompletions.userId, userId))
+				: Promise.resolve([]),
+			db
+				.select({
+					id: categories.id,
+					name: categories.name,
+					color: categories.color,
+					icon: categories.icon
+				})
+				.from(categories)
+				.where(eq(categories.userId, userId)),
+			listTags(userId)
+		]);
 
 	const categoryMap = new Map(categoryRows.map((c) => [c.id, c]));
 	const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -321,18 +345,10 @@ export async function getRoutinesPageData(
 	let completedThisWeekCount = 0;
 	let completedThisMonthCount = 0;
 	let totalActualSecondsThisWeek = 0;
-	let onTimeTotal = 0;
-	let durationSumSec = 0;
-	let durationCount = 0;
 	const groupWeekCounts = new Map<string, number>();
 	const heatmapRawCompletions: HeatmapCompletionInput[] = [];
 
-	for (const c of allCompletions) {
-		if (c.onTime) onTimeTotal++;
-		if (c.actualDurationSeconds !== null && c.actualDurationSeconds > 0) {
-			durationSumSec += c.actualDurationSeconds;
-			durationCount++;
-		}
+	for (const c of recentCompletions) {
 		if (c.completedDate >= weekStartStr && c.completedDate <= todayStr) {
 			completedThisWeekCount++;
 			const effSec =
@@ -355,8 +371,16 @@ export async function getRoutinesPageData(
 		}
 	}
 
+	const aggRow = completionAggRows[0];
+	const allTimeTotalCompletions = Number(aggRow?.totalCompletions ?? 0);
+	const onTimeTotal = Number(aggRow?.onTimeTotal ?? 0);
+	const durationSumSec = Number(aggRow?.durationSumSec ?? 0);
+	const durationCount = Number(aggRow?.durationCount ?? 0);
+
 	const onTimeRatePercent =
-		allCompletions.length > 0 ? Math.round((onTimeTotal / allCompletions.length) * 1000) / 10 : 100;
+		allTimeTotalCompletions > 0
+			? Math.round((onTimeTotal / allTimeTotalCompletions) * 1000) / 10
+			: 100;
 
 	const averageDurationMinutes =
 		durationCount > 0 ? Math.round((durationSumSec / durationCount / 60) * 10) / 10 : null;
@@ -482,8 +506,8 @@ export async function getRoutineDetails(
 				.where(
 					and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
 				)
-				.orderBy(desc(routineCompletions.completedAt))
-				.limit(60),
+				.orderBy(desc(routineCompletions.completedAt), desc(routineCompletions.id))
+				.limit(DEFAULT_ROUTINE_COMPLETIONS_PAGE_SIZE),
 			db
 				.select({
 					totalCompletions: sql<number>`count(*)::int`,
@@ -619,6 +643,7 @@ export async function getRoutineDetails(
 			notes: c.notes,
 			linkedActivitySessionId: c.linkedActivitySessionId
 		})),
+		hasMoreCompletions: totalCompletions > completionRows.length,
 		stats: {
 			totalCompletions,
 			onTimeRatePercent:
@@ -630,6 +655,64 @@ export async function getRoutineDetails(
 			lastCompletedDaysAgo
 		},
 		todayStr
+	};
+}
+
+export async function listRoutineCompletionsPage(
+	userId: string,
+	routineId: string,
+	options?: { limit?: number; offset?: number }
+): Promise<RoutineCompletionsPage | null> {
+	const [owned] = await db
+		.select({ id: routines.id })
+		.from(routines)
+		.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))
+		.limit(1);
+
+	if (!owned) return null;
+
+	const limit = Math.max(
+		1,
+		Math.min(
+			MAX_ROUTINE_COMPLETIONS_PAGE_SIZE,
+			Math.trunc(options?.limit ?? DEFAULT_ROUTINE_COMPLETIONS_PAGE_SIZE)
+		)
+	);
+	const offset = Math.max(0, Math.trunc(options?.offset ?? 0));
+
+	const [rows, countRows] = await Promise.all([
+		db
+			.select()
+			.from(routineCompletions)
+			.where(
+				and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
+			)
+			.orderBy(desc(routineCompletions.completedAt), desc(routineCompletions.id))
+			.limit(limit)
+			.offset(offset),
+		db
+			.select({ totalCount: sql<number>`count(*)::int` })
+			.from(routineCompletions)
+			.where(
+				and(eq(routineCompletions.routineId, routineId), eq(routineCompletions.userId, userId))
+			)
+	]);
+
+	const totalCount = Number(countRows[0]?.totalCount ?? 0);
+	const completions: RoutineCompletionDetailRow[] = rows.map((c) => ({
+		id: c.id,
+		completedAt: c.completedAt.toISOString(),
+		completedDate: c.completedDate,
+		actualDurationSeconds: c.actualDurationSeconds,
+		onTime: c.onTime,
+		notes: c.notes,
+		linkedActivitySessionId: c.linkedActivitySessionId
+	}));
+
+	return {
+		completions,
+		totalCount,
+		hasMore: offset + completions.length < totalCount
 	};
 }
 

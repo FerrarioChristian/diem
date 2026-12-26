@@ -12,15 +12,28 @@
 	interface Props {
 		activityId?: string;
 		sessions: ActivitySessionRow[];
+		totalCount?: number;
+		hasMore?: boolean;
+		loadingMore?: boolean;
 		nowMs: number;
+		onLoadMore?: () => void;
 		onEdit: (session: ActivitySessionRow) => void;
 		onDelete: (session: ActivitySessionRow) => void;
 	}
 
-	let { activityId, sessions, nowMs, onEdit, onDelete }: Props = $props();
-	let visibleCount = $state(15);
+	let {
+		activityId,
+		sessions,
+		totalCount,
+		hasMore = false,
+		loadingMore = false,
+		nowMs,
+		onLoadMore,
+		onEdit,
+		onDelete
+	}: Props = $props();
 
-	let visibleSessions = $derived(sessions.slice(0, visibleCount));
+	let remainingCount = $derived(Math.max(0, (totalCount ?? sessions.length) - sessions.length));
 </script>
 
 {#if sessions.length === 0}
@@ -41,7 +54,7 @@
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each visibleSessions as session (session.id)}
+			{#each sessions as session (session.id)}
 				{@const isLive = session.endAt === null}
 				{@const liveSec = isLive
 					? Math.max(0, Math.floor((nowMs - new Date(session.startAt).getTime()) / 1000))
@@ -120,10 +133,12 @@
 		</Table.Body>
 	</Table.Root>
 
-	{#if sessions.length > visibleCount}
+	{#if hasMore && onLoadMore}
 		<div class="flex justify-center border-t border-border/60 py-3">
-			<Button variant="ghost" size="sm" onclick={() => (visibleCount += 20)}>
-				{m.activity_details_load_more({ count: String(sessions.length - visibleCount) })}
+			<Button variant="ghost" size="sm" disabled={loadingMore} onclick={onLoadMore}>
+				{loadingMore
+					? m.common_loading()
+					: m.activity_details_load_more({ count: String(remainingCount) })}
 			</Button>
 		</div>
 	{/if}

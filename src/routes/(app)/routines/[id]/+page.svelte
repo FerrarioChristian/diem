@@ -32,6 +32,10 @@
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
+	import type {
+		RoutineCompletionDetailRow,
+		RoutineCompletionsPage
+	} from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -46,6 +50,76 @@
 	let routine = $derived(data.detail.routine);
 	let stats = $derived(data.detail.stats);
 	let isArchived = $derived(routine.archivedAt !== null);
+
+	let loadingMoreCompletions = $state(false);
+	let extraCompletionsState = $state<{
+		baseKey: string;
+		items: RoutineCompletionDetailRow[];
+		totalCount: number;
+		hasMore: boolean;
+	}>({ baseKey: '', items: [], totalCount: 0, hasMore: false });
+
+	let completionsBaseKey = $derived(
+		`${routine.id}:${stats.totalCompletions}:${data.detail.completions.length}:${data.detail.completions[0]?.id ?? ''}`
+	);
+
+	let displayedCompletions = $derived.by(() => {
+		if (
+			extraCompletionsState.baseKey !== completionsBaseKey ||
+			extraCompletionsState.items.length === 0
+		) {
+			return data.detail.completions;
+		}
+		const seen = new Set(data.detail.completions.map((c) => c.id));
+		return [
+			...data.detail.completions,
+			...extraCompletionsState.items.filter((c) => !seen.has(c.id))
+		];
+	});
+
+	let totalCompletionCount = $derived(
+		extraCompletionsState.baseKey === completionsBaseKey
+			? extraCompletionsState.totalCount
+			: stats.totalCompletions
+	);
+
+	let hasMoreCompletions = $derived(
+		extraCompletionsState.baseKey === completionsBaseKey
+			? extraCompletionsState.hasMore
+			: data.detail.hasMoreCompletions
+	);
+
+	let remainingCompletionsCount = $derived(
+		Math.max(0, totalCompletionCount - displayedCompletions.length)
+	);
+
+	async function loadMoreCompletions() {
+		if (loadingMoreCompletions || !hasMoreCompletions) return;
+		loadingMoreCompletions = true;
+		const keyAtStart = completionsBaseKey;
+		const offset = displayedCompletions.length;
+		try {
+			const res = await fetch(`/api/routines/${routine.id}/completions?limit=30&offset=${offset}`);
+			if (!res.ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			const page = (await res.json()) as RoutineCompletionsPage;
+			if (completionsBaseKey !== keyAtStart) return;
+			const prevItems =
+				extraCompletionsState.baseKey === keyAtStart ? extraCompletionsState.items : [];
+			extraCompletionsState = {
+				baseKey: keyAtStart,
+				items: [...prevItems, ...page.completions],
+				totalCount: page.totalCount,
+				hasMore: page.hasMore
+			};
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			loadingMoreCompletions = false;
+		}
+	}
 
 	useShortcuts({
 		'workspace.timer': {
@@ -521,7 +595,7 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each data.detail.completions as comp (comp.id)}
+							{#each displayedCompletions as comp (comp.id)}
 								{@const delta =
 									comp.actualDurationSeconds !== null
 										? comp.actualDurationSeconds - routine.estimatedMinutes * 60
@@ -569,6 +643,22 @@
 							{/each}
 						</Table.Body>
 					</Table.Root>
+
+					{#if hasMoreCompletions}
+						<div class="flex justify-center border-t border-border/60 py-3">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={loadingMoreCompletions}
+								onclick={() => void loadMoreCompletions()}
+							>
+								{loadingMoreCompletions
+									? m.common_loading()
+									: m.activity_details_load_more({ count: String(remainingCompletionsCount) })}
+							</Button>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</section>
