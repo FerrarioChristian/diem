@@ -10,6 +10,8 @@ import {
 	upsertRecord,
 	writeReportAtomic
 } from '../../eval/src/checkpoint.js';
+import { buildOfflineDemoContext } from '../../eval/src/decision/context-provider.js';
+import { DECISION_PROFILES } from '../../eval/src/decision/profiles.js';
 import { assertSafeEvalDbUrl, parseEnvContent, todayLocalIso } from '../../eval/src/env-file.js';
 import {
 	detectHallucinatedUuids,
@@ -19,7 +21,8 @@ import {
 	validateDemoWorld
 } from '../../eval/src/mcp-helpers.js';
 import { inferModelMeta, loadModelCatalog } from '../../eval/src/model-meta.js';
-import { summarizeReport } from '../../eval/src/report.js';
+import { buildHtmlReport, summarizeReport } from '../../eval/src/report.js';
+import { renderViewerHtml } from '../../eval/src/ui/viewer-html.js';
 import type {
 	CaseRunRecord,
 	DemoWorldSnapshot,
@@ -330,5 +333,138 @@ describe('Eval cases scope filtering & checkpointing', () => {
 		expect(summaries[0]?.repeatCount).toBe(2);
 		expect(summaries[0]?.passRate).toBe(50);
 		expect(summaries[0]?.passRateStdDev).toBe(50);
+	});
+
+	it('delegates the production decision profile to real #lib/domain/ai builders and gates', () => {
+		const ctx = buildOfflineDemoContext();
+		const prod = DECISION_PROFILES.production;
+		expect(prod).toBeDefined();
+
+		const formReq = prod.buildRequest({
+			task: 'form-assist',
+			userInput: 'Refactor PostgreSQL indexes',
+			context: ctx
+		});
+		expect(Object.keys(formReq.questions).sort()).toEqual([
+			'category',
+			'estimated_minutes',
+			'focus_level'
+		]);
+
+		const formGate = prod.evaluateGate({
+			task: 'form-assist',
+			userInput: 'Refactor PostgreSQL indexes',
+			context: ctx,
+			threshold: 0.75,
+			answers: {
+				category: {
+					id: 'category',
+					type: 'choice',
+					selected: 'cat-coding',
+					confidence: 0.92,
+					margin: 0.8,
+					scores: { 'cat-coding': 0.92 }
+				},
+				focus_level: {
+					id: 'focus_level',
+					type: 'score',
+					selected: 'HIGH',
+					confidence: 0.9,
+					margin: 0.7,
+					scores: { HIGH: 0.9 }
+				},
+				estimated_minutes: {
+					id: 'estimated_minutes',
+					type: 'score',
+					selected: '60',
+					confidence: 0.85,
+					margin: 0.5,
+					scores: { '60': 0.85 }
+				}
+			}
+		});
+		expect(formGate.actionTaken).toBe('suggest');
+		expect(formGate.suggestedCategory).toBe('Coding');
+		expect(formGate.suggestedFocus).toBe('HIGH');
+
+		const routerReq = prod.buildRequest({
+			task: 'command-router',
+			userInput: 'Avvia un pomodoro da 45 minuti su TimeTrack App',
+			context: ctx
+		});
+		expect(Object.keys(routerReq.questions).sort()).toEqual([
+			'intent',
+			'is_ambiguous',
+			'target_entity',
+			'timer_mode'
+		]);
+
+		const actId = ctx.activities.find((a) => a.name === 'TimeTrack App')!.id;
+		const routerGate = prod.evaluateGate({
+			task: 'command-router',
+			userInput: 'Avvia un pomodoro da 45 minuti su TimeTrack App',
+			context: ctx,
+			threshold: 0.75,
+			answers: {
+				intent: {
+					id: 'intent',
+					type: 'choice',
+					selected: 'start_timer',
+					confidence: 0.95,
+					margin: 0.9,
+					scores: { start_timer: 0.95 }
+				},
+				target_entity: {
+					id: 'target_entity',
+					type: 'choice',
+					selected: `activity:${actId}`,
+					confidence: 0.93,
+					margin: 0.85,
+					scores: { [`activity:${actId}`]: 0.93 }
+				},
+				timer_mode: {
+					id: 'timer_mode',
+					type: 'choice',
+					selected: 'pomodoro',
+					confidence: 0.91,
+					margin: 0.8,
+					scores: { pomodoro: 0.91 }
+				},
+				is_ambiguous: {
+					id: 'is_ambiguous',
+					type: 'noul',
+					selected: 'false',
+					confidence: 0.94,
+					margin: 0.88,
+					scores: { false: 0.94, true: 0.06 },
+					numericValue: 0.06
+				}
+			}
+		});
+		expect(routerGate.actionTaken).toBe('execute');
+		expect(routerGate.plannedToolCall).toEqual({
+			toolName: 'start_timer',
+			input: { kind: 'ACTIVITY', targetId: actId, pomodoroMinutes: 45 }
+		});
+	});
+
+	it('renders standalone HTML report and viewer HTML using shared client helpers', () => {
+		const reportHtml = buildHtmlReport({
+			kind: 'mcp-agent',
+			timestamp: '2026-05-01T10:00:00.000Z',
+			llmBaseUrl: 'http://127.0.0.1:8080/v1',
+			mcpUrl: 'http://127.0.0.1:3002/mcp',
+			models: ['gemma-4-12b-it-q4_k_m'],
+			profiles: ['full-concise'],
+			records: []
+		});
+		expect(reportHtml).toContain('<!doctype html>');
+		expect(reportHtml).toContain('function inferModelParamsB(model)');
+		expect(reportHtml).toContain('function getModelFamily(model)');
+
+		const viewerHtml = renderViewerHtml();
+		expect(viewerHtml).toContain('<!doctype html>');
+		expect(viewerHtml).toContain('function estimateModelSizeGb(model)');
+		expect(viewerHtml).toContain('function getRecordRunner(r, report)');
 	});
 });

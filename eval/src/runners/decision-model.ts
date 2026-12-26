@@ -110,6 +110,7 @@ async function runSingleDecisionCase(params: {
 
 		const gate = profile.evaluateGate({
 			task: evalCase.task,
+			userInput: promptText,
 			answers: res.answers,
 			context: caseContext,
 			threshold

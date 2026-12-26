@@ -10,6 +10,7 @@ export interface DecisionResponse {
 	providerId: string;
 	model: string;
 	latencyMs: number;
+	inputTokens?: number;
 	answers: Record<string, DecisionQuestionAnswer>;
 }
 
