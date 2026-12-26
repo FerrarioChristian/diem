@@ -761,6 +761,7 @@
 							{#each filteredScheduled as item, schedIdx (item.id)}
 								<TomorrowPlanRow
 									{item}
+									todayStr={data.tomorrow.todayStr}
 									showTimeColumn={true}
 									selected={planNav.isSelected(item.id)}
 									onSelect={() => planNav.select(item.id)}
@@ -806,6 +807,7 @@
 								{@const reorderIdx = reorderableFlexible.findIndex((x) => x.id === item.id)}
 								<TomorrowPlanRow
 									{item}
+									todayStr={data.tomorrow.todayStr}
 									showTimeColumn={false}
 									selected={planNav.isSelected(item.id)}
 									onSelect={() => planNav.select(item.id)}
@@ -841,12 +843,15 @@
 		<aside class="space-y-6">
 			<TomorrowUnfinishedInbox
 				items={data.tomorrow.unfinishedToday}
+				todayStr={data.tomorrow.todayStr}
 				onMoveToTomorrow={moveUnfinishedToTomorrow}
 				onSkipTodayRoutine={skipUnfinishedTodayRoutine}
 			/>
 
 			<TomorrowBacklogSidebar
 				backlogTodos={data.tomorrow.backlogTodos}
+				todayStr={data.tomorrow.todayStr}
+				tomorrowStr={data.tomorrow.tomorrowStr}
 				activities={data.tomorrow.activities}
 				onPlanTodo={planBacklogTodoForTomorrow}
 			/>

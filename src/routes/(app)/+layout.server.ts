@@ -31,6 +31,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					recurrenceType: routines.recurrenceType,
 					frequencyDays: routines.frequencyDays,
 					targetDaysOfWeek: routines.targetDaysOfWeek,
+					targetDayOfMonth: routines.targetDayOfMonth,
 					lastCompletedDate: routines.lastCompletedDate,
 					postponedUntil: routines.postponedUntil,
 					skippedUntil: routines.skippedUntil,
@@ -45,8 +46,12 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					id: activities.id,
 					name: activities.name,
 					focusLevel: activities.focusLevel,
+					categoryId: activities.categoryId,
 					categoryName: categories.name,
-					categoryIcon: categories.icon
+					categoryColor: categories.color,
+					categoryIcon: categories.icon,
+					defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
+					isFavorite: activities.isFavorite
 				})
 				.from(activities)
 				.leftJoin(categories, eq(activities.categoryId, categories.id))

@@ -8,7 +8,8 @@ import {
 	dailyPlanItems,
 	type DailyPlanType,
 	type FocusLevel,
-	type TimeSlot
+	type TimeSlot,
+	type TodoPriority
 } from '#lib/server/db/schema.js';
 import type { SessionUser } from '#lib/server/auth/session.js';
 import {
@@ -24,6 +25,7 @@ import {
 	resolveActiveDay
 } from '#lib/domain/day-cycle.js';
 import { computeRawSecondsInRange, computeWallClockSecondsInRange } from '#lib/domain/intervals.js';
+import { addDays } from '#lib/utils/date.js';
 import { DEMO_USERNAME, ensureFreshDemoSessions } from './demo-seeder.service.js';
 import { findUserByUsername } from './auth.service.js';
 import { listActiveSessions, type ActiveSessionView } from './session.service.js';
@@ -37,6 +39,7 @@ import {
 	listCompletedTodosInRange,
 	listOpenTodosByActivity,
 	listPlannedTodosForRange,
+	listUnplannedDueTodos,
 	type ActivityTodoView,
 	type CompactTodoRef
 } from './todo.service.js';
@@ -72,10 +75,12 @@ export interface TodayAgendaItem {
 	daysOverdue: number;
 	isPulledEarly: boolean;
 	plannedDate: string | null;
+	dueDate?: string | null;
+	priority?: TodoPriority;
 	tagIds: string[];
 	tags: TagRef[];
 	groups: Array<{ id: string; name: string; preferredTime: string | null }>;
-	checklistItems: Array<{ id: string; label: string; sortOrder: number }>;
+	checklistItems: Array<{ id: string; label: string; sortOrder: number; completed?: boolean }>;
 	recurrenceLabel: string | null;
 	activityId: string | null;
 	activityName: string | null;
@@ -161,6 +166,7 @@ export interface TodayCommandCenterData {
 	completedRoutinesToday: RoutineView[];
 	plannedTodos: ActivityTodoView[];
 	completedTodosToday: ActivityTodoView[];
+	dueSoonUnplannedTodos: ActivityTodoView[];
 	planItems: TodayPlanItemView[];
 	completedPlanItemsToday: TodayPlanItemView[];
 	quickActivities: QuickStartActivityView[];
@@ -174,7 +180,27 @@ const SLOT_ORDER: Record<TimeSlot, number> = {
 	FLEXIBLE: 3
 };
 
-export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCommandCenterData> {
+export interface PreloadedTodayActivityRow {
+	id: string;
+	name: string;
+	categoryId: string | null;
+	categoryName: string | null;
+	categoryColor: string | null;
+	categoryIcon: string | null;
+	focusLevel: FocusLevel;
+	defaultEstimatedMinutes: number | null;
+	isFavorite: boolean;
+}
+
+export interface TodayCommandCenterOptions {
+	activeSessionsPromise?: Promise<ActiveSessionView[]>;
+	activitiesPromise?: Promise<PreloadedTodayActivityRow[]>;
+}
+
+export async function getTodayCommandCenter(
+	user: SessionUser,
+	options?: TodayCommandCenterOptions
+): Promise<TodayCommandCenterData> {
 	if (user.username === DEMO_USERNAME) {
 		const fullDemo = await findUserByUsername(DEMO_USERNAME);
 		if (fullDemo) {
@@ -185,6 +211,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 	const now = new Date();
 	const dayCycle = resolveActiveDay(now, user.timezone, user.wakeTime, user.bedTime);
 	const todayStr = dayCycle.activeDateStr;
+	const dueSoonCutoffStr = addDays(todayStr, 1);
 	const currentTimeHHMM = dayCycle.currentTimeHHMM;
 	const dayStartUtc = dayCycle.activeWindowStartUtc;
 	const dayEndUtc = dayCycle.activeWindowEndUtc;
@@ -198,10 +225,10 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		routinesData,
 		plannedTodos,
 		completedTodosInWindow,
+		dueSoonUnplannedTodos,
 		planRows,
 		sleep,
-		userActivities,
-		userCategories,
+		rawUserActivities,
 		openTodosMap,
 		calibrations
 	] = await Promise.all([
@@ -220,7 +247,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 				)
 			),
 		listRoutineTimeEntriesInRange(user.id, dayStartUtc, dayEndUtc),
-		listActiveSessions(user.id),
+		options?.activeSessionsPromise ?? listActiveSessions(user.id),
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: todayStr,
 			rolloverMinutes: dayCycle.rolloverMinutes,
@@ -233,6 +260,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			includeOverdueOpenBefore: todayStr
 		}),
 		listCompletedTodosInRange(user.id, dayStartUtc, dayEndUtc),
+		listUnplannedDueTodos(user.id, dueSoonCutoffStr),
 		db
 			.select({
 				id: dailyPlanItems.id,
@@ -262,34 +290,31 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			.where(and(eq(dailyPlanItems.userId, user.id), eq(dailyPlanItems.date, todayStr)))
 			.orderBy(asc(dailyPlanItems.sortOrder), asc(dailyPlanItems.createdAt)),
 		getSleepSummary(user.id, user.timezone, todayStr),
-		db
-			.select({
-				id: activities.id,
-				name: activities.name,
-				categoryId: activities.categoryId,
-				categoryName: categories.name,
-				categoryColor: categories.color,
-				categoryIcon: categories.icon,
-				focusLevel: activities.focusLevel,
-				defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
-				isFavorite: activities.isFavorite
-			})
-			.from(activities)
-			.leftJoin(categories, eq(activities.categoryId, categories.id))
-			.where(and(eq(activities.userId, user.id), isNull(activities.archivedAt)))
-			.orderBy(desc(activities.isFavorite), asc(activities.name)),
-		db
-			.select({
-				id: categories.id,
-				name: categories.name,
-				color: categories.color
-			})
-			.from(categories)
-			.where(eq(categories.userId, user.id))
-			.orderBy(asc(categories.name)),
+		options?.activitiesPromise ??
+			db
+				.select({
+					id: activities.id,
+					name: activities.name,
+					categoryId: activities.categoryId,
+					categoryName: categories.name,
+					categoryColor: categories.color,
+					categoryIcon: categories.icon,
+					focusLevel: activities.focusLevel,
+					defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
+					isFavorite: activities.isFavorite
+				})
+				.from(activities)
+				.leftJoin(categories, eq(activities.categoryId, categories.id))
+				.where(and(eq(activities.userId, user.id), isNull(activities.archivedAt)))
+				.orderBy(desc(activities.isFavorite), asc(activities.name)),
 		listOpenTodosByActivity(user.id),
 		getActivitySessionCalibrations(user.id)
 	]);
+
+	const userCategories = routinesData.categories;
+	const userActivities = [...rawUserActivities].sort(
+		(a, b) => Number(b.isFavorite) - Number(a.isFavorite) || a.name.localeCompare(b.name)
+	);
 
 	const combinedTodaySpans = [...todaySessions, ...todayRoutineEntries];
 	const trackedWallClockSeconds = computeWallClockSecondsInRange(
@@ -506,10 +531,17 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			daysOverdue: 0,
 			isPulledEarly: false,
 			plannedDate: t.plannedDate,
+			dueDate: t.dueDate,
+			priority: t.priority,
 			tagIds: actTags.map((tag) => tag.id),
 			tags: actTags,
 			groups: [],
-			checklistItems: [],
+			checklistItems: t.checklistItems.map((c) => ({
+				id: c.id,
+				label: c.label,
+				sortOrder: c.sortOrder,
+				completed: c.completed
+			})),
 			recurrenceLabel: null,
 			activityId: t.activityId,
 			activityName: t.activityName,
@@ -654,6 +686,7 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		completedRoutinesToday,
 		plannedTodos,
 		completedTodosToday,
+		dueSoonUnplannedTodos,
 		planItems,
 		completedPlanItemsToday,
 		quickActivities,

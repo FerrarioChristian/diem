@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import Clock from '@lucide/svelte/icons/clock';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Flag from '@lucide/svelte/icons/flag';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Layers2 from '@lucide/svelte/icons/layers-2';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
@@ -36,6 +39,7 @@
 
 	interface Props {
 		item: TomorrowPlanItem;
+		todayStr?: string;
 		showTimeColumn?: boolean;
 		selected?: boolean;
 		onSelect?: () => void;
@@ -62,6 +66,7 @@
 
 	let {
 		item,
+		todayStr = '',
 		showTimeColumn = false,
 		selected = false,
 		onSelect,
@@ -96,6 +101,12 @@
 	);
 
 	let focus = $derived(getFocusMeta(item.focusLevel));
+	let isDueOverdue = $derived(Boolean(item.dueDate && todayStr && item.dueDate < todayStr));
+	let isDueSoon = $derived(
+		Boolean(
+			item.dueDate && todayStr && item.dueDate >= todayStr && item.dueDate <= item.plannedDate
+		)
+	);
 	let endTime = $derived(addMinutesToHm(item.time, item.estimatedMinutes));
 
 	let detailHref = $derived.by(() => {
@@ -235,6 +246,13 @@
 
 						<div class="min-w-0 flex-1 space-y-1">
 							<div class="flex flex-wrap items-center gap-1.5">
+								{#if item.kind === 'TODO' && item.priority === 'HIGH'}
+									<Flag
+										class="size-3.5 shrink-0 text-amber-500"
+										aria-label={m.todos_priority_high()}
+									/>
+								{/if}
+
 								{#if detailHref}
 									<a href={detailHref} class="text-sm font-medium hover:underline">
 										{item.title}
@@ -259,58 +277,46 @@
 										{m.routines_pulled_early()}
 									</Badge>
 								{/if}
+							</div>
 
-								{#if item.kind === 'ROUTINE'}
+							<div
+								class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground"
+							>
+								{#if item.kind === 'TODO' && item.activityName}
+									<a
+										href="/activities/{item.activityId}"
+										class="font-medium text-foreground/75 hover:text-foreground hover:underline"
+									>
+										{item.activityName}
+									</a>
+								{:else if item.kind === 'ROUTINE'}
 									{#if item.groups.length > 0}
 										{#each item.groups as grp (grp.id)}
 											<button
 												type="button"
 												onclick={() => onFilterGroup?.(grp.id)}
-												class="inline-flex h-5 items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-500/20 dark:text-indigo-300"
+												class="inline-flex items-center gap-1 font-medium text-foreground/75 transition-colors hover:text-foreground hover:underline"
 											>
-												<Layers class="size-2.5" />
+												<Layers class="size-3 opacity-75" />
 												{grp.name}
 											</button>
 										{/each}
 									{:else}
-										<Badge
-											variant="outline"
-											class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-										>
-											{m.active_sessions_routine_badge()}
-										</Badge>
+										<span>{m.active_sessions_routine_badge()}</span>
 									{/if}
-								{:else if item.kind === 'TODO'}
-									<a
-										href="/activities/{item.activityId}"
-										class="inline-flex h-5 items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-300"
-									>
-										{item.activityName}
-									</a>
 								{:else if item.planType === 'WORK_TARGET'}
-									<Badge
-										variant="outline"
-										class="h-5 border-blue-500/30 bg-blue-500/10 px-1.5 text-xs font-medium text-blue-700 dark:text-blue-300"
-									>
-										{m.calendar_type_work_target()}
-									</Badge>
+									<span>{m.calendar_type_work_target()}</span>
 								{:else}
-									<Badge
-										variant="outline"
-										class="h-5 border-violet-500/30 bg-violet-500/10 px-1.5 text-xs font-medium text-violet-700 dark:text-violet-300"
-									>
-										{m.calendar_type_event()}
-									</Badge>
+									<span>{m.calendar_type_event()}</span>
 								{/if}
-							</div>
 
-							<div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
 								{#if item.categoryName}
 									<span class="inline-flex items-center gap-1">
-										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-80" />
+										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-75" />
 										{item.categoryName}
 									</span>
 								{/if}
+
 								<button
 									type="button"
 									onclick={() => onEditEstimate(item)}
@@ -322,20 +328,43 @@
 										? `~${item.estimatedMinutes}m`
 										: m.tomorrow_row_add_duration()}
 								</button>
+
+								{#if item.dueDate}
+									<span
+										class="inline-flex items-center gap-1 tabular-nums {isDueOverdue
+											? 'font-medium text-destructive'
+											: isDueSoon
+												? 'font-medium text-amber-600 dark:text-amber-400'
+												: ''}"
+									>
+										<Calendar class="size-3 opacity-80" />
+										{m.todos_due_short({ date: item.dueDate })}
+									</span>
+								{/if}
+
+								{#if item.checklistSummary}
+									<span class="inline-flex items-center gap-1 tabular-nums">
+										<ListChecks class="size-3 opacity-75" />
+										{item.checklistSummary.done}/{item.checklistSummary.total}
+									</span>
+								{/if}
+
 								{#if !showTimeColumn && item.timeSlot !== 'FLEXIBLE'}
 									<span>{getTimeSlotMeta(item.timeSlot).label}</span>
 								{/if}
+
 								{#if item.allowOverlap}
 									<span
-										class="inline-flex items-center gap-0.5 text-muted-foreground"
+										class="inline-flex items-center gap-0.5"
 										title={m.schedule_parallel_tooltip()}
 									>
-										<Layers2 class="size-3 opacity-80" />
+										<Layers2 class="size-3 opacity-75" />
 										{m.schedule_parallel_badge()}
 									</span>
 								{/if}
+
 								{#each item.tags as tag (tag.id)}
-									<span class="inline-flex items-center gap-0.5">
+									<span class="inline-flex items-center gap-0.5 opacity-80">
 										<Hash class="size-2.5 opacity-70" />{tag.name}
 									</span>
 								{/each}

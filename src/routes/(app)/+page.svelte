@@ -17,6 +17,7 @@
 	import ActiveSessionsStrip from '#lib/components/dashboard/ActiveSessionsStrip.svelte';
 	import TodayAgendaRow from '#lib/components/dashboard/TodayAgendaRow.svelte';
 	import TodayCompletedSection from '#lib/components/dashboard/TodayCompletedSection.svelte';
+	import TodayDueTodosSidebar from '#lib/components/dashboard/TodayDueTodosSidebar.svelte';
 	import TodayQuickStartCard from '#lib/components/dashboard/TodayQuickStartCard.svelte';
 	import TodayRoutineGroupsSidebar from '#lib/components/dashboard/TodayRoutineGroupsSidebar.svelte';
 	import LogRoutineDurationDialog from '#lib/components/dashboard/LogRoutineDurationDialog.svelte';
@@ -47,6 +48,7 @@
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import type { RoutineSessionSummary } from '#lib/server/services/routine.service.js';
+	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import type {
 		QuickStartActivityView,
 		TodayAgendaItem
@@ -731,6 +733,22 @@
 		}
 	}
 
+	async function handlePlanDueTodoToday(todo: ActivityTodoView) {
+		const ok = await postJson(`/api/todos/${todo.id}/reschedule`, {
+			plannedDate: data.today.todayStr
+		});
+		if (!ok) {
+			toast.error(m.common_action_failed());
+			return;
+		}
+		await invalidateAll();
+		toastWithUndo(
+			m.common_moved_date_toast({ title: todo.title, date: m.common_today() }),
+			() => postJson(`/api/todos/${todo.id}/reschedule`, { plannedDate: null }),
+			{ undoSuccessMessage: m.todos_returned_backlog_toast({ title: todo.title }) }
+		);
+	}
+
 	async function toggleQuickFavorite(act: QuickStartActivityView) {
 		await toggleActivityFavorite(act.id, act.name);
 	}
@@ -844,6 +862,7 @@
 							{#each filteredScheduled as item, schedIdx (item.id)}
 								<TodayAgendaRow
 									{item}
+									todayStr={data.today.todayStr}
 									isNext={item.id === nextScheduledId}
 									showTimeColumn={true}
 									selected={agendaNav.isSelected(item.id)}
@@ -887,6 +906,7 @@
 							{#each filteredFlexible as item (item.id)}
 								<TodayAgendaRow
 									{item}
+									todayStr={data.today.todayStr}
 									showTimeColumn={false}
 									selected={agendaNav.isSelected(item.id)}
 									onSelect={() => agendaNav.select(item.id)}
@@ -921,8 +941,14 @@
 			/>
 		</div>
 
-		<!-- Right Sidebar: Customizable Quick Start + Routine Groups -->
+		<!-- Right Sidebar: Due Soon Todos + Quick Start + Routine Groups -->
 		<aside class="space-y-6">
+			<TodayDueTodosSidebar
+				todos={data.today.dueSoonUnplannedTodos}
+				todayStr={data.today.todayStr}
+				onPlanToday={(todo) => void handlePlanDueTodoToday(todo)}
+			/>
+
 			<TodayQuickStartCard
 				activities={displayedQuickActivities}
 				hasFavoriteActivities={data.today.hasFavoriteActivities}

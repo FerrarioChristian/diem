@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import Check from '@lucide/svelte/icons/check';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Clock from '@lucide/svelte/icons/clock';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Flag from '@lucide/svelte/icons/flag';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Layers2 from '@lucide/svelte/icons/layers-2';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -18,6 +20,7 @@
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import Hash from '@lucide/svelte/icons/hash';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { toast } from 'svelte-sonner';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -27,6 +30,7 @@
 	import ActionMenuItems, {
 		type ActionMenuInput
 	} from '#lib/components/shared/ActionMenuItems.svelte';
+	import { postJson } from '#lib/client/toast.js';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
@@ -39,6 +43,7 @@
 
 	interface Props {
 		item: TodayAgendaItem;
+		todayStr?: string;
 		isNext?: boolean;
 		showTimeColumn?: boolean;
 		selected?: boolean;
@@ -65,6 +70,7 @@
 
 	let {
 		item,
+		todayStr = '',
 		isNext = false,
 		showTimeColumn = false,
 		selected = false,
@@ -91,6 +97,8 @@
 
 	let checklistOpen = $state(false);
 	let checkedSteps = $state<Record<string, boolean>>({});
+	let todoStepOverrides = $state<Record<string, boolean>>({});
+	let togglingTodoSteps = $state<Record<string, boolean>>({});
 
 	let focus = $derived(getFocusMeta(item.focusLevel));
 	let activeRoutineTimer = $derived(
@@ -106,14 +114,56 @@
 				? timerFlow.activeSessions.some((s) => s.activityId === item.activityId)
 				: false
 	);
-	function isStepChecked(stepId: string): boolean {
-		if (activeRoutineTimer) {
-			return activeRoutineTimer.checkedItemIds.includes(stepId);
+	function isStepChecked(step: { id: string; completed?: boolean }): boolean {
+		if (item.kind === 'TODO') {
+			if (step.id in todoStepOverrides) return todoStepOverrides[step.id];
+			return Boolean(step.completed);
 		}
-		return Boolean(checkedSteps[stepId]);
+		if (activeRoutineTimer) {
+			return activeRoutineTimer.checkedItemIds.includes(step.id);
+		}
+		return Boolean(checkedSteps[step.id]);
 	}
 
-	let completedStepCount = $derived(item.checklistItems.filter((s) => isStepChecked(s.id)).length);
+	async function handleToggleStep(step: { id: string; completed?: boolean }, next: boolean) {
+		if (item.kind === 'TODO' && item.todoId) {
+			if (togglingTodoSteps[step.id]) return;
+			todoStepOverrides = { ...todoStepOverrides, [step.id]: next };
+			togglingTodoSteps = { ...togglingTodoSteps, [step.id]: true };
+			try {
+				const ok = await postJson(`/api/todos/${item.todoId}/checklist`, {
+					action: 'toggle',
+					itemId: step.id,
+					completed: next
+				});
+				if (ok) {
+					await invalidateAll();
+					const rest = { ...todoStepOverrides };
+					delete rest[step.id];
+					todoStepOverrides = rest;
+				} else {
+					const rest = { ...todoStepOverrides };
+					delete rest[step.id];
+					todoStepOverrides = rest;
+					toast.error(m.common_action_failed());
+				}
+			} finally {
+				const rest = { ...togglingTodoSteps };
+				delete rest[step.id];
+				togglingTodoSteps = rest;
+			}
+			return;
+		}
+		if (activeRoutineTimer) {
+			void routineTimer.toggleStepForRoutine(activeRoutineTimer.routineId, step.id, next);
+		} else {
+			checkedSteps = { ...checkedSteps, [step.id]: next };
+		}
+	}
+
+	let completedStepCount = $derived(item.checklistItems.filter((s) => isStepChecked(s)).length);
+	let isDueOverdue = $derived(Boolean(item.dueDate && todayStr && item.dueDate < todayStr));
+	let isDueToday = $derived(Boolean(item.dueDate && todayStr && item.dueDate === todayStr));
 
 	let detailHref = $derived.by(() => {
 		if (item.kind === 'ROUTINE' && item.routineId) return `/routines/${item.routineId}`;
@@ -371,6 +421,13 @@
 								<span class="size-2 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
 								></span>
 
+								{#if item.kind === 'TODO' && item.priority === 'HIGH'}
+									<Flag
+										class="size-3.5 shrink-0 text-amber-500"
+										aria-label={m.todos_priority_high()}
+									/>
+								{/if}
+
 								{#if detailHref}
 									<a href={detailHref} class="text-sm font-medium hover:underline">
 										{item.title}
@@ -411,76 +468,88 @@
 											: m.today_agenda_overdue()}
 									</Badge>
 								{/if}
+							</div>
 
-								{#if item.kind === 'ROUTINE'}
+							<div
+								class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground"
+							>
+								{#if item.kind === 'TODO' && item.activityName}
+									<a
+										href="/activities/{item.activityId}"
+										class="font-medium text-foreground/75 hover:text-foreground hover:underline"
+									>
+										{item.activityName}
+									</a>
+								{:else if item.kind === 'ROUTINE'}
 									{#if item.groups.length > 0}
 										{#each item.groups as grp (grp.id)}
 											<button
 												type="button"
 												onclick={() => onRunGroup(grp.id)}
 												title={m.today_agenda_run_group_tooltip({ name: grp.name })}
-												class="inline-flex h-5 items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-500/20 dark:text-indigo-300"
+												class="inline-flex items-center gap-1 font-medium text-foreground/75 transition-colors hover:text-foreground hover:underline"
 											>
-												<Layers class="size-2.5" />
+												<Layers class="size-3 opacity-75" />
 												{grp.name}
 											</button>
 										{/each}
 									{:else}
-										<Badge
-											variant="outline"
-											class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-										>
-											{m.active_sessions_routine_badge()}
-										</Badge>
+										<span>{m.active_sessions_routine_badge()}</span>
 									{/if}
-								{:else if item.kind === 'TODO'}
-									<a
-										href="/activities/{item.activityId}"
-										class="inline-flex h-5 items-center rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-300"
-									>
-										{item.activityName}
-									</a>
 								{:else}
-									<Badge
-										variant="outline"
-										class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-									>
+									<span>
 										{item.planItemType === 'EVENT'
 											? m.calendar_type_event()
 											: item.planItemType === 'WORK_TARGET'
 												? m.calendar_type_work_target()
 												: (item.subtitle ?? m.today_agenda_plan_badge())}
-									</Badge>
+									</span>
 								{/if}
-							</div>
 
-							<div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
 								{#if item.categoryName}
 									<span class="inline-flex items-center gap-1">
-										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-80" />
+										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-75" />
 										{item.categoryName}
 									</span>
 								{/if}
+
 								{#if item.estimatedMinutes}
 									<span class="tabular-nums">~{item.estimatedMinutes}m</span>
 								{/if}
-								{#if item.allowOverlap}
-									<span
-										class="inline-flex items-center gap-0.5 text-muted-foreground"
-										title={m.schedule_parallel_tooltip()}
-									>
-										<Layers2 class="size-3 opacity-80" />
-										{m.schedule_parallel_badge()}
-									</span>
-								{/if}
+
 								{#if item.trackedSeconds > 0}
-									<span class="text-foreground tabular-nums">
+									<span class="font-medium text-foreground/85 tabular-nums">
 										{m.todos_tracked_duration({ duration: formatDuration(item.trackedSeconds) })}
 									</span>
 								{/if}
+
+								{#if item.dueDate}
+									<span
+										class="inline-flex items-center gap-1 tabular-nums {isDueOverdue
+											? 'font-medium text-destructive'
+											: isDueToday
+												? 'font-medium text-amber-600 dark:text-amber-400'
+												: ''}"
+									>
+										<Calendar class="size-3 opacity-80" />
+										{m.todos_due_short({ date: item.dueDate })}
+									</span>
+								{/if}
+
 								{#if !showTimeColumn && item.timeSlot !== 'FLEXIBLE'}
 									<span>{getTimeSlotMeta(item.timeSlot).label}</span>
 								{/if}
+
+								{#if item.allowOverlap}
+									<span
+										class="inline-flex items-center gap-0.5"
+										title={m.schedule_parallel_tooltip()}
+									>
+										<Layers2 class="size-3 opacity-75" />
+										{m.schedule_parallel_badge()}
+									</span>
+								{/if}
+
 								{#if item.checklistItems.length > 0}
 									<button
 										type="button"
@@ -494,8 +563,9 @@
 										})}
 									</button>
 								{/if}
+
 								{#each item.tags as tag (tag.id)}
-									<span class="inline-flex items-center gap-0.5">
+									<span class="inline-flex items-center gap-0.5 opacity-80">
 										<Hash class="size-2.5 opacity-70" />{tag.name}
 									</span>
 								{/each}
@@ -557,22 +627,12 @@
 				{#if checklistOpen && item.checklistItems.length > 0}
 					<div class="mt-2.5 ml-8 space-y-1.5 border-l-2 border-muted pl-3">
 						{#each item.checklistItems as step (step.id)}
-							{@const checked = isStepChecked(step.id)}
+							{@const checked = isStepChecked(step)}
 							<label class="flex items-center gap-2 text-xs">
 								<Checkbox
 									{checked}
-									onCheckedChange={(v) => {
-										const next = Boolean(v);
-										if (activeRoutineTimer) {
-											void routineTimer.toggleStepForRoutine(
-												activeRoutineTimer.routineId,
-												step.id,
-												next
-											);
-										} else {
-											checkedSteps = { ...checkedSteps, [step.id]: next };
-										}
-									}}
+									disabled={Boolean(togglingTodoSteps[step.id])}
+									onCheckedChange={(v) => void handleToggleStep(step, Boolean(v))}
 								/>
 								<span class={checked ? 'text-muted-foreground line-through' : ''}>
 									{step.label}
