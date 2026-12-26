@@ -82,17 +82,17 @@
 						<div class="flex flex-wrap items-center gap-1.5">
 							{#if session.todoTitle}
 								{#if activityId && session.todoId}
-									<a href="/activities/{activityId}/todos/{session.todoId}">
+									<a href="/activities/{activityId}/todos/{session.todoId}" class="max-w-44">
 										<Badge
 											variant="secondary"
-											class="max-w-44 truncate font-normal hover:bg-secondary/80"
+											class="max-w-full justify-start font-normal hover:bg-secondary/80"
 										>
-											{session.todoTitle}
+											<span class="truncate">{session.todoTitle}</span>
 										</Badge>
 									</a>
 								{:else}
-									<Badge variant="secondary" class="max-w-44 truncate font-normal">
-										{session.todoTitle}
+									<Badge variant="secondary" class="max-w-44 justify-start font-normal">
+										<span class="truncate">{session.todoTitle}</span>
 									</Badge>
 								{/if}
 							{/if}

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import ListTodo from '@lucide/svelte/icons/list-todo';
+	import Flag from '@lucide/svelte/icons/flag';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -12,6 +14,8 @@
 
 	interface Props {
 		backlogTodos: ActivityTodoView[];
+		todayStr: string;
+		tomorrowStr: string;
 		activities: Array<{
 			id: string;
 			name: string;
@@ -20,7 +24,7 @@
 		onPlanTodo: (todo: ActivityTodoView) => void;
 	}
 
-	let { backlogTodos, activities, onPlanTodo }: Props = $props();
+	let { backlogTodos, todayStr, tomorrowStr, activities, onPlanTodo }: Props = $props();
 
 	let search = $state('');
 	let selectedActivityId = $state('all');
@@ -102,10 +106,21 @@
 			{:else}
 				{#each filteredBacklog as todo (todo.id)}
 					{@const focus = getFocusMeta(todo.focusLevel)}
+					{@const isDueOverdue = Boolean(todo.dueDate && todo.dueDate < todayStr)}
+					{@const isDueSoon = Boolean(
+						todo.dueDate && todo.dueDate >= todayStr && todo.dueDate <= tomorrowStr
+					)}
+					{@const checklistDone = todo.checklistItems.filter((c) => c.completed).length}
 					<div class="flex items-center justify-between gap-2 py-2">
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-1.5">
 								<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
+								{#if todo.priority === 'HIGH'}
+									<Flag
+										class="size-3 shrink-0 text-amber-500"
+										aria-label={m.todos_priority_high()}
+									/>
+								{/if}
 								<a
 									href="/activities/{todo.activityId}/todos/{todo.id}"
 									class="truncate text-sm font-medium hover:underline"
@@ -113,10 +128,32 @@
 									{todo.title}
 								</a>
 							</div>
-							<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+							<div
+								class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground"
+							>
 								<span class="truncate">{todo.activityName}</span>
+								{#if todo.dueDate}
+									<span aria-hidden="true">·</span>
+									<span
+										class="shrink-0 tabular-nums {isDueOverdue
+											? 'font-medium text-destructive'
+											: isDueSoon
+												? 'font-medium text-amber-600 dark:text-amber-400'
+												: ''}"
+									>
+										{m.todos_due_short({ date: todo.dueDate })}
+									</span>
+								{/if}
 								{#if todo.estimatedMinutes}
-									<span class="shrink-0 tabular-nums">· ~{todo.estimatedMinutes}m</span>
+									<span aria-hidden="true">·</span>
+									<span class="shrink-0 tabular-nums">~{todo.estimatedMinutes}m</span>
+								{/if}
+								{#if todo.checklistItems.length > 0}
+									<span aria-hidden="true">·</span>
+									<span class="inline-flex shrink-0 items-center gap-0.5 tabular-nums">
+										<ListChecks class="size-3 opacity-75" />
+										{checklistDone}/{todo.checklistItems.length}
+									</span>
 								{/if}
 							</div>
 						</div>

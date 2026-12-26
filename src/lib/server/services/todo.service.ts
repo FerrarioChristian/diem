@@ -717,6 +717,80 @@ export async function listUnscheduledOpenTodos(userId: string): Promise<Activity
 	}));
 }
 
+export async function listUnplannedDueTodos(
+	userId: string,
+	upToDateStr: string
+): Promise<ActivityTodoView[]> {
+	const rows = await db
+		.select({
+			id: activityTodos.id,
+			activityId: activityTodos.activityId,
+			activityName: activities.name,
+			activityFocus: activities.focusLevel,
+			categoryId: activities.categoryId,
+			categoryName: categories.name,
+			categoryColor: categories.color,
+			categoryIcon: categories.icon,
+			title: activityTodos.title,
+			notes: activityTodos.notes,
+			status: activityTodos.status,
+			priority: activityTodos.priority,
+			estimatedMinutes: activityTodos.estimatedMinutes,
+			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
+			timeSlot: activityTodos.timeSlot,
+			preferredTime: activityTodos.preferredTime,
+			allowOverlap: activityTodos.allowOverlap,
+			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
+			completedAt: activityTodos.completedAt,
+			createdAt: activityTodos.createdAt
+		})
+		.from(activityTodos)
+		.innerJoin(activities, eq(activityTodos.activityId, activities.id))
+		.leftJoin(categories, eq(activities.categoryId, categories.id))
+		.where(
+			and(
+				eq(activityTodos.userId, userId),
+				isNull(activities.archivedAt),
+				ne(activityTodos.status, 'DONE'),
+				isNull(activityTodos.plannedDate),
+				isNotNull(activityTodos.dueDate),
+				lte(activityTodos.dueDate, upToDateStr)
+			)
+		)
+		.orderBy(asc(activityTodos.dueDate), asc(PRIORITY_ORDER_SQL), asc(activityTodos.createdAt));
+
+	if (rows.length === 0) return [];
+	const checklistByTodo = await getChecklistItemsByTodoIds(rows.map((r) => r.id));
+
+	return rows.map((t) => ({
+		id: t.id,
+		activityId: t.activityId,
+		activityName: t.activityName,
+		categoryId: t.categoryId,
+		categoryName: t.categoryName,
+		categoryColor: t.categoryColor ?? 'slate',
+		categoryIcon: t.categoryIcon ?? 'folder',
+		title: t.title,
+		notes: t.notes,
+		status: t.status,
+		priority: t.priority,
+		estimatedMinutes: t.estimatedMinutes,
+		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
+		timeSlot: t.timeSlot,
+		preferredTime: t.preferredTime,
+		allowOverlap: t.allowOverlap,
+		focusLevel: t.focusLevelOverride ?? t.activityFocus,
+		focusLevelOverride: t.focusLevelOverride,
+		trackedSeconds: 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
+		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
+		createdAt: t.createdAt.toISOString()
+	}));
+}
+
 export async function updateTodoSchedule(
 	userId: string,
 	todoId: string,

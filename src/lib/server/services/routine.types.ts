@@ -91,6 +91,7 @@ export interface RoutinesPageData {
 	standaloneUpcomingSoonRoutines: RoutineView[];
 	postponedRoutines: RoutineView[];
 	groups: RoutineGroupView[];
+	categories: Array<{ id: string; name: string; color: string }>;
 	tags: TagRef[];
 	sessionSummaries: RoutineSessionSummary[];
 	existingGroups: string[];

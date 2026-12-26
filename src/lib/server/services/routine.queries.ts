@@ -134,7 +134,8 @@ export async function getRoutinesPageData(
 					icon: categories.icon
 				})
 				.from(categories)
-				.where(eq(categories.userId, userId)),
+				.where(eq(categories.userId, userId))
+				.orderBy(asc(categories.name)),
 			listTags(userId)
 		]);
 
@@ -413,6 +414,7 @@ export async function getRoutinesPageData(
 		standaloneUpcomingSoonRoutines,
 		postponedRoutines,
 		groups,
+		categories: categoryRows.map((c) => ({ id: c.id, name: c.name, color: c.color })),
 		tags: userTags,
 		sessionSummaries,
 		existingGroups: groups.map((g) => g.name),

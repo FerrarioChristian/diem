@@ -76,6 +76,7 @@ import {
 	deleteTodo,
 	getTodoDetails,
 	listTodosForActivity,
+	listUnplannedDueTodos,
 	mutateTodoChecklist,
 	toggleTodoStatus,
 	updateTodo
@@ -882,5 +883,35 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 				(c) => c.routineId === routine.id && c.completedDate === recentDateStr
 			)
 		).toBe(true);
+	});
+
+	test('Unplanned due-soon todos exclude planned & far-future todos and stay scoped per user', async () => {
+		const actA = await createActivity(userAId, { name: 'Due Soon Test Activity' });
+		const dueTomorrow = await createTodo(userAId, actA.id, {
+			title: 'Unplanned Urgent Todo',
+			priority: 'HIGH',
+			dueDate: '2026-12-27',
+			checklistItems: ['First check']
+		});
+		const dueFarFuture = await createTodo(userAId, actA.id, {
+			title: 'Far Future Todo',
+			dueDate: '2027-06-01'
+		});
+		const alreadyPlanned = await createTodo(userAId, actA.id, {
+			title: 'Already Planned Urgent Todo',
+			dueDate: '2026-12-26',
+			plannedDate: '2026-12-26'
+		});
+		expect(dueTomorrow.ok && dueFarFuture.ok && alreadyPlanned.ok).toBe(true);
+		if (!dueTomorrow.ok || !dueFarFuture.ok || !alreadyPlanned.ok) return;
+
+		const dueForA = await listUnplannedDueTodos(userAId, '2026-12-27');
+		expect(dueForA.map((t) => t.id)).toContain(dueTomorrow.id);
+		expect(dueForA.map((t) => t.id)).not.toContain(dueFarFuture.id);
+		expect(dueForA.map((t) => t.id)).not.toContain(alreadyPlanned.id);
+		expect(dueForA.find((t) => t.id === dueTomorrow.id)?.checklistItems).toHaveLength(1);
+
+		const dueForB = await listUnplannedDueTodos(userBId, '2026-12-27');
+		expect(dueForB.map((t) => t.id)).not.toContain(dueTomorrow.id);
 	});
 });
