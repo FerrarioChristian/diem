@@ -19,6 +19,8 @@
 	"common_archive": "Archivar",
 	"common_restore": "Restaurar",
 	"common_show_archived": "Mostrar archivadas",
+	"common_all_archived_desc": "Todos los elementos están archivados. Activa «Mostrar archivadas» para verlos.",
+	"common_loading": "Cargando…",
 	"common_notes": "Notas",
 	"common_description": "Descripción",
 	"common_name": "Nombre",

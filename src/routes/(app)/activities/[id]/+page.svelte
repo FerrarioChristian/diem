@@ -32,7 +32,10 @@
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
-	import type { ActivitySessionRow } from '#lib/server/services/activity.service.js';
+	import type {
+		ActivitySessionRow,
+		ActivitySessionsPage
+	} from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -46,6 +49,66 @@
 	let togglingFav = $state(false);
 	let archiving = $state(false);
 	let calibrating = $state(false);
+	let loadingMoreSessions = $state(false);
+	let extraSessionsState = $state<{
+		baseKey: string;
+		items: ActivitySessionRow[];
+		totalCount: number;
+		hasMore: boolean;
+	}>({ baseKey: '', items: [], totalCount: 0, hasMore: false });
+
+	let sessionsBaseKey = $derived(
+		`${data.activity.id}:${data.activity.totalSessionCount}:${data.activity.sessions.length}:${data.activity.sessions[0]?.id ?? ''}`
+	);
+
+	let displayedSessions = $derived.by(() => {
+		if (extraSessionsState.baseKey !== sessionsBaseKey || extraSessionsState.items.length === 0) {
+			return data.activity.sessions;
+		}
+		const seen = new Set(data.activity.sessions.map((s) => s.id));
+		return [...data.activity.sessions, ...extraSessionsState.items.filter((s) => !seen.has(s.id))];
+	});
+
+	let totalSessionCount = $derived(
+		extraSessionsState.baseKey === sessionsBaseKey
+			? extraSessionsState.totalCount
+			: data.activity.totalSessionCount
+	);
+
+	let hasMoreSessions = $derived(
+		extraSessionsState.baseKey === sessionsBaseKey
+			? extraSessionsState.hasMore
+			: data.activity.hasMoreSessions
+	);
+
+	async function loadMoreSessions() {
+		if (loadingMoreSessions || !hasMoreSessions) return;
+		loadingMoreSessions = true;
+		const keyAtStart = sessionsBaseKey;
+		const offset = displayedSessions.length;
+		try {
+			const res = await fetch(
+				`/api/activities/${data.activity.id}/sessions?limit=30&offset=${offset}`
+			);
+			if (!res.ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			const page = (await res.json()) as ActivitySessionsPage;
+			if (sessionsBaseKey !== keyAtStart) return;
+			const prevItems = extraSessionsState.baseKey === keyAtStart ? extraSessionsState.items : [];
+			extraSessionsState = {
+				baseKey: keyAtStart,
+				items: [...prevItems, ...page.sessions],
+				totalCount: page.totalCount,
+				hasMore: page.hasMore
+			};
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			loadingMoreSessions = false;
+		}
+	}
 
 	async function handleCalibrateEstimate(minutes: number) {
 		if (calibrating) return;
@@ -407,7 +470,11 @@
 		<div>
 			<SessionHistoryTable
 				activityId={data.activity.id}
-				sessions={data.activity.sessions}
+				sessions={displayedSessions}
+				totalCount={totalSessionCount}
+				hasMore={hasMoreSessions}
+				loadingMore={loadingMoreSessions}
+				onLoadMore={() => void loadMoreSessions()}
 				{nowMs}
 				onEdit={(s) => {
 					editingSession = s;

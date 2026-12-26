@@ -3,6 +3,8 @@
 	import { goto } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import Search from '@lucide/svelte/icons/search';
+	import Archive from '@lucide/svelte/icons/archive';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -217,24 +219,48 @@
 	{#if groupedActivities.length === 0}
 		<Card.Root class="border-dashed">
 			<Card.Content class="flex flex-col items-center justify-center gap-3 py-14 text-center">
-				<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
-					<ListChecks class="size-5 text-muted-foreground" />
-				</div>
-				<div class="space-y-1">
-					<p class="text-sm font-medium">{m.activities_empty_title()}</p>
-					<p class="text-sm text-muted-foreground">{m.activities_empty_desc()}</p>
-				</div>
-				<Button
-					size="sm"
-					variant="outline"
-					onclick={() => {
-						editing = null;
-						dialogOpen = true;
-					}}
-				>
-					<Plus class="size-4" />
-					{m.activities_new()}
-				</Button>
+				{#if hasActiveFilters}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<Search class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+					</div>
+					<Button size="sm" variant="outline" onclick={clearFilters}>
+						{m.tomorrow_clear_filters()}
+					</Button>
+				{:else if data.activities.length > 0 && !showArchived}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<Archive class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.activities_empty_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.common_all_archived_desc()}</p>
+					</div>
+					<Button size="sm" variant="outline" onclick={() => (showArchived = true)}>
+						{m.common_show_archived()}
+					</Button>
+				{:else}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<ListChecks class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.activities_empty_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.activities_empty_desc()}</p>
+					</div>
+					<Button
+						size="sm"
+						variant="outline"
+						onclick={() => {
+							editing = null;
+							dialogOpen = true;
+						}}
+					>
+						<Plus class="size-4" />
+						{m.activities_new()}
+					</Button>
+				{/if}
 			</Card.Content>
 		</Card.Root>
 	{:else}

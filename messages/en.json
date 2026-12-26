@@ -19,6 +19,8 @@
 	"common_archive": "Archive",
 	"common_restore": "Restore",
 	"common_show_archived": "Show archived",
+	"common_all_archived_desc": "All items are archived. Enable 'Show archived' to view them.",
+	"common_loading": "Loading…",
 	"common_notes": "Notes",
 	"common_description": "Description",
 	"common_name": "Name",

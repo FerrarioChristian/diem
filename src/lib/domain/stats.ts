@@ -197,8 +197,9 @@ export function computeActivityDetailStats(params: {
 	sessions: Array<{ startAt: Date; endAt: Date | null }>;
 	timeZone: string;
 	now?: Date;
+	allTimeTotalSecondsOverride?: number;
 }): ActivityDetailStats {
-	const { sessions, timeZone, now = new Date() } = params;
+	const { sessions, timeZone, now = new Date(), allTimeTotalSecondsOverride } = params;
 	const todayStr = toLocalDateString(now, timeZone);
 	const tomorrowUtc = zonedDateTimeToUtc(addDays(todayStr, 1), 0, 0, 0, timeZone);
 	const start7Str = addDays(todayStr, -6);
@@ -271,7 +272,7 @@ export function computeActivityDetailStats(params: {
 	return {
 		last7Days: computeWindow(start7Utc, start7Str),
 		last30Days: computeWindow(start30Utc, start30Str),
-		allTimeTotalSeconds,
+		allTimeTotalSeconds: allTimeTotalSecondsOverride ?? allTimeTotalSeconds,
 		dailyTrend14Days
 	};
 }

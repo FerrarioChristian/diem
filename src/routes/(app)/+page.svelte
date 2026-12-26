@@ -2,6 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
+	import Search from '@lucide/svelte/icons/search';
 	import Moon from '@lucide/svelte/icons/moon';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import ListRestart from '@lucide/svelte/icons/list-restart';
@@ -807,16 +808,16 @@
 				<div
 					class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed py-12 text-center"
 				>
-					<CheckCircle2 class="size-7 text-emerald-500" />
-					<p class="text-sm font-medium">
-						{hasActiveFilters
-							? m.tomorrow_empty_filtered_title()
-							: m.dashboard_today_routines_empty()}
-					</p>
 					{#if hasActiveFilters}
+						<Search class="size-7 text-muted-foreground/70" />
+						<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+						<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
 						<Button variant="outline" size="xs" onclick={clearFilters}>
 							{m.tomorrow_clear_filters()}
 						</Button>
+					{:else}
+						<CheckCircle2 class="size-7 text-emerald-500" />
+						<p class="text-sm font-medium">{m.dashboard_today_routines_empty()}</p>
 					{/if}
 				</div>
 			{:else}

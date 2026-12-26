@@ -53,6 +53,15 @@ export interface ActivitySessionRow {
 	notes: string | null;
 }
 
+export const DEFAULT_ACTIVITY_SESSIONS_PAGE_SIZE = 30;
+const MAX_ACTIVITY_SESSIONS_PAGE_SIZE = 100;
+
+export interface ActivitySessionsPage {
+	sessions: ActivitySessionRow[];
+	totalCount: number;
+	hasMore: boolean;
+}
+
 export interface ActivityDetailView {
 	id: string;
 	name: string;
@@ -71,6 +80,8 @@ export interface ActivityDetailView {
 	calibration: DurationCalibration | null;
 	todos: ActivityTodoView[];
 	sessions: ActivitySessionRow[];
+	totalSessionCount: number;
+	hasMoreSessions: boolean;
 	tags: TagRef[];
 }
 
@@ -221,7 +232,33 @@ export async function getActivityDetails(
 
 	if (!act) return null;
 
-	const [sessionRows, todos, tagsMap] = await Promise.all([
+	const now = new Date();
+	const ninetyDaysAgoUtc = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+
+	const [aggregateRows, windowSessionRows, pageSessionRows, todos, tagsMap] = await Promise.all([
+		db
+			.select({
+				totalCount: sql<number>`count(*)::int`,
+				completedSeconds: sql<number>`coalesce(sum(greatest(0, floor(extract(epoch from (${activitySessions.endAt} - ${activitySessions.startAt}))))) filter (where ${activitySessions.endAt} is not null), 0)::double precision`
+			})
+			.from(activitySessions)
+			.where(and(eq(activitySessions.activityId, activityId), eq(activitySessions.userId, userId))),
+		db
+			.select({
+				startAt: activitySessions.startAt,
+				endAt: activitySessions.endAt,
+				todoId: activitySessions.todoId,
+				todoTitle: activityTodos.title
+			})
+			.from(activitySessions)
+			.leftJoin(activityTodos, eq(activitySessions.todoId, activityTodos.id))
+			.where(
+				and(
+					eq(activitySessions.activityId, activityId),
+					eq(activitySessions.userId, userId),
+					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, ninetyDaysAgoUtc))
+				)
+			),
 		db
 			.select({
 				id: activitySessions.id,
@@ -234,16 +271,29 @@ export async function getActivityDetails(
 			.from(activitySessions)
 			.leftJoin(activityTodos, eq(activitySessions.todoId, activityTodos.id))
 			.where(and(eq(activitySessions.activityId, activityId), eq(activitySessions.userId, userId)))
-			.orderBy(desc(activitySessions.startAt)),
+			.orderBy(desc(activitySessions.startAt), desc(activitySessions.id))
+			.limit(DEFAULT_ACTIVITY_SESSIONS_PAGE_SIZE),
 		listTodosForActivity(userId, activityId),
 		listTagsForActivities(userId, [activityId])
 	]);
 
-	const now = new Date();
-	const activeRow = sessionRows.find((s) => s.endAt === null);
-	const stats = computeActivityDetailStats({ sessions: sessionRows, timeZone, now });
-	const ninetyDaysAgoMs = now.getTime() - 90 * 24 * 60 * 60 * 1000;
-	const recentCompletedDurations = sessionRows
+	const activeRow = windowSessionRows.find((s) => s.endAt === null);
+	const agg = aggregateRows[0];
+	const totalSessionCount = Number(agg?.totalCount ?? 0);
+	const completedAllTimeSeconds = Math.round(Number(agg?.completedSeconds ?? 0));
+	const activeElapsedSeconds = activeRow
+		? Math.max(0, Math.floor((now.getTime() - activeRow.startAt.getTime()) / 1000))
+		: 0;
+
+	const stats = computeActivityDetailStats({
+		sessions: windowSessionRows,
+		timeZone,
+		now,
+		allTimeTotalSecondsOverride: completedAllTimeSeconds + activeElapsedSeconds
+	});
+
+	const ninetyDaysAgoMs = ninetyDaysAgoUtc.getTime();
+	const recentCompletedDurations = windowSessionRows
 		.filter((s) => s.endAt !== null && s.startAt.getTime() >= ninetyDaysAgoMs)
 		.map((s) => Math.max(0, Math.floor((s.endAt!.getTime() - s.startAt.getTime()) / 1000)));
 	const calibration = computeDurationCalibration({
@@ -252,6 +302,19 @@ export async function getActivityDetails(
 		minSamples: 3,
 		minDeltaMinutes: 5,
 		maxMinutes: 720
+	});
+
+	const mappedSessions: ActivitySessionRow[] = pageSessionRows.map((s) => {
+		const end = s.endAt ?? now;
+		return {
+			id: s.id,
+			startAt: s.startAt.toISOString(),
+			endAt: s.endAt ? s.endAt.toISOString() : null,
+			durationSeconds: Math.max(0, Math.floor((end.getTime() - s.startAt.getTime()) / 1000)),
+			todoId: s.todoId,
+			todoTitle: s.todoTitle ?? null,
+			notes: s.notes
+		};
 	});
 
 	return {
@@ -272,18 +335,75 @@ export async function getActivityDetails(
 		calibration,
 		todos,
 		tags: tagsMap.get(activityId) ?? [],
-		sessions: sessionRows.map((s) => {
-			const end = s.endAt ?? now;
-			return {
-				id: s.id,
-				startAt: s.startAt.toISOString(),
-				endAt: s.endAt ? s.endAt.toISOString() : null,
-				durationSeconds: Math.max(0, Math.floor((end.getTime() - s.startAt.getTime()) / 1000)),
-				todoId: s.todoId,
-				todoTitle: s.todoTitle ?? null,
-				notes: s.notes
-			};
-		})
+		sessions: mappedSessions,
+		totalSessionCount,
+		hasMoreSessions: totalSessionCount > mappedSessions.length
+	};
+}
+
+export async function listActivitySessionsPage(
+	userId: string,
+	activityId: string,
+	options?: { limit?: number; offset?: number }
+): Promise<ActivitySessionsPage | null> {
+	const [owned] = await db
+		.select({ id: activities.id })
+		.from(activities)
+		.where(and(eq(activities.id, activityId), eq(activities.userId, userId)))
+		.limit(1);
+
+	if (!owned) return null;
+
+	const limit = Math.max(
+		1,
+		Math.min(
+			MAX_ACTIVITY_SESSIONS_PAGE_SIZE,
+			Math.trunc(options?.limit ?? DEFAULT_ACTIVITY_SESSIONS_PAGE_SIZE)
+		)
+	);
+	const offset = Math.max(0, Math.trunc(options?.offset ?? 0));
+	const now = new Date();
+
+	const [rows, countRows] = await Promise.all([
+		db
+			.select({
+				id: activitySessions.id,
+				startAt: activitySessions.startAt,
+				endAt: activitySessions.endAt,
+				todoId: activitySessions.todoId,
+				todoTitle: activityTodos.title,
+				notes: activitySessions.notes
+			})
+			.from(activitySessions)
+			.leftJoin(activityTodos, eq(activitySessions.todoId, activityTodos.id))
+			.where(and(eq(activitySessions.activityId, activityId), eq(activitySessions.userId, userId)))
+			.orderBy(desc(activitySessions.startAt), desc(activitySessions.id))
+			.limit(limit)
+			.offset(offset),
+		db
+			.select({ totalCount: sql<number>`count(*)::int` })
+			.from(activitySessions)
+			.where(and(eq(activitySessions.activityId, activityId), eq(activitySessions.userId, userId)))
+	]);
+
+	const totalCount = Number(countRows[0]?.totalCount ?? 0);
+	const sessions: ActivitySessionRow[] = rows.map((s) => {
+		const end = s.endAt ?? now;
+		return {
+			id: s.id,
+			startAt: s.startAt.toISOString(),
+			endAt: s.endAt ? s.endAt.toISOString() : null,
+			durationSeconds: Math.max(0, Math.floor((end.getTime() - s.startAt.getTime()) / 1000)),
+			todoId: s.todoId,
+			todoTitle: s.todoTitle ?? null,
+			notes: s.notes
+		};
+	});
+
+	return {
+		sessions,
+		totalCount,
+		hasMore: offset + sessions.length < totalCount
 	};
 }
 

@@ -19,6 +19,8 @@
 	"common_archive": "Archivieren",
 	"common_restore": "Wiederherstellen",
 	"common_show_archived": "Archivierte anzeigen",
+	"common_all_archived_desc": "Alle Einträge sind archiviert. Aktiviere „Archivierte anzeigen“, um sie zu sehen.",
+	"common_loading": "Wird geladen…",
 	"common_notes": "Notizen",
 	"common_description": "Beschreibung",
 	"common_name": "Name",
