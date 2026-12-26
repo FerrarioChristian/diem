@@ -168,6 +168,7 @@ export async function fetchDemoWorldSnapshot(
 			activeDateStr,
 			tomorrowDateStr,
 			dayAfterTomorrowDateStr: addDaysIso(activeDateStr, 2),
+			inThreeDaysDateStr: addDaysIso(activeDateStr, 3),
 			activitiesByName,
 			todosByTitle,
 			todoOriginalDateByTitle,

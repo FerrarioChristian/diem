@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadModelCatalog } from './model-meta.js';
 import { inferRecordRunner, summarizeReport } from './report.js';
 import type { EvalSuiteReport } from './types.js';
 
@@ -125,6 +126,7 @@ function listPrompts(): Array<{ name: string; content: string }> {
 }
 
 function renderViewerHtml(): string {
+	const modelCatalogJson = JSON.stringify(loadModelCatalog()).replaceAll('</', '<\\/');
 	return `<!doctype html>
 <html lang="it">
 <head>
@@ -562,22 +564,12 @@ function resolvePromptInfo(report, profileId, recordPromptFile) {
   return { promptFile: recordPromptFile || '—', systemPrompt: null };
 }
 
+const MODEL_CATALOG = ${modelCatalogJson};
+
 function estimateModelSizeGb(model) {
   const m = String(model).toLowerCase();
-  const known = {
-    'gemma-4-12b-it-q4_k_m': 6.6,
-    'gemma-4-e4b-it-q6_k': 6.6,
-    'gemma-4-e2b-it-q8_0': 4.7,
-    'qwen3.5-9b-q4_k_m': 5.3,
-    'qwen3.5-4b-q6_k': 3.3,
-    'qwen3.5-2b-q8_0': 2.0,
-    'qwen3.5-0.8b-q8_0': 0.85,
-    'granite-4.0-micro-q8_0': 3.4,
-    'qwen3-8b': 4.7,
-    'qwen3-4b': 3.1,
-    'qwen3-1.7b': 1.7
-  };
-  if (known[m]) return known[m];
+  const entry = MODEL_CATALOG[m];
+  if (entry && entry.sizeGb > 0) return entry.sizeGb;
   const match = m.match(/(\\d+(?:\\.\\d+)?)b/);
   if (match) return Math.round(parseFloat(match[1]) * 0.65 * 10) / 10;
   return 4.0;

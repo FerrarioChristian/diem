@@ -21,6 +21,7 @@ export interface DecisionModelSuiteOptions {
 	offline: boolean;
 	threshold: number;
 	retries?: number;
+	repeat?: number;
 	completedKeys?: ReadonlySet<string>;
 	onRecord?: (record: CaseRunRecord) => void;
 	shouldStop?: () => boolean;
@@ -218,10 +219,13 @@ export async function runDecisionModelSuite(
 		offline,
 		threshold,
 		retries = 1,
+		repeat = 1,
 		completedKeys,
 		onRecord,
 		shouldStop
 	} = options;
+	const repeatCount = Math.max(1, Math.floor(repeat));
+	const iterations = Array.from({ length: repeatCount }, (_, i) => i + 1);
 
 	const provider = createDecisionProvider({
 		kind: 'gemini',
@@ -249,26 +253,36 @@ export async function runDecisionModelSuite(
 
 	for (const profile of profiles) {
 		if (shouldStop?.()) break;
-		const pendingCases = cases.filter(
-			(evalCase) =>
-				!completedKeys?.has(
-					makeRecordKey({
-						runner: 'gemini-decisions',
-						model: provider.model,
-						profileId: profile.id,
-						caseId: evalCase.id
-					})
-				)
-		);
-		if (pendingCases.length === 0) {
+		const pendingWork: Array<{ evalCase: DecisionEvalCase; iteration?: number }> = [];
+		for (const iteration of iterations) {
+			for (const evalCase of cases) {
+				const iterField = repeatCount > 1 ? iteration : undefined;
+				if (
+					!completedKeys?.has(
+						makeRecordKey({
+							runner: 'gemini-decisions',
+							model: provider.model,
+							profileId: profile.id,
+							caseId: evalCase.id,
+							iteration: iterField
+						})
+					)
+				) {
+					pendingWork.push({ evalCase, iteration: iterField });
+				}
+			}
+		}
+		if (pendingWork.length === 0) {
 			console.log(
-				`--- Skipping ${provider.model} / ${profile.id} (${cases.length} cases already completed) ---`
+				`--- Skipping ${provider.model} / ${profile.id} (${cases.length * repeatCount} runs already completed) ---`
 			);
 			continue;
 		}
 
-		console.log(`--- Running ${provider.model} / ${profile.id} (${pendingCases.length} cases) ---`);
-		for (const evalCase of pendingCases) {
+		console.log(
+			`--- Running ${provider.model} / ${profile.id} (${pendingWork.length} pending) ---`
+		);
+		for (const { evalCase, iteration } of pendingWork) {
 			if (shouldStop?.()) break;
 
 			let rec!: CaseRunRecord;
@@ -285,6 +299,7 @@ export async function runDecisionModelSuite(
 					threshold
 				});
 				rec.attempts = attempt;
+				if (iteration !== undefined) rec.iteration = iteration;
 				if (!rec.runtimeError || attempt >= maxAttempts || shouldStop?.()) break;
 				console.log(
 					`  [RETRY ${attempt}/${maxAttempts - 1}] ${evalCase.id} (${rec.errorKind ?? 'runtime'})`
@@ -296,8 +311,9 @@ export async function runDecisionModelSuite(
 
 			const icon = rec.outcome === 'pass' ? 'PASS' : rec.outcome === 'warn' ? 'WARN' : 'FAIL';
 			const action = rec.decision?.actionTaken ?? 'error';
+			const iterTag = iteration !== undefined ? ` #${iteration}` : '';
 			console.log(
-				`  [${icon}] ${rec.caseId.padEnd(36)} ${String(rec.latencyMs).padStart(4)}ms | gate=${action.padEnd(8)} | ${rec.finalText.slice(0, 70)}`
+				`  [${icon}] ${(rec.caseId + iterTag).padEnd(38)} ${String(rec.latencyMs).padStart(4)}ms | gate=${action.padEnd(8)} | ${rec.finalText.slice(0, 70)}`
 			);
 			if (!rec.passed) {
 				for (const chk of rec.checks.filter((c) => !c.passed)) {

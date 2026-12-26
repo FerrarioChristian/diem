@@ -30,13 +30,16 @@ eval/
 │   ├── setup-eval-db.ts          # Drops/migrates/seeds timetrack_eval + mints 3 @demo PATs
 │   └── start-eval-mcp.ts         # Runs mcp/http.ts on :3002 against timetrack_eval (guarded)
 └── src/
-    ├── env-file.ts               # Shared .env parser, *_eval + loopback DB guard, local date helper
-    ├── db-reset.ts               # Fast @demo workspace reset between targets (preserves api_tokens)
-    ├── env.ts                    # Typed multi-runner config loader (.env.eval + process.env)
-    ├── checkpoint.ts             # Atomic JSON checkpointing, --resume loader, timeout classification
-    ├── types.ts                  # Shared report, trace, world snapshot, and case contracts
-    ├── profiles.ts               # MCP agent profiles (scope, promptFile, temperature, thinking)
-    ├── cases.ts                  # 32 deterministic @demo MCP eval cases (all 14 tools + scope safety)
+    ├── models.json               # Shared model catalog (paramsB, sizeGb, family) for report & viewer
+    ├── src/
+    │   ├── env-file.ts           # Shared .env parser, *_eval + loopback DB guard, local date helper
+    │   ├── db-reset.ts           # Fast @demo workspace reset between targets (preserves api_tokens)
+    │   ├── model-meta.ts         # Shared model metadata loader + regex fallback
+    │   ├── env.ts                # Typed multi-runner config loader (.env.eval + process.env)
+    │   ├── checkpoint.ts         # Atomic JSON checkpointing, --resume loader, timeout classification
+    │   ├── types.ts              # Shared report, trace, world snapshot, and case contracts
+    │   ├── profiles.ts           # MCP agent profiles (scope, promptFile, temperature, thinking)
+    │   ├── cases.ts              # 35 deterministic @demo MCP eval cases (14 tools, scope, injection, multi-timer)
     ├── mcp-helpers.ts            # Streamable HTTP client, world snapshot/validation, UUID checks
     ├── runners/
     │   ├── warmup.ts             # Model discovery, VRAM pre-load warm-up, and Router Mode unload
@@ -64,7 +67,8 @@ bun run eval                      # Run default matrix (full-concise,full-strict
 bun run eval -- --list-models     # List exposed model IDs across all configured runners
 bun run eval -- --runners all --models all --profiles full-concise
 bun run eval -- --targets llama-cpp:gemma-4-12b-it-Q4_K_M,unsloth:unsloth/gemma-4-12b-it
-bun run eval -- --runner unsloth --models <model-id> --profiles full-fast --retries 1
+bun run eval -- --runner unsloth --models <model-id> --profiles full-fast --retries 1 --repeat 3
+bun run eval -- --tag read,timer --fail-under 90
 bun run eval -- --resume eval/results/<timestamp>.json --retry-errors
 bun run eval -- --tag timer,safety --thinking on
 bun run chat -- --runner llama-cpp --profile timer-concise --model qwen3-8b

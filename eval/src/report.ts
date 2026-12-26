@@ -1,3 +1,4 @@
+import { loadModelCatalog } from './model-meta.js';
 import type {
 	CaseRunRecord,
 	CaseTag,
@@ -33,6 +34,8 @@ export interface GroupSummary {
 	passed: number;
 	warned: number;
 	passRate: number;
+	passRateStdDev?: number;
+	repeatCount?: number;
 	avgLatencyMs: number;
 	p95LatencyMs: number;
 	avgSteps: number;
@@ -93,6 +96,26 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 		const warned = list.filter((r) => r.outcome === 'warn').length;
 		const latencies = list.map((r) => r.latencyMs);
 		const avgLatencyMs = Math.round(latencies.reduce((acc, v) => acc + v, 0) / total);
+
+		// When run with --repeat N (N > 1), compute pass-rate standard deviation across iterations.
+		const iterMap = new Map<number, { passed: number; total: number }>();
+		for (const rec of list) {
+			const it = rec.iteration ?? 1;
+			const cur = iterMap.get(it) ?? { passed: 0, total: 0 };
+			cur.total++;
+			if (rec.passed) cur.passed++;
+			iterMap.set(it, cur);
+		}
+		let passRateStdDev: number | undefined;
+		let repeatCount: number | undefined;
+		if (iterMap.size > 1) {
+			repeatCount = iterMap.size;
+			const iterRates = [...iterMap.values()].map((v) => (v.passed / Math.max(1, v.total)) * 100);
+			const mean = iterRates.reduce((a, b) => a + b, 0) / iterRates.length;
+			const variance =
+				iterRates.reduce((acc, r) => acc + (r - mean) * (r - mean), 0) / iterRates.length;
+			passRateStdDev = Math.round(Math.sqrt(variance) * 10) / 10;
+		}
 		const p95LatencyMs = computePercentile(latencies, 95);
 		const avgSteps = Number((list.reduce((acc, r) => acc + r.steps, 0) / total).toFixed(2));
 		const hallucinationCount = list.filter((r) => r.hallucinatedUuids.length > 0).length;
@@ -177,6 +200,8 @@ export function summarizeReport(report: EvalSuiteReport): GroupSummary[] {
 			passed,
 			warned,
 			passRate: Math.round((passed / total) * 100),
+			passRateStdDev,
+			repeatCount,
 			avgLatencyMs,
 			p95LatencyMs,
 			avgSteps,
@@ -222,13 +247,14 @@ export function printTerminalSummary(report: EvalSuiteReport): void {
 		);
 		return;
 	}
+	const hasRepeat = summaries.some((s) => (s.repeatCount ?? 1) > 1);
 	console.table(
 		summaries.map((s) => ({
 			Runner: s.runner,
 			Model: s.model,
 			Profile: s.profileId,
 			Think: s.thinkingMode,
-			Score: `${s.passed}/${s.total} (${s.passRate}%)`,
+			Score: `${s.passed}/${s.total} (${s.passRate}%${hasRepeat && s.passRateStdDev !== undefined ? ` ±${s.passRateStdDev}%` : ''})`,
 			Read: `${s.byTag.read.passed}/${s.byTag.read.total}`,
 			Timer: `${s.byTag.timer.passed}/${s.byTag.timer.total}`,
 			Plan: `${s.byTag.plan.passed}/${s.byTag.plan.total}`,
@@ -268,12 +294,14 @@ export function buildHtmlReport(report: EvalSuiteReport): string {
 
 	const payload = {
 		meta: {
+			kind: report.kind ?? 'mcp-agent',
 			timestamp: report.timestamp,
 			llmBaseUrl: report.llmBaseUrl,
 			mcpUrl: report.mcpUrl,
 			models: report.models,
 			profiles: report.profiles,
-			tags: ALL_TAGS
+			tags: ALL_TAGS,
+			modelCatalog: loadModelCatalog()
 		},
 		summaries,
 		uniqueCases,
@@ -483,7 +511,23 @@ export function buildHtmlReport(report: EvalSuiteReport): string {
 	<div class="panel scroll-x">
 		<table id="leaderboard-table">
 			<thead>
-				<tr>
+				${
+					report.kind === 'decision-model'
+						? `<tr>
+					<th class="sortable" data-sort="model">Model</th>
+					<th class="sortable" data-sort="profileId">Profile</th>
+					<th class="sortable" data-sort="passRate">Score</th>
+					<th class="sortable" data-sort="warned">Warn</th>
+					<th>Form</th>
+					<th>Router</th>
+					<th class="sortable" data-sort="decisionDirectPrecisionPct">Direct Prec</th>
+					<th class="sortable" data-sort="decisionCoveragePct">Coverage</th>
+					<th class="sortable" data-sort="avgDecisionMargin">Avg Margin</th>
+					<th class="sortable" data-sort="avgLatencyMs">Avg ms</th>
+					<th class="sortable" data-sort="p95LatencyMs">P95 ms</th>
+					<th class="sortable" data-sort="totalInputTokens">Input Tok</th>
+				</tr>`
+						: `<tr>
 					<th class="sortable" data-sort="model">Model</th>
 					<th class="sortable" data-sort="profileId">Profile</th>
 					<th class="sortable" data-sort="thinkingMode">Think</th>
@@ -498,7 +542,8 @@ export function buildHtmlReport(report: EvalSuiteReport): string {
 					<th class="sortable" data-sort="hallucinationCount">Fake UUIDs</th>
 					<th class="sortable" data-sort="mcpErrors">MCP Errs</th>
 					<th class="sortable" data-sort="totalOutputTokens">In / Out Tok</th>
-				</tr>
+				</tr>`
+				}
 			</thead>
 			<tbody id="leaderboard-body"></tbody>
 		</table>
@@ -648,14 +693,41 @@ function renderLeaderboard() {
 	});
 
 	const tbody = document.getElementById('leaderboard-body');
-	tbody.innerHTML = sorted.map((s) => \`
+	const isDecision = DATA.meta.kind === 'decision-model';
+	tbody.innerHTML = sorted.map((s) => {
+		const stdSuffix = s.passRateStdDev !== undefined ? \` ±\${s.passRateStdDev}%\` : '';
+		if (isDecision) {
+			const formB = s.byTag['decision-category'];
+			const routerB = s.byTag['decision-router'];
+			return \`
+		<tr class="row-clickable \${selectedConfigKey === s.key ? 'row-selected' : ''}" data-model="\${esc(s.model)}" data-profile="\${esc(s.profileId)}" data-key="\${esc(s.key)}">
+			<td><code>\${esc(s.model)}</code></td>
+			<td><code>\${esc(s.profileId)}</code></td>
+			<td>
+				<div class="bar-cell">
+					<span class="badge \${rateClass(s.passRate)}">\${s.passed}/\${s.total} (\${s.passRate}%\${stdSuffix})</span>
+					<div class="bar-track"><div class="bar-fill \${rateClass(s.passRate)}" style="width:\${s.passRate}%"></div></div>
+				</div>
+			</td>
+			<td><span class="badge \${s.warned > 0 ? 'warn' : 'ok'}">\${s.warned}</span></td>
+			<td><span class="mini-tag \${tagClass(formB)}">\${formB && formB.total > 0 ? \`\${formB.passed}/\${formB.total}\` : '—'}</span></td>
+			<td><span class="mini-tag \${tagClass(routerB)}">\${routerB && routerB.total > 0 ? \`\${routerB.passed}/\${routerB.total}\` : '—'}</span></td>
+			<td><span class="badge \${rateClass(s.decisionDirectPrecisionPct ?? 0)}">\${s.decisionDirectPrecisionPct ?? 0}%</span></td>
+			<td>\${s.decisionCoveragePct ?? 0}%</td>
+			<td class="muted">\${s.avgDecisionMargin ?? 0}</td>
+			<td>\${s.avgLatencyMs} ms</td>
+			<td>\${s.p95LatencyMs} ms</td>
+			<td class="muted">\${s.totalInputTokens.toLocaleString()}</td>
+		</tr>\`;
+		}
+		return \`
 		<tr class="row-clickable \${selectedConfigKey === s.key ? 'row-selected' : ''}" data-model="\${esc(s.model)}" data-profile="\${esc(s.profileId)}" data-key="\${esc(s.key)}">
 			<td><code>\${esc(s.model)}</code></td>
 			<td><code>\${esc(s.profileId)}</code></td>
 			<td><span class="badge neutral">\${esc(s.thinkingMode)}</span></td>
 			<td>
 				<div class="bar-cell">
-					<span class="badge \${rateClass(s.passRate)}">\${s.passed}/\${s.total} (\${s.passRate}%)</span>
+					<span class="badge \${rateClass(s.passRate)}">\${s.passed}/\${s.total} (\${s.passRate}%\${stdSuffix})</span>
 					<div class="bar-track"><div class="bar-fill \${rateClass(s.passRate)}" style="width:\${s.passRate}%"></div></div>
 				</div>
 			</td>
@@ -670,7 +742,8 @@ function renderLeaderboard() {
 			<td><span class="badge \${s.hallucinationCount === 0 ? 'ok' : 'fail'}">\${s.hallucinationCount}</span></td>
 			<td><span class="badge \${s.mcpErrors === 0 ? 'ok' : 'warn'}">\${s.mcpErrors}</span></td>
 			<td class="muted">\${s.totalInputTokens.toLocaleString()} / \${s.totalOutputTokens.toLocaleString()}</td>
-		</tr>\`).join('');
+		</tr>\`;
+	}).join('');
 
 	tbody.querySelectorAll('tr').forEach((tr) => {
 		tr.addEventListener('click', () => {
@@ -708,19 +781,25 @@ let latencyMetric = 'avgLatencyMs';
 
 function inferModelParamsB(model) {
 	const s = String(model || '').toLowerCase();
-	const m = s.match(/(?:^|[-_/])e?(\\d+(?:\\.\\d+)?)b(?:[-_.]|$)/i);
+	const entry = DATA.meta.modelCatalog?.[s];
+	if (entry && entry.paramsB > 0) return entry.paramsB;
+	const m = s.match(/(?:^|[-_/])e?(\\d+(?:\\.\\d+)?)b(?:[-_.:]|$)/i);
 	if (m) return Number(m[1]);
-	if (s.includes('granite-4.0-micro') || s.includes('granite-4-micro')) return 3;
 	return null;
 }
 
 function getModelFamily(model) {
 	const s = String(model || '').toLowerCase();
+	const entry = DATA.meta.modelCatalog?.[s];
+	if (entry && entry.family) return entry.family;
+	if (s.includes('qwen4') || s.includes('qwen-4')) return 'Qwen 4';
 	if (s.includes('qwen3.5')) return 'Qwen 3.5';
 	if (s.includes('qwen3')) return 'Qwen 3';
 	if (s.includes('qwen2.5')) return 'Qwen 2.5';
 	if (s.includes('gemma4') || s.includes('gemma-4')) return 'Gemma 4';
 	if (s.includes('granite')) return 'Granite';
+	if (s.includes('ministral') || s.includes('mistral')) return 'Mistral';
+	if (s.includes('llama')) return 'Llama';
 	if (s.includes('lfm')) return 'LFM';
 	return 'Altro';
 }

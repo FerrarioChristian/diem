@@ -7,8 +7,10 @@ export function makeRecordKey(params: {
 	model: string;
 	profileId: string;
 	caseId: string;
+	iteration?: number;
 }): string {
-	return `${params.runner ?? 'default'}|||${params.model}|||${params.profileId}|||${params.caseId}`;
+	const base = `${params.runner ?? 'default'}|||${params.model}|||${params.profileId}|||${params.caseId}`;
+	return params.iteration && params.iteration > 1 ? `${base}|||#${params.iteration}` : base;
 }
 
 /**
@@ -88,7 +90,8 @@ export function loadResumeReport(
 				runner: rec.runner,
 				model: rec.model,
 				profileId: rec.profileId,
-				caseId: rec.caseId
+				caseId: rec.caseId,
+				iteration: rec.iteration
 			})
 		);
 	}

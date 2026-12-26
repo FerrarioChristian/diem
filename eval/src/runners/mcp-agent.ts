@@ -46,6 +46,7 @@ export interface McpAgentSuiteOptions {
 	timeoutMs: number;
 	cooldownMs?: number;
 	retries?: number;
+	repeat?: number;
 	warmup?: boolean;
 	warmupTimeoutMs?: number;
 	maxStepsOverride?: number;
@@ -187,8 +188,9 @@ async function runSingleMcpCase(params: {
 
 	let setupOutput: EvalCaseSetupOutput | undefined;
 	if (evalCase.setup) {
-		const setupAction = evalCase.setup(world);
-		if (setupAction) {
+		const rawSetup = evalCase.setup(world);
+		const setupActions = rawSetup ? (Array.isArray(rawSetup) ? rawSetup : [rawSetup]) : [];
+		for (const setupAction of setupActions) {
 			const res = await executeDirectMcpTool(
 				mcpUrl,
 				fullToken,
@@ -302,8 +304,13 @@ async function runSingleMcpCase(params: {
 			await cleanupActiveTimers(mcpUrl, fullToken).catch(() => {});
 		}
 		if (evalCase.cleanup) {
-			const cleanupAction = evalCase.cleanup(world);
-			if (cleanupAction) {
+			const rawCleanup = evalCase.cleanup(world);
+			const cleanupActions = rawCleanup
+				? Array.isArray(rawCleanup)
+					? rawCleanup
+					: [rawCleanup]
+				: [];
+			for (const cleanupAction of cleanupActions) {
 				await executeDirectMcpTool(
 					mcpUrl,
 					fullToken,
@@ -369,6 +376,7 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 		timeoutMs,
 		cooldownMs = 1500,
 		retries = 1,
+		repeat = 1,
 		warmup = true,
 		warmupTimeoutMs = 180_000,
 		maxStepsOverride,
@@ -378,6 +386,7 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 		onRecord,
 		shouldStop
 	} = options;
+	const repeatCount = Math.max(1, Math.floor(repeat));
 
 	if (!env.tokens.full) {
 		throw new Error(
@@ -417,7 +426,7 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 	);
 	console.log(`[eval] Profiles: ${profiles.map((p) => p.id).join(', ')}`);
 	console.log(
-		`[eval] Cases:    ${cases.length} (lang=${lang}, retries=${retries}, warmup=${warmup ? 'on' : 'off'})`
+		`[eval] Cases:    ${cases.length} (lang=${lang}, repeat=${repeatCount}, retries=${retries}, warmup=${warmup ? 'on' : 'off'})`
 	);
 	if (completedKeys && completedKeys.size > 0) {
 		console.log(`[eval] Resuming: skipping ${completedKeys.size} already-completed case record(s)`);
@@ -426,25 +435,29 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 
 	const records: CaseRunRecord[] = [];
 	const maxAttempts = Math.max(1, 1 + Math.max(0, retries));
+	const iterations = Array.from({ length: repeatCount }, (_, i) => i + 1);
 
 	for (let tIdx = 0; tIdx < targets.length; tIdx++) {
 		if (shouldStop?.()) break;
 		const target = targets[tIdx];
 
-		// Skip reset, warm-up, and execution if all cases for this target are already completed.
+		// Skip reset, warm-up, and execution if all cases/iterations for this target are already completed.
 		const hasPendingForTarget = profiles.some((profile) =>
 			cases
 				.filter((c) => caseCompatibleWithScope(c, profile.tokenScope))
-				.some(
-					(evalCase) =>
-						!completedKeys?.has(
-							makeRecordKey({
-								runner: target.runner,
-								model: target.model,
-								profileId: profile.id,
-								caseId: evalCase.id
-							})
-						)
+				.some((evalCase) =>
+					iterations.some(
+						(iteration) =>
+							!completedKeys?.has(
+								makeRecordKey({
+									runner: target.runner,
+									model: target.model,
+									profileId: profile.id,
+									caseId: evalCase.id,
+									iteration: repeatCount > 1 ? iteration : undefined
+								})
+							)
+					)
 				)
 		);
 		if (!hasPendingForTarget) {
@@ -494,33 +507,42 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 			);
 
 			const runnableCases = cases.filter((c) => caseCompatibleWithScope(c, profile.tokenScope));
-			const pendingCases = runnableCases.filter(
-				(evalCase) =>
-					!completedKeys?.has(
-						makeRecordKey({
-							runner: target.runner,
-							model: target.model,
-							profileId: profile.id,
-							caseId: evalCase.id
-						})
-					)
-			);
+			const pendingWork: Array<{ evalCase: EvalCase; iteration?: number }> = [];
+			for (const iteration of iterations) {
+				for (const evalCase of runnableCases) {
+					const iterField = repeatCount > 1 ? iteration : undefined;
+					if (
+						!completedKeys?.has(
+							makeRecordKey({
+								runner: target.runner,
+								model: target.model,
+								profileId: profile.id,
+								caseId: evalCase.id,
+								iteration: iterField
+							})
+						)
+					) {
+						pendingWork.push({ evalCase, iteration: iterField });
+					}
+				}
+			}
+			const totalScheduled = runnableCases.length * repeatCount;
 			const thinkingLabel: ThinkingModeLabel =
 				enableThinking === undefined ? 'default' : enableThinking ? 'on' : 'off';
 
-			if (pendingCases.length === 0) {
+			if (pendingWork.length === 0) {
 				console.log(
-					`--- Skipping [${target.runner}] ${target.model} / ${profile.id} (${runnableCases.length} cases already completed) ---`
+					`--- Skipping [${target.runner}] ${target.model} / ${profile.id} (${totalScheduled} runs already completed) ---`
 				);
 				continue;
 			}
 
-			const skippedCount = runnableCases.length - pendingCases.length;
+			const skippedCount = totalScheduled - pendingWork.length;
 			console.log(
-				`--- Running [${target.runner}] ${target.model} / ${profile.id} (thinking=${thinkingLabel}, ${pendingCases.length} pending${skippedCount > 0 ? `, ${skippedCount} resumed` : ''}) ---`
+				`--- Running [${target.runner}] ${target.model} / ${profile.id} (thinking=${thinkingLabel}, ${pendingWork.length} pending${skippedCount > 0 ? `, ${skippedCount} resumed` : ''}) ---`
 			);
 
-			for (const evalCase of pendingCases) {
+			for (const { evalCase, iteration } of pendingWork) {
 				if (shouldStop?.()) break;
 
 				let rec!: CaseRunRecord;
@@ -543,6 +565,7 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 						temperatureOverride
 					});
 					rec.attempts = attempt;
+					if (iteration !== undefined) rec.iteration = iteration;
 
 					// Retry ONLY on transient runtime/timeout errors, never on failed grading checks.
 					if (!rec.runtimeError || attempt >= maxAttempts || shouldStop?.()) {
@@ -559,9 +582,10 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 
 				const icon = rec.passed ? 'PASS' : rec.errorKind === 'timeout' ? 'TIME' : 'FAIL';
 				const toolsUsed = rec.toolCalls.map((t) => t.toolName).join(' -> ') || '(none)';
+				const iterTag = iteration !== undefined ? ` #${iteration}` : '';
 				const retryTag = attempt > 1 ? ` (attempt ${attempt})` : '';
 				console.log(
-					`  [${icon}] ${rec.caseId.padEnd(32)} ${String(rec.latencyMs).padStart(5)}ms | steps=${rec.steps} | tools=${toolsUsed}${retryTag}`
+					`  [${icon}] ${(rec.caseId + iterTag).padEnd(34)} ${String(rec.latencyMs).padStart(5)}ms | steps=${rec.steps} | tools=${toolsUsed}${retryTag}`
 				);
 				if (!rec.passed) {
 					for (const chk of rec.checks.filter((c) => !c.passed)) {

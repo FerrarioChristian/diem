@@ -44,6 +44,8 @@ function parseCli() {
 				lang: { type: 'string', short: 'l' },
 				'timeout-ms': { type: 'string' },
 				retries: { type: 'string' },
+				repeat: { type: 'string' },
+				'fail-under': { type: 'string' },
 				'no-warmup': { type: 'boolean' },
 				'warmup-timeout-ms': { type: 'string' },
 				resume: { type: 'string' },
@@ -247,6 +249,8 @@ function printHelp(): void {
 			'      --thinking <on|off>      Override chat_template_kwargs.enable_thinking',
 			'      --timeout-ms <n>         Per-case timeout in ms (default: 90000)',
 			'      --retries <n>            Retries on transient runtime/timeout errors (default: 1)',
+			'      --repeat <n>             Run each case N times and report pass-rate variance (default: 1)',
+			'      --fail-under <0..100>    CI gate: exit with code 1 if overall pass rate is below <pct>%',
 			'      --no-warmup              Skip VRAM pre-load warm-up before each target',
 			'      --warmup-timeout-ms <n>  Timeout for model warm-up in ms (default: 180000)',
 			'      --resume <json-path>     Resume an interrupted run, saving incrementally into that file',
@@ -277,6 +281,16 @@ async function main(): Promise<void> {
 	const suite: EvalTargetKind = cli.suite === 'decision-model' ? 'decision-model' : 'mcp-agent';
 	const lang: 'it' | 'en' = cli.lang === 'en' ? 'en' : 'it';
 	const retries = cli.retries !== undefined ? Math.max(0, Number(cli.retries) || 0) : 1;
+	const repeat = cli.repeat !== undefined ? Math.max(1, Math.floor(Number(cli.repeat) || 1)) : 1;
+	const failUnder = cli['fail-under'] !== undefined ? Number(cli['fail-under']) : undefined;
+	if (
+		failUnder !== undefined &&
+		(!Number.isFinite(failUnder) || failUnder < 0 || failUnder > 100)
+	) {
+		throw new Error(
+			`Invalid --fail-under value "${cli['fail-under']}". Expected a number in 0..100.`
+		);
+	}
 
 	const resumed = cli.resume
 		? loadResumeReport(cli.resume, { retryErrors: Boolean(cli['retry-errors']) })
@@ -350,6 +364,7 @@ async function main(): Promise<void> {
 				offline,
 				threshold,
 				retries,
+				repeat,
 				completedKeys,
 				shouldStop: () => interrupted,
 				onRecord: (rec) => {
@@ -418,6 +433,7 @@ async function main(): Promise<void> {
 				timeoutMs,
 				cooldownMs,
 				retries,
+				repeat,
 				warmup,
 				warmupTimeoutMs,
 				maxStepsOverride,
@@ -449,6 +465,21 @@ async function main(): Promise<void> {
 		console.log(`Resume later with: bun run eval -- --resume ${jsonPath}`);
 	}
 	console.log(`Open multi-run dashboard: cd eval && bun run viewer`);
+
+	if (failUnder !== undefined) {
+		const total = report.records.length;
+		const passed = report.records.filter((r) => r.passed).length;
+		const pct = total > 0 ? Math.round((passed / total) * 1000) / 10 : 0;
+		if (total === 0 || pct < failUnder) {
+			console.error(
+				`[eval] CI gate failed: overall pass rate ${pct}% (${passed}/${total}) is below --fail-under ${failUnder}%.`
+			);
+			process.exit(1);
+		}
+		console.log(
+			`[eval] CI gate passed: overall pass rate ${pct}% (${passed}/${total}) >= ${failUnder}%.`
+		);
+	}
 }
 
 main().catch((err) => {

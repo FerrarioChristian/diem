@@ -1,0 +1,22 @@
+{
+	"models": {
+		"gemma-4-12b-it-q4_k_m": { "paramsB": 12, "sizeGb": 6.6, "family": "Gemma 4" },
+		"gemma-4-26b-a4b-it-ud-q4_k_m": { "paramsB": 26, "sizeGb": 15.8, "family": "Gemma 4" },
+		"gemma-4-e4b-it-q6_k": { "paramsB": 4, "sizeGb": 6.6, "family": "Gemma 4" },
+		"gemma-4-e2b-it-q8_0": { "paramsB": 2, "sizeGb": 4.7, "family": "Gemma 4" },
+		"unsloth/qwen4-35b-a3b-gguf": { "paramsB": 35, "sizeGb": 22.0, "family": "Qwen 4" },
+		"unsloth/qwen4-35b-a3b-gguf:q5_k_xl": { "paramsB": 35, "sizeGb": 24.5, "family": "Qwen 4" },
+		"qwen3-14b-q4_k_m": { "paramsB": 14, "sizeGb": 9.0, "family": "Qwen 3" },
+		"qwen3.5-9b-q4_k_m": { "paramsB": 9, "sizeGb": 5.3, "family": "Qwen 3.5" },
+		"qwen3.5-4b-q6_k": { "paramsB": 4, "sizeGb": 3.3, "family": "Qwen 3.5" },
+		"qwen3.5-2b-q8_0": { "paramsB": 2, "sizeGb": 2.0, "family": "Qwen 3.5" },
+		"qwen3.5-0.8b-q8_0": { "paramsB": 0.8, "sizeGb": 0.85, "family": "Qwen 3.5" },
+		"qwen3-8b": { "paramsB": 8, "sizeGb": 4.7, "family": "Qwen 3" },
+		"qwen3-4b": { "paramsB": 4, "sizeGb": 3.1, "family": "Qwen 3" },
+		"qwen3-1.7b": { "paramsB": 1.7, "sizeGb": 1.7, "family": "Qwen 3" },
+		"granite-4.0-micro-q8_0": { "paramsB": 3, "sizeGb": 3.4, "family": "Granite" },
+		"ministral-3-14b-instruct-2512-q4_k_m": { "paramsB": 14, "sizeGb": 8.6, "family": "Mistral" },
+		"llama-xlam-2-8b-fc-r-q6_k": { "paramsB": 8, "sizeGb": 6.6, "family": "Llama" },
+		"gemini-decision-2": { "paramsB": 0, "sizeGb": 0, "family": "Gemini" }
+	}
+}

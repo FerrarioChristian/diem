@@ -130,7 +130,35 @@ Every System 1 (`decision.intent_router`, `decision.form_assist`) and System 2 (
 
 ---
 
-## 7. Known Pitfalls & Gotchas
+## 7. Standalone MCP Server & Production Deployment
+
+The standalone MCP server (`mcp/server.ts` for stdio, `mcp/http.ts` for Streamable HTTP) is packaged into the production `Dockerfile` image and exposed as an optional `mcp` profile in `compose.prod.yaml` (`docker compose -f compose.prod.yaml --profile mcp up -d`).
+
+### Configuration Reference
+
+| Variable                 | Default                     | Purpose                                                                                                                                                    |
+| :----------------------- | :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TIMETRACK_TOKEN`        | —                           | Personal Access Token for stdio mode (`bun run mcp`). Generate via Settings or `bun mcp/scripts/create-demo-token.ts --expires-days 90`.                   |
+| `MCP_HOST` / `MCP_PORT`  | `127.0.0.1` / `3001`        | Bind address and port for Streamable HTTP (`bun run mcp:http`).                                                                                            |
+| `MCP_ALLOWED_HOSTS`      | `localhost,127.0.0.1,[::1]` | DNS-rebinding `Host` header allowlist (comma-separated).                                                                                                   |
+| `MCP_ALLOWED_ORIGINS`    | Localhost origins           | `Origin` header allowlist (comma-separated).                                                                                                               |
+| `MCP_RATE_LIMIT_RPM`     | `180`                       | Per-token requests/minute token bucket (`0` disables, used automatically by `eval`).                                                                       |
+| `MCP_REQUEST_TIMEOUT_MS` | `30000`                     | Per-request execution timeout before returning `504 Gateway Timeout`.                                                                                      |
+| `MCP_AUDIT_LOG`          | `.logs/mcp-audit.jsonl`     | Append-only JSONL audit log for `/mcp` calls (`off` to disable; records only method, tool name, arg keys, and SHA-256 digest — never raw notes or tokens). |
+
+### Reverse Proxy & TLS Pattern
+
+Never expose `MCP_HOST=0.0.0.0` directly to the internet (PATs travel in `Authorization: Bearer` headers). Keep the container port bound to loopback (`127.0.0.1:3001:3001`) behind a TLS reverse proxy (Caddy/Traefik) that forwards the public `Host` header and configure `MCP_ALLOWED_HOSTS=mcp.example.com` and `MCP_ALLOWED_ORIGINS=https://mcp.example.com`:
+
+```caddyfile
+mcp.example.com {
+    reverse_proxy 127.0.0.1:3001
+}
+```
+
+---
+
+## 8. Known Pitfalls & Gotchas
 
 - **`chat_template_kwargs.enable_thinking`**: Local `llama.cpp` endpoints accept `enable_thinking: false`, whereas hosted OpenAI-compatible APIs reject unknown top-level keys. Always guard with `shouldSendThinkingKwargs(baseUrl)` (`src/lib/schemas/ai.ts`), which only enables it for `localhost` and private LAN hosts.
 - **Decisions API `apiVersion`**: `@google/genai` requires `httpOptions: { apiVersion: 'v1beta' }` when calling `client.decisions.create(...)`.

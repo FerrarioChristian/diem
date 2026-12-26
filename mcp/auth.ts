@@ -41,7 +41,12 @@ export function requireScope(getAuth: () => ValidatedApiToken, scope: ApiTokenSc
 			ok: false as const,
 			errorResult: {
 				isError: true as const,
-				content: [{ type: 'text' as const, text: `Forbidden: token lacks the "${scope}" scope.` }]
+				content: [
+					{
+						type: 'text' as const,
+						text: `[FORBIDDEN] Token lacks the "${scope}" scope.`
+					}
+				]
 			}
 		};
 	}

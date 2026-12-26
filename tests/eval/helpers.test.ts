@@ -18,6 +18,8 @@ import {
 	parseMcpToolOutput,
 	validateDemoWorld
 } from '../../eval/src/mcp-helpers.js';
+import { inferModelMeta, loadModelCatalog } from '../../eval/src/model-meta.js';
+import { summarizeReport } from '../../eval/src/report.js';
 import type {
 	CaseRunRecord,
 	DemoWorldSnapshot,
@@ -156,6 +158,7 @@ describe('Eval MCP helpers', () => {
 			activeDateStr: '2026-05-01',
 			tomorrowDateStr: '2026-05-02',
 			dayAfterTomorrowDateStr: '2026-05-03',
+			inThreeDaysDateStr: '2026-05-04',
 			activitiesByName: { 'TimeTrack App': UUID_A },
 			todosByTitle: {},
 			todoOriginalDateByTitle: {},
@@ -275,5 +278,57 @@ describe('Eval cases scope filtering & checkpointing', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	it('loads shared eval/models.json metadata and computes passRateStdDev across repeat iterations', () => {
+		const catalog = loadModelCatalog();
+		expect(catalog['gemma-4-12b-it-q4_k_m']?.family).toBe('Gemma 4');
+		expect(inferModelMeta('gemma-4-12b-it-q4_k_m', catalog).paramsB).toBe(12);
+		expect(inferModelMeta('unknown-model-7b-q4', catalog).paramsB).toBe(7);
+
+		expect(
+			makeRecordKey({
+				runner: 'llama-cpp',
+				model: 'm',
+				profileId: 'p',
+				caseId: 'c',
+				iteration: 2
+			})
+		).toContain('|||#2');
+
+		const mkRec = (iteration: number, passed: boolean): CaseRunRecord => ({
+			kind: 'mcp-agent',
+			runner: 'llama-cpp',
+			model: 'gemma-4-12b-it-q4_k_m',
+			profileId: 'full-concise',
+			tokenScope: 'full',
+			caseId: 'read-today-agenda',
+			tag: 'read',
+			prompt: 'p',
+			passed,
+			checks: [],
+			toolCalls: [],
+			hallucinatedUuids: [],
+			mcpErrorCount: 0,
+			steps: 1,
+			latencyMs: 300,
+			inputTokens: 100,
+			outputTokens: 20,
+			finalText: 'ok',
+			iteration
+		});
+
+		const summaries = summarizeReport({
+			kind: 'mcp-agent',
+			timestamp: '2026-05-01T10:00:00.000Z',
+			llmBaseUrl: 'http://127.0.0.1:8080/v1',
+			mcpUrl: 'http://127.0.0.1:3002/mcp',
+			models: ['gemma-4-12b-it-q4_k_m'],
+			profiles: ['full-concise'],
+			records: [mkRec(1, true), mkRec(2, false)]
+		});
+		expect(summaries[0]?.repeatCount).toBe(2);
+		expect(summaries[0]?.passRate).toBe(50);
+		expect(summaries[0]?.passRateStdDev).toBe(50);
 	});
 });

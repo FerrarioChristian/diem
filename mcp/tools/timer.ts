@@ -98,7 +98,8 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 				});
 				if (!res.ok) {
 					return mcpError(
-						'Routine not found. Call search_items first to resolve a valid ROUTINE UUID.'
+						'Routine not found. Call search_items first to resolve a valid ROUTINE UUID.',
+						'NOT_FOUND'
 					);
 				}
 				const alreadyRunning = res.startState === 'already_running';
@@ -132,11 +133,12 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 					...(pomodoroMinutes !== undefined ? { pomodoroMinutes } : {})
 				});
 				if (!res.ok) {
+					const code = res.error === 'NOT_FOUND' ? 'NOT_FOUND' : 'ALREADY_ACTIVE';
 					const hint =
 						res.error === 'NOT_FOUND'
 							? 'Todo not found. Call search_items first to resolve a valid TODO UUID.'
 							: 'A timer is already running for this todo or its parent activity. Call get_active_timers and stop_timer first.';
-					return mcpError(hint);
+					return mcpError(hint, code);
 				}
 				return {
 					content: [
@@ -162,11 +164,12 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 					...(pomodoroMinutes !== undefined ? { pomodoroMinutes } : {})
 				});
 				if (!res.ok) {
+					const code = res.error === 'NOT_FOUND' ? 'NOT_FOUND' : 'ALREADY_ACTIVE';
 					const hint =
 						res.error === 'NOT_FOUND'
 							? 'Plan item not found. Call search_items or get_today_agenda to resolve a valid PLAN_ITEM UUID.'
 							: 'A timer is already running for this plan item. Call get_active_timers and stop_timer first.';
-					return mcpError(hint);
+					return mcpError(hint, code);
 				}
 				return {
 					content: [
@@ -200,7 +203,8 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 					.limit(1);
 				if (!ownedTodo) {
 					return mcpError(
-						`Todo "${todoId}" does not belong to activity "${targetId}". Call search_items to verify the todo and its parent activity.`
+						`Todo "${todoId}" does not belong to activity "${targetId}". Call search_items to verify the todo and its parent activity.`,
+						'CONFLICT'
 					);
 				}
 			}
@@ -211,11 +215,12 @@ function registerStartTimerTool(server: McpServer, getAuth: () => ValidatedApiTo
 			});
 
 			if (!res.ok) {
+				const code = res.error === 'NOT_FOUND' ? 'NOT_FOUND' : 'ALREADY_ACTIVE';
 				const hint =
 					res.error === 'NOT_FOUND'
 						? 'Activity not found. Call search_items or get_activities first to resolve a valid ACTIVITY UUID.'
 						: 'A timer is already running for this activity. Call get_active_timers and stop_timer first.';
-				return mcpError(hint);
+				return mcpError(hint, code);
 			}
 
 			return {
@@ -302,11 +307,12 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 				if (action === 'pause' || action === 'discard') {
 					const res = await mutateRoutineTimer(auth.user.id, targetId, { action });
 					if (!res.ok) {
+						const code = res.error === 'NOT_FOUND' ? 'NOT_FOUND' : 'CONFLICT';
 						const hint =
 							res.error === 'NOT_FOUND'
 								? 'Routine not found.'
 								: 'No active routine timer found for this routineId. Call get_active_timers first.';
-						return mcpError(hint);
+						return mcpError(hint, code);
 					}
 					return {
 						content: [
@@ -328,7 +334,8 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 				const hasActiveTimer = activeRoutines.some((rt) => rt.routineId === targetId);
 				if (!hasActiveTimer) {
 					return mcpError(
-						'No active routine timer found for this routineId. Call get_active_timers first.'
+						'No active routine timer found for this routineId. Call get_active_timers first.',
+						'NOT_FOUND'
 					);
 				}
 
@@ -344,7 +351,7 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 					activeDateStr
 				});
 				if (!res.ok) {
-					return mcpError('Routine not found.');
+					return mcpError('Routine not found.', 'NOT_FOUND');
 				}
 				return {
 					content: [
@@ -378,7 +385,8 @@ function registerStopTimerTool(server: McpServer, getAuth: () => ValidatedApiTok
 
 			if (!res.ok) {
 				return mcpError(
-					'No active timer found for this targetId. Call get_active_timers to inspect running timers.'
+					'No active timer found for this targetId. Call get_active_timers to inspect running timers.',
+					'NOT_FOUND'
 				);
 			}
 
@@ -468,15 +476,10 @@ function registerLogManualSessionTool(server: McpServer, getAuth: () => Validate
 			const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
 
 			if (endAt.getTime() > now.getTime()) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: 'Manual sessions cannot end in the future. Adjust date, startTime, or durationMinutes.'
-						}
-					]
-				};
+				return mcpError(
+					'Manual sessions cannot end in the future. Adjust date, startTime, or durationMinutes.',
+					'VALIDATION_ERROR'
+				);
 			}
 
 			const res = await addManualSession(auth.user.id, {
@@ -488,14 +491,12 @@ function registerLogManualSessionTool(server: McpServer, getAuth: () => Validate
 			});
 
 			if (!res.ok) {
+				const code = res.error === 'NOT_FOUND' ? 'NOT_FOUND' : 'VALIDATION_ERROR';
 				const hint =
 					res.error === 'NOT_FOUND'
 						? 'Activity not found. Call search_items or get_activities first to resolve a valid activityId.'
 						: 'Invalid session time range.';
-				return {
-					isError: true,
-					content: [{ type: 'text', text: hint }]
-				};
+				return mcpError(hint, code);
 			}
 
 			return {

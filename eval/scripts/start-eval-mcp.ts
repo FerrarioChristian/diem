@@ -39,7 +39,9 @@ const proc = Bun.spawn(['bun', 'mcp/http.ts'], {
 		...process.env,
 		DATABASE_URL: dbUrl,
 		MCP_HOST: '127.0.0.1',
-		MCP_PORT: port
+		MCP_PORT: port,
+		MCP_RATE_LIMIT_RPM: process.env.MCP_RATE_LIMIT_RPM ?? '0',
+		MCP_AUDIT_LOG: process.env.MCP_AUDIT_LOG ?? 'off'
 	},
 	stdout: 'inherit',
 	stderr: 'inherit'

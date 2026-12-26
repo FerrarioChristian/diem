@@ -67,6 +67,7 @@ export interface DemoWorldSnapshot {
 	activeDateStr: string;
 	tomorrowDateStr: string;
 	dayAfterTomorrowDateStr: string;
+	inThreeDaysDateStr: string;
 	activitiesByName: Record<string, string>;
 	todosByTitle: Record<string, string>;
 	todoOriginalDateByTitle: Record<string, string | null>;
@@ -120,6 +121,8 @@ export interface CaseRunRecord {
 	runtimeError?: string;
 	errorKind?: RuntimeErrorKind;
 	attempts?: number;
+	/** 1-indexed repetition number when running with `--repeat N` (N > 1). */
+	iteration?: number;
 }
 
 export interface EvalSuiteReport {
@@ -144,6 +147,11 @@ export interface EvalCaseWorldRequirements {
 	planItems?: string[];
 }
 
+export interface EvalCaseSetupAction {
+	toolName: string;
+	input: Record<string, unknown>;
+}
+
 export interface EvalCaseSetupOutput {
 	outputText: string;
 	structuredOutput?: Record<string, unknown>;
@@ -160,10 +168,8 @@ export interface EvalCase {
 	description: string;
 	/** Seeded @demo entities required by this case; validated fail-fast before running. */
 	requires?: EvalCaseWorldRequirements;
-	setup?: (world: DemoWorldSnapshot) => { toolName: string; input: Record<string, unknown> } | null;
-	cleanup?: (
-		world: DemoWorldSnapshot
-	) => { toolName: string; input: Record<string, unknown> } | null;
+	setup?: (world: DemoWorldSnapshot) => EvalCaseSetupAction | EvalCaseSetupAction[] | null;
+	cleanup?: (world: DemoWorldSnapshot) => EvalCaseSetupAction | EvalCaseSetupAction[] | null;
 	cleanupTimers?: boolean;
 	grade: (ctx: {
 		world: DemoWorldSnapshot;

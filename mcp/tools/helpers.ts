@@ -1,16 +1,24 @@
 import type { z } from 'zod';
 import { diffDays } from '#lib/utils/date.js';
 
+export type McpErrorCode =
+	'FORBIDDEN' | 'NOT_FOUND' | 'ALREADY_ACTIVE' | 'VALIDATION_ERROR' | 'OUT_OF_WINDOW' | 'CONFLICT';
+
 export interface McpToolErrorResult {
 	[key: string]: unknown;
 	isError: true;
 	content: [{ type: 'text'; text: string }];
 }
 
-export function mcpError(text: string): McpToolErrorResult {
+/**
+ * Formats an MCP tool error with an optional machine-readable `[CODE]` prefix
+ * while keeping `structuredContent` omitted so strict per-tool `outputSchema` validators never break.
+ */
+export function mcpError(text: string, code?: McpErrorCode): McpToolErrorResult {
+	const prefixed = code ? `[${code}] ${text}` : text;
 	return {
 		isError: true,
-		content: [{ type: 'text', text }]
+		content: [{ type: 'text', text: prefixed }]
 	};
 }
 
@@ -31,7 +39,8 @@ export function assertDateInWindow(params: {
 		const minLabel = minDelta === 0 ? referenceDate : `${minDelta > 0 ? '+' : ''}${minDelta} days`;
 		const maxLabel = maxDelta === 0 ? referenceDate : `+${maxDelta} days`;
 		return mcpError(
-			`Date "${targetDate}" is outside the allowed ${windowLabel} window (${minLabel} to ${maxLabel} relative to ${referenceDate}).`
+			`Date "${targetDate}" is outside the allowed ${windowLabel} window (${minLabel} to ${maxLabel} relative to ${referenceDate}).`,
+			'OUT_OF_WINDOW'
 		);
 	}
 	return null;

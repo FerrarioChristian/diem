@@ -113,7 +113,8 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 
 			if (!parsed.success) {
 				return mcpError(
-					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid plan item')}`
+					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid plan item')}`,
+					'VALIDATION_ERROR'
 				);
 			}
 
@@ -128,15 +129,10 @@ function registerPlanItemTool(server: McpServer, getAuth: () => ValidatedApiToke
 					: [];
 
 				if (!ownedActivity) {
-					return {
-						isError: true,
-						content: [
-							{
-								type: 'text',
-								text: `Activity "${activityId ?? ''}" not found. Call search_items or get_activities first to resolve a real activityId (do not use placeholder UUIDs).`
-							}
-						]
-					};
+					return mcpError(
+						`Activity "${activityId ?? ''}" not found. Call search_items or get_activities first to resolve a real activityId (do not use placeholder UUIDs).`,
+						'NOT_FOUND'
+					);
 				}
 			}
 
@@ -246,15 +242,10 @@ function registerCreateTodoTool(server: McpServer, getAuth: () => ValidatedApiTo
 			});
 
 			if (!res.ok) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: 'text',
-							text: `Activity "${activityId}" not found. Call search_items or get_activities first to resolve a valid activityId.`
-						}
-					]
-				};
+				return mcpError(
+					`Activity "${activityId}" not found. Call search_items or get_activities first to resolve a valid activityId.`,
+					'NOT_FOUND'
+				);
 			}
 
 			return {
@@ -352,7 +343,8 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 			if (kind === 'ROUTINE') {
 				if (!date) {
 					return mcpError(
-						'Validation error: "date" (YYYY-MM-DD) is required when rescheduling/postponing a ROUTINE.'
+						'Validation error: "date" (YYYY-MM-DD) is required when rescheduling/postponing a ROUTINE.',
+						'VALIDATION_ERROR'
 					);
 				}
 
@@ -364,7 +356,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					.limit(1);
 
 				if (!existingRoutine) {
-					return mcpError(`Routine "${id}" not found. Call search_items first.`);
+					return mcpError(`Routine "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 				}
 
 				await postponeRoutine(auth.user.id, id, date);
@@ -391,7 +383,8 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 			if (kind === 'PLAN_ITEM') {
 				if (date === null) {
 					return mcpError(
-						'Validation error: PLAN_ITEM requires a valid YYYY-MM-DD date and cannot be unscheduled with null.'
+						'Validation error: PLAN_ITEM requires a valid YYYY-MM-DD date and cannot be unscheduled with null.',
+						'VALIDATION_ERROR'
 					);
 				}
 
@@ -402,7 +395,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 					.limit(1);
 
 				if (!existing) {
-					return mcpError(`Plan item "${id}" not found. Call search_items first.`);
+					return mcpError(`Plan item "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 				}
 
 				await reschedulePlanItem(auth.user.id, id, {
@@ -446,7 +439,7 @@ function registerRescheduleItemTool(server: McpServer, getAuth: () => ValidatedA
 				.limit(1);
 
 			if (!existingTodo) {
-				return mcpError(`Todo "${id}" not found. Call search_items first.`);
+				return mcpError(`Todo "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 			}
 
 			const nextDate = date !== undefined ? date : existingTodo.plannedDate;
@@ -533,7 +526,7 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					.limit(1);
 
 				if (!existing) {
-					return mcpError(`Todo "${id}" not found. Call search_items first.`);
+					return mcpError(`Todo "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 				}
 
 				if (existing.status === 'DONE') {
@@ -582,7 +575,7 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 					.limit(1);
 
 				if (!existing) {
-					return mcpError(`Plan item "${id}" not found. Call search_items first.`);
+					return mcpError(`Plan item "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 				}
 
 				if (existing.completed) {
@@ -633,10 +626,7 @@ function registerCompleteItemTool(server: McpServer, getAuth: () => ValidatedApi
 			});
 
 			if (!res.ok) {
-				return {
-					isError: true,
-					content: [{ type: 'text', text: `Routine "${id}" not found. Call search_items first.` }]
-				};
+				return mcpError(`Routine "${id}" not found. Call search_items first.`, 'NOT_FOUND');
 			}
 
 			return {
@@ -731,7 +721,8 @@ function registerLogSleepTool(server: McpServer, getAuth: () => ValidatedApiToke
 
 			if (!parsed.success) {
 				return mcpError(
-					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid sleep log')}`
+					`Validation error: ${formatZodIssues(parsed.error.issues, 'Invalid sleep log')}`,
+					'VALIDATION_ERROR'
 				);
 			}
 
