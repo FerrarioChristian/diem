@@ -25,7 +25,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const [pageData, userActivities, userCategories] = await Promise.all([
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: dayCycle.activeDateStr,
-			rolloverMinutes: dayCycle.rolloverMinutes
+			rolloverMinutes: dayCycle.rolloverMinutes,
+			includeArchived: true
 		}),
 		db
 			.select({ id: activities.id, name: activities.name })

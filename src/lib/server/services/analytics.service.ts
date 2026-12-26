@@ -153,7 +153,7 @@ export async function getStatisticsPageData(
 				)
 			),
 		listRoutineTimeEntriesInRange(user.id, rangeStartUtc, rangeEndUtc),
-		getRoutinesPageData(user.id, user.timezone),
+		getRoutinesPageData(user.id, user.timezone, { includeArchived: true }),
 		getSleepSummary(user.id, user.timezone, todayStr, {
 			startStr: rangeStartStr,
 			endStr: rangeEndStr
@@ -351,7 +351,7 @@ export async function getStatisticsPageData(
 			completedThisWeekCount: completionsInRangeCount
 		},
 		heatmapRawCompletions: routinesData.heatmapRawCompletions,
-		heatmapRoutines: routinesData.routines.map((r) => ({
+		heatmapRoutines: [...routinesData.routines, ...routinesData.archivedRoutines].map((r) => ({
 			id: r.id,
 			name: r.name,
 			sessionGroup: r.sessionGroup

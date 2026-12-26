@@ -1234,5 +1234,10 @@
 	"stats_quality_empty": "Bewerte deinen Fokus beim Stoppen einer Sitzung, um Einblicke freizuschalten.",
 	"stats_quality_deep_share": "{percent}% Deep Focus",
 	"stats_quality_session_one": "1 Sitzung",
-	"stats_quality_sessions_count": "{count} Sitzungen"
+	"stats_quality_sessions_count": "{count} Sitzungen",
+	"calendar_moved_date_time_toast": "\"{title}\" auf {date} um {time} verschoben",
+	"calendar_resize_hint": "Untere Kante ziehen zum Ändern der Dauer",
+	"routines_archived_toast": "\"{name}\" archiviert",
+	"routines_restored_archive_toast": "\"{name}\" wiederhergestellt",
+	"routines_archived_badge": "Archiviert"
 }

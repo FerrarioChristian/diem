@@ -40,6 +40,7 @@ export interface RoutineView {
 	postponedUntil: string | null;
 	skippedUntil: string | null;
 	pulledToDate: string | null;
+	archivedAt: string | null;
 	checklistItems: Array<{ id: string; label: string; sortOrder: number }>;
 	tags: TagRef[];
 	status: RoutineStatus;
@@ -82,6 +83,7 @@ export interface RoutineStatsView {
 
 export interface RoutinesPageData {
 	routines: RoutineView[];
+	archivedRoutines: RoutineView[];
 	dueRoutines: RoutineView[];
 	standaloneDueRoutines: RoutineView[];
 	standaloneUpcomingSoonRoutines: RoutineView[];

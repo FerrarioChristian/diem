@@ -1234,5 +1234,10 @@
 	"stats_quality_empty": "Evalúa tu enfoque al detener una sesión para desbloquear estas métricas.",
 	"stats_quality_deep_share": "{percent}% enfoque profundo",
 	"stats_quality_session_one": "1 sesión",
-	"stats_quality_sessions_count": "{count} sesiones"
+	"stats_quality_sessions_count": "{count} sesiones",
+	"calendar_moved_date_time_toast": "\"{title}\" movido al {date} a las {time}",
+	"calendar_resize_hint": "Arrastra el borde inferior para cambiar la duración",
+	"routines_archived_toast": "\"{name}\" archivada",
+	"routines_restored_archive_toast": "\"{name}\" restaurada",
+	"routines_archived_badge": "Archivada"
 }

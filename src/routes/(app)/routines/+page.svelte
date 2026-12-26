@@ -516,6 +516,7 @@
 		<Tabs.Content value="all" class="mt-5">
 			<RoutineTable
 				routines={data.routines}
+				archivedRoutines={data.archivedRoutines}
 				groups={data.groups}
 				tags={data.tags}
 				active={activeTab === 'all'}
@@ -569,7 +570,7 @@
 
 			<ConsistencyHeatmap
 				rawCompletions={data.heatmapRawCompletions}
-				routines={data.routines.map((r) => ({
+				routines={[...data.routines, ...data.archivedRoutines].map((r) => ({
 					id: r.id,
 					name: r.name,
 					sessionGroup: r.sessionGroup

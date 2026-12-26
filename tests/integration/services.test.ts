@@ -48,12 +48,15 @@ import {
 	mutateRoutineTimer
 } from '#lib/server/services/routine-timer.service.js';
 import {
+	completeRoutine,
 	createRoutine,
 	deleteRoutine,
+	getRoutinesPageData,
 	postponeRoutine,
+	setRoutineArchived,
 	updateRoutine,
 	updateRoutineEstimate
-} from '#lib/server/services/routine.mutations.js';
+} from '#lib/server/services/routine.service.js';
 import {
 	listActiveSessions,
 	pauseSessionTimer,
@@ -586,5 +589,53 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		expect(stats.qualitySummary.deepFocusPercent).toBeGreaterThan(0);
 		const actStat = stats.topActivities.find((a) => a.id === act.id);
 		expect(actStat?.avgQuality).toBe(3);
+	});
+
+	test('setRoutineArchived stops active timer, preserves completion history, hides from active lists, and enforces ownership', async () => {
+		const routine = await createRoutine(userAId, {
+			name: 'Archive History Routine',
+			estimatedMinutes: 10,
+			recurrenceType: 'DAYS_INTERVAL',
+			frequencyDays: 1,
+			checklistItems: []
+		});
+
+		// Record one completion + start a live routine timer
+		const done = await completeRoutine(userAId, 'Europe/Rome', {
+			routineId: routine.id,
+			actualDurationSeconds: 600
+		});
+		expect(done.ok).toBe(true);
+		expect(
+			await mutateRoutineTimer(userAId, routine.id, { action: 'start', mode: 'stopwatch' })
+		).toEqual({ ok: true });
+		expect((await listActiveRoutineTimers(userAId)).some((t) => t.routineId === routine.id)).toBe(
+			true
+		);
+
+		// Cross-tenant archive attempt must fail
+		expect(await setRoutineArchived(userBId, routine.id, true)).toEqual({
+			ok: false,
+			error: 'NOT_FOUND'
+		});
+
+		// Archive routine as owner -> active timer deleted, hidden from active list, visible in archivedRoutines, history preserved
+		expect(await setRoutineArchived(userAId, routine.id, true)).toEqual({ ok: true });
+		expect((await listActiveRoutineTimers(userAId)).some((t) => t.routineId === routine.id)).toBe(
+			false
+		);
+
+		const pageData = await getRoutinesPageData(userAId, 'Europe/Rome', { includeArchived: true });
+		expect(pageData.routines.some((r) => r.id === routine.id)).toBe(false);
+		expect(pageData.archivedRoutines.some((r) => r.id === routine.id)).toBe(true);
+		expect(pageData.heatmapRawCompletions.some((c) => c.routineId === routine.id)).toBe(true);
+
+		// Restore routine -> returns to active list
+		expect(await setRoutineArchived(userAId, routine.id, false)).toEqual({ ok: true });
+		const restoredData = await getRoutinesPageData(userAId, 'Europe/Rome', {
+			includeArchived: true
+		});
+		expect(restoredData.routines.some((r) => r.id === routine.id)).toBe(true);
+		expect(restoredData.archivedRoutines.some((r) => r.id === routine.id)).toBe(false);
 	});
 });

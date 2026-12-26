@@ -1234,5 +1234,10 @@
 	"stats_quality_empty": "Rate focus quality when stopping a session to unlock focus insights.",
 	"stats_quality_deep_share": "{percent}% deep focus",
 	"stats_quality_session_one": "1 session",
-	"stats_quality_sessions_count": "{count} sessions"
+	"stats_quality_sessions_count": "{count} sessions",
+	"calendar_moved_date_time_toast": "Moved \"{title}\" to {date} at {time}",
+	"calendar_resize_hint": "Drag bottom edge to resize",
+	"routines_archived_toast": "Archived \"{name}\"",
+	"routines_restored_archive_toast": "Restored \"{name}\"",
+	"routines_archived_badge": "Archived"
 }

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { verifyOwnedActivityId, verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
+	activeTimers,
 	routineChecklistItems,
 	routineGroupMemberships,
 	routineGroups,
@@ -388,6 +389,36 @@ export async function clearRoutineScheduleOverride(
 
 	if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
 	return { ok: true };
+}
+
+export async function setRoutineArchived(
+	userId: string,
+	routineId: string,
+	archived: boolean
+): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' }> {
+	return db.transaction(async (tx) => {
+		const updated = await tx
+			.update(routines)
+			.set({ archivedAt: archived ? new Date() : null })
+			.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))
+			.returning({ id: routines.id });
+
+		if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
+
+		if (archived) {
+			await tx
+				.delete(activeTimers)
+				.where(
+					and(
+						eq(activeTimers.targetType, 'ROUTINE'),
+						eq(activeTimers.routineId, routineId),
+						eq(activeTimers.userId, userId)
+					)
+				);
+		}
+
+		return { ok: true };
+	});
 }
 
 export async function deleteRoutine(

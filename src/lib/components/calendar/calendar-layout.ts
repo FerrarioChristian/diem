@@ -1,4 +1,10 @@
 import type { PlannerCapacityStatus } from '#lib/domain/planner.js';
+export {
+	computeDraggedTimeSlot,
+	computeResizedDuration,
+	minuteOffsetToHm,
+	snapMinutes
+} from '#lib/domain/calendar-grid.js';
 import { parseHmToMinutes as parseHmOrNull } from '#lib/utils/date.js';
 import type {
 	CalendarDayView,
