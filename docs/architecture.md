@@ -13,12 +13,13 @@ Routes (+page.svelte / +page.server.ts / +server.ts)
    ├──► Zod Schemas (src/lib/schemas/*)
    │
    └──► Server Services (src/lib/server/services/*)  [transactional, userId-scoped]
-           ├──► Pure Domain Logic (src/lib/server/domain/* & src/lib/domain/*)
+           ├──► Pure Domain Logic (src/lib/domain/*)
            └──► Drizzle DB Client (src/lib/server/db/*)
 ```
 
 - **Path aliases (SvelteKit 3)**: `#lib/*` maps to `./src/lib/*` (always use `.js` extensions in TypeScript imports). Framework config lives in `vite.config.ts` (enforced Svelte 5 Runes mode + `@sveltejs/adapter-node`).
 - **Server / Client boundary**: Never import runtime values from `#lib/server/*` inside `.svelte` or client modules (`import type` only). Shared pure logic belongs in `src/lib/domain/` or `src/lib/utils/`.
+- **Form Actions vs. `/api/*` endpoints (single source of truth)**: Use SvelteKit Form Actions (`+page.server.ts`) ONLY for page-local HTML `<form>` submissions (login/register, entity create/edit dialogs). Any mutation callable from multiple pages, context menus, shortcuts, or stores MUST live in a single REST endpoint under `src/routes/api/` using `src/lib/server/http/api.ts` (never duplicate form actions across routes or use hidden `<form>` + `queueMicrotask`).
 
 ---
 
@@ -61,7 +62,7 @@ Each main page has one clear primary job so features never compete for attention
 ## 4. Adding a New Feature Module (Checklist)
 
 1. Define Zod input schemas in `src/lib/schemas/<feature>.ts`.
-2. Put pure calculations in `src/lib/server/domain/` (or `src/lib/domain/` if shared) and add unit tests in `tests/domain/`.
+2. Put pure calculations in `src/lib/domain/` and add unit tests in `tests/domain/`.
 3. Implement `userId`-scoped Drizzle queries/mutations in `src/lib/server/services/<feature>.service.ts`.
 4. Add UI strings to `messages/en.json` and run `bun run i18n:compile`.
 5. Build reusable components in `src/lib/components/<feature>/` (or `shared/` if reused across 2+ pages) and wire them in a thin `+page.svelte` + `+page.server.ts`.

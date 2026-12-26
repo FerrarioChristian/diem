@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
@@ -20,10 +19,11 @@
 	import {
 		type CalendarTypeFilter,
 		type UnifiedCalendarItem
-	} from '#lib/components/calendar/calendar-dnd.js';
+	} from '#lib/components/calendar/calendar-layout.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { patchJson, postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { rescheduleItemTime } from '#lib/client/schedule-actions.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -52,26 +52,6 @@
 
 	let moveDateTarget = $state<UnifiedCalendarItem | null>(null);
 	let moveDateValue = $state('');
-
-	// Hidden progressive forms for routine actions
-	let postponeRoutineForm: HTMLFormElement | undefined = $state();
-	let postponeRoutineId = $state('');
-	let postponeRoutineTitle = $state('');
-	let postponeRoutineDate = $state('');
-
-	let pullRoutineForm: HTMLFormElement | undefined = $state();
-	let pullRoutineId = $state('');
-	let pullRoutineTitle = $state('');
-	let pullRoutineDate = $state('');
-
-	let skipRoutineForm: HTMLFormElement | undefined = $state();
-	let skipRoutineId = $state('');
-	let skipRoutineTitle = $state('');
-	let skipRoutineDate = $state('');
-
-	let deletePlanForm: HTMLFormElement | undefined = $state();
-	let deletePlanId = $state('');
-	let deletePlanTitle = $state('');
 
 	// Keep the open DayAgendaSheet automatically fresh whenever `data.calendar` updates after actions
 	let selectedDay = $derived(
@@ -203,16 +183,31 @@
 		}
 
 		if (item.kind === 'ROUTINE' && item.rawRoutine) {
+			const routineId = item.rawRoutine.routineId;
 			if (targetDate > item.date) {
-				postponeRoutineId = item.rawRoutine.routineId;
-				postponeRoutineTitle = item.title;
-				postponeRoutineDate = targetDate;
-				queueMicrotask(() => postponeRoutineForm?.requestSubmit());
+				const ok = await postJson(`/api/routines/${routineId}/postpone`, {
+					untilDate: targetDate
+				});
+				if (ok) {
+					await invalidateAll();
+					toastWithUndo(
+						m.routines_postponed_date_toast({ name: item.title, date: targetDate }),
+						() => postJson(`/api/routines/${routineId}/clear-schedule`),
+						{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: item.title }) }
+					);
+				}
 			} else {
-				pullRoutineId = item.rawRoutine.routineId;
-				pullRoutineTitle = item.title;
-				pullRoutineDate = targetDate;
-				queueMicrotask(() => pullRoutineForm?.requestSubmit());
+				const ok = await postJson(`/api/routines/${routineId}/pull`, {
+					targetDate
+				});
+				if (ok) {
+					await invalidateAll();
+					toastWithUndo(
+						m.common_moved_date_toast({ title: item.title, date: targetDate }),
+						() => postJson(`/api/routines/${routineId}/clear-schedule`),
+						{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: item.title }) }
+					);
+				}
 			}
 		}
 	}
@@ -225,51 +220,28 @@
 	async function submitChangeTime() {
 		if (!changeTimeTarget) return;
 		const target = changeTimeTarget;
-		const prevTime = target.time;
+		const resolved =
+			target.kind === 'ROUTINE' && target.rawRoutine
+				? { kind: 'ROUTINE' as const, entityId: target.rawRoutine.routineId }
+				: target.kind === 'TODO' && target.rawTodo
+					? { kind: 'TODO' as const, entityId: target.rawTodo.id }
+					: (target.kind === 'WORK_BLOCK' || target.kind === 'EVENT') && target.planItemId
+						? { kind: 'PLAN' as const, entityId: target.planItemId }
+						: null;
+		if (!resolved) return;
+
 		const nextTime = changeTimeValue.trim() || null;
-
-		let ok = false;
-		if (target.kind === 'ROUTINE' && target.rawRoutine) {
-			ok = await postJson(`/api/routines/${target.rawRoutine.routineId}/reschedule-time`, {
-				preferredTime: nextTime
-			});
-		} else if (target.kind === 'TODO' && target.rawTodo) {
-			ok = await postJson(`/api/todos/${target.rawTodo.id}/reschedule`, {
-				preferredTime: nextTime
-			});
-		} else if ((target.kind === 'WORK_BLOCK' || target.kind === 'EVENT') && target.planItemId) {
-			ok = await postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-				startTime: nextTime
-			});
-		}
-
-		if (ok) {
-			changeTimeTarget = null;
-			await invalidateAll();
-			toastWithUndo(
-				nextTime
-					? m.tomorrow_scheduled_at_toast({ title: target.title, time: nextTime })
-					: m.calendar_cleared_time_toast({ title: target.title }),
-				() => {
-					if (target.kind === 'ROUTINE' && target.rawRoutine) {
-						return postJson(`/api/routines/${target.rawRoutine.routineId}/reschedule-time`, {
-							preferredTime: prevTime
-						});
-					}
-					if (target.kind === 'TODO' && target.rawTodo) {
-						return postJson(`/api/todos/${target.rawTodo.id}/reschedule`, {
-							preferredTime: prevTime
-						});
-					}
-					return postJson(`/api/plan-items/${target.planItemId}/reschedule`, {
-						startTime: prevTime
-					});
-				},
-				{ undoSuccessMessage: m.calendar_restored_time_toast({ title: target.title }) }
-			);
-		} else {
-			toast.error(m.calendar_update_time_error());
-		}
+		const ok = await rescheduleItemTime({
+			kind: resolved.kind,
+			entityId: resolved.entityId,
+			prevTime: target.time,
+			nextTime,
+			setMessage: m.tomorrow_scheduled_at_toast({ title: target.title, time: nextTime ?? '' }),
+			clearedMessage: m.calendar_cleared_time_toast({ title: target.title }),
+			restoredMessage: m.calendar_restored_time_toast({ title: target.title }),
+			errorMessage: m.calendar_update_time_error()
+		});
+		if (ok) changeTimeTarget = null;
 	}
 
 	function handleOpenEditDuration(item: UnifiedCalendarItem) {
@@ -338,19 +310,29 @@
 		}
 	}
 
-	function handleSkipRoutine(item: UnifiedCalendarItem) {
+	async function handleSkipRoutine(item: UnifiedCalendarItem) {
 		if (!item.rawRoutine) return;
-		skipRoutineId = item.rawRoutine.routineId;
-		skipRoutineTitle = item.title;
-		skipRoutineDate = item.date;
-		queueMicrotask(() => skipRoutineForm?.requestSubmit());
+		const routineId = item.rawRoutine.routineId;
+		const ok = await postJson(`/api/routines/${routineId}/skip`, {
+			targetDate: item.date
+		});
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.tomorrow_skipped_toast({ title: item.title }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+			);
+		}
 	}
 
-	function handleDeletePlanItem(item: UnifiedCalendarItem) {
+	async function handleDeletePlanItem(item: UnifiedCalendarItem) {
 		if (!item.planItemId) return;
-		deletePlanId = item.planItemId;
-		deletePlanTitle = item.title;
-		queueMicrotask(() => deletePlanForm?.requestSubmit());
+		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
+		if (ok) {
+			toast(m.common_removed_toast({ title: item.title }));
+			await invalidateAll();
+		}
 	}
 
 	function handleOpenDetails(item: UnifiedCalendarItem) {
@@ -360,6 +342,180 @@
 			void goto(`/activities/${item.rawTodo.activityId}/todos/${item.rawTodo.id}`);
 		} else if (item.activityId) {
 			void goto(`/activities/${item.activityId}`);
+		}
+	}
+
+	async function handleDropBlock(
+		item: UnifiedCalendarItem,
+		targetDate: string,
+		targetTime: string
+	) {
+		const prevDate = item.date;
+		const prevTime = item.time;
+		if (prevDate === targetDate && prevTime === targetTime) return;
+
+		if ((item.kind === 'WORK_BLOCK' || item.kind === 'EVENT') && item.planItemId) {
+			const id = item.planItemId;
+			const ok = await postJson(`/api/plan-items/${id}/reschedule`, {
+				date: targetDate,
+				startTime: targetTime
+			});
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					targetDate === prevDate
+						? m.tomorrow_scheduled_at_toast({ title: item.title, time: targetTime })
+						: m.calendar_moved_date_time_toast({
+								title: item.title,
+								date: targetDate,
+								time: targetTime
+							}),
+					() =>
+						postJson(`/api/plan-items/${id}/reschedule`, {
+							date: prevDate,
+							startTime: prevTime
+						}),
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.calendar_move_error());
+			}
+			return;
+		}
+
+		if (item.kind === 'TODO' && item.rawTodo) {
+			const id = item.rawTodo.id;
+			const ok = await postJson(`/api/todos/${id}/reschedule`, {
+				plannedDate: targetDate,
+				preferredTime: targetTime
+			});
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					targetDate === prevDate
+						? m.tomorrow_scheduled_at_toast({ title: item.title, time: targetTime })
+						: m.calendar_moved_date_time_toast({
+								title: item.title,
+								date: targetDate,
+								time: targetTime
+							}),
+					() =>
+						postJson(`/api/todos/${id}/reschedule`, {
+							plannedDate: prevDate,
+							preferredTime: prevTime
+						}),
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.todos_move_error());
+			}
+			return;
+		}
+
+		if (item.kind === 'ROUTINE' && item.rawRoutine) {
+			const routineId = item.rawRoutine.routineId;
+			const dateChanged = targetDate !== prevDate;
+			const timeChanged = targetTime !== prevTime;
+
+			let ok = true;
+			if (timeChanged) {
+				ok = await postJson(`/api/routines/${routineId}/reschedule-time`, {
+					preferredTime: targetTime
+				});
+			}
+			if (ok && dateChanged) {
+				ok =
+					targetDate > prevDate
+						? await postJson(`/api/routines/${routineId}/postpone`, { untilDate: targetDate })
+						: await postJson(`/api/routines/${routineId}/pull`, { targetDate });
+			}
+
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					dateChanged
+						? m.calendar_moved_date_time_toast({
+								title: item.title,
+								date: targetDate,
+								time: targetTime
+							})
+						: m.tomorrow_scheduled_at_toast({ title: item.title, time: targetTime }),
+					async () => {
+						let undoOk = true;
+						if (timeChanged) {
+							undoOk = await postJson(`/api/routines/${routineId}/reschedule-time`, {
+								preferredTime: prevTime
+							});
+						}
+						if (undoOk && dateChanged) {
+							undoOk = await postJson(`/api/routines/${routineId}/clear-schedule`);
+						}
+						return undoOk;
+					},
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.calendar_move_error());
+			}
+		}
+	}
+
+	async function handleResizeBlock(item: UnifiedCalendarItem, nextMinutes: number) {
+		const prevMinutes = item.durationMinutes;
+		const mins = Math.max(15, Math.min(720, Math.round(nextMinutes)));
+		if (prevMinutes === mins) return;
+
+		if ((item.kind === 'WORK_BLOCK' || item.kind === 'EVENT') && item.planItemId) {
+			const id = item.planItemId;
+			const ok = await postJson(`/api/plan-items/${id}/reschedule`, { plannedMinutes: mins });
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.common_updated_duration_toast({ title: item.title, minutes: String(mins) }),
+					() => postJson(`/api/plan-items/${id}/reschedule`, { plannedMinutes: prevMinutes }),
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.calendar_update_duration_error());
+			}
+			return;
+		}
+
+		if (item.kind === 'TODO' && item.rawTodo) {
+			const id = item.rawTodo.id;
+			const ok = await postJson(`/api/todos/${id}/reschedule`, { estimatedMinutes: mins });
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.common_updated_duration_toast({ title: item.title, minutes: String(mins) }),
+					() => postJson(`/api/todos/${id}/reschedule`, { estimatedMinutes: prevMinutes }),
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.calendar_update_duration_error());
+			}
+			return;
+		}
+
+		if (item.kind === 'ROUTINE' && item.rawRoutine) {
+			const routineId = item.rawRoutine.routineId;
+			const safeMins = Math.min(360, mins);
+			const ok = await patchJson(`/api/routines/${routineId}/estimate`, {
+				estimatedMinutes: safeMins
+			});
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.common_updated_duration_toast({ title: item.title, minutes: String(safeMins) }),
+					() =>
+						patchJson(`/api/routines/${routineId}/estimate`, {
+							estimatedMinutes: prevMinutes ?? 15
+						}),
+					{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
+				);
+			} else {
+				toast.error(m.calendar_update_duration_error());
+			}
 		}
 	}
 
@@ -381,99 +537,6 @@
 <svelte:head>
 	<title>{m.calendar_title()} · {m.app_name()}</title>
 </svelte:head>
-
-<!-- Hidden progressive forms -->
-<form
-	bind:this={postponeRoutineForm}
-	method="POST"
-	action="?/postponeRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = postponeRoutineId;
-		const title = postponeRoutineTitle;
-		const until = postponeRoutineDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_postponed_date_toast({ name: title, date: until }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: title }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={postponeRoutineId} />
-	<input type="hidden" name="untilDate" value={postponeRoutineDate} />
-</form>
-
-<form
-	bind:this={pullRoutineForm}
-	method="POST"
-	action="?/pullRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = pullRoutineId;
-		const title = pullRoutineTitle;
-		const target = pullRoutineDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.common_moved_date_toast({ title, date: target }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: title }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={pullRoutineId} />
-	<input type="hidden" name="targetDate" value={pullRoutineDate} />
-</form>
-
-<form
-	bind:this={skipRoutineForm}
-	method="POST"
-	action="?/skipRoutine"
-	class="hidden"
-	use:enhance={() => {
-		const id = skipRoutineId;
-		const title = skipRoutineTitle;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.tomorrow_skipped_toast({ title }),
-					() => postJson(`/api/routines/${id}/clear-schedule`),
-					{
-						undoSuccessMessage: m.common_restored_toast({ title })
-					}
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={skipRoutineId} />
-	<input type="hidden" name="targetDate" value={skipRoutineDate} />
-</form>
-
-<form
-	bind:this={deletePlanForm}
-	method="POST"
-	action="?/deletePlanItem"
-	class="hidden"
-	use:enhance={() => {
-		const title = deletePlanTitle;
-		return async ({ result, update }) => {
-			if (result.type === 'success') toast(m.common_removed_toast({ title }));
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={deletePlanId} />
-</form>
 
 <div class="space-y-5">
 	<div class="flex flex-wrap items-center justify-between gap-3">
@@ -526,6 +589,8 @@
 			onSkipRoutine={handleSkipRoutine}
 			onDeletePlanItem={handleDeletePlanItem}
 			onOpenDetails={handleOpenDetails}
+			onDropBlock={handleDropBlock}
+			onResizeBlock={handleResizeBlock}
 		/>
 	{:else}
 		<CalendarMonthGrid

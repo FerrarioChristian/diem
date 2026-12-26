@@ -31,8 +31,9 @@ export function resolveDecisionConfig(
 	override?: DecisionProviderConfig
 ): ResolvedDecisionConfig {
 	const defaults = getServerAiDefaults();
-	const userKey = override?.apiKey?.trim() || saved?.decisionApiKey?.trim() || '';
-	const userModel = override?.model?.trim() || saved?.decisionModel?.trim() || '';
+	const useCustom = override?.useCustom ?? saved?.decisionUseCustom ?? false;
+	const userKey = useCustom ? override?.apiKey?.trim() || saved?.decisionApiKey?.trim() || '' : '';
+	const userModel = useCustom ? override?.model?.trim() || saved?.decisionModel?.trim() || '' : '';
 
 	if (userKey) {
 		return {

@@ -10,8 +10,8 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -196,9 +196,11 @@
 				<span data-slot="select-value">{typeTriggerLabel}</span>
 			</Select.Trigger>
 			<Select.Content>
-				{#each typeOptions as opt (opt.value)}
-					<Select.Item value={opt.value} label={opt.label} />
-				{/each}
+				<Select.Group>
+					{#each typeOptions as opt (opt.value)}
+						<Select.Item value={opt.value} label={opt.label} />
+					{/each}
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 	{/if}
@@ -251,14 +253,16 @@
 				</span>
 			</Select.Trigger>
 			<Select.Content>
-				{#each FOCUS_LEVELS as lvl (lvl)}
-					<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-						<span class="flex items-center gap-2">
-							<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-							{FOCUS_LEVEL_META[lvl].label}
-						</span>
-					</Select.Item>
-				{/each}
+				<Select.Group>
+					{#each FOCUS_LEVELS as lvl (lvl)}
+						<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+							<span class="flex items-center gap-2">
+								<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+								{FOCUS_LEVEL_META[lvl].label}
+							</span>
+						</Select.Item>
+					{/each}
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 	{/if}
@@ -309,7 +313,7 @@
 							<span>{m.common_filters()}</span>
 							{#if activeDropdownCount > 0}
 								<span
-									class="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground tabular-nums"
+									class="inline-flex size-4 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums"
 								>
 									{activeDropdownCount}
 								</span>

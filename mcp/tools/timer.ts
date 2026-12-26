@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { db } from '#lib/server/db/index.js';
 import { activityTodos } from '#lib/server/db/schema.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { completeRoutine } from '#lib/server/services/routine.service.js';
 import {
 	listActiveRoutineTimers,

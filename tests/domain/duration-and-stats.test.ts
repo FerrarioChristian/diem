@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { formatClock, formatDeltaSeconds, formatDuration } from '../../src/lib/utils/duration.js';
-import { splitSessionByDay } from '../../src/lib/server/domain/duration.js';
+import { splitSessionByDay } from '#lib/domain/intervals.js';
 import {
 	computeActivityDetailStats,
 	computeDashboardStats,
-	computeGoalProgress
-} from '../../src/lib/server/domain/stats.js';
+	computeGoalProgress,
+	computeSessionQualitySummary
+} from '#lib/domain/stats.js';
 import { zonedDateTimeToUtc } from '../../src/lib/utils/date.js';
 
 describe('Duration formatters & midnight splitting', () => {
@@ -128,5 +129,34 @@ describe('Dashboard, Goals & Activity Detail aggregations', () => {
 		expect(stats.last7Days.sessionAverageSeconds).toBe(7200); // 2h, NOT diluted by active session
 		expect(stats.last7Days.totalSeconds).toBe(7200 + 1800);
 		expect(stats.dailyTrend14Days).toHaveLength(14);
+	});
+
+	test('computeSessionQualitySummary computes duration-weighted percentages and average score', () => {
+		const empty = computeSessionQualitySummary([
+			{ seconds: 1800, focusQuality: null },
+			{ seconds: 0, focusQuality: 3 }
+		]);
+		expect(empty.totalSessionsCount).toBe(1);
+		expect(empty.ratedSessionsCount).toBe(0);
+		expect(empty.averageScore).toBeNull();
+		expect(empty.deepFocusPercent).toBe(0);
+
+		const summary = computeSessionQualitySummary([
+			{ seconds: 3600, focusQuality: 3 }, // 60m Deep focus
+			{ seconds: 1800, focusQuality: 2 }, // 30m Steady
+			{ seconds: 600, focusQuality: 1 }, // 10m Distracted
+			{ seconds: 1200, focusQuality: null } // 20m Unrated (excluded from quality denominator)
+		]);
+		expect(summary.totalSessionsCount).toBe(4);
+		expect(summary.ratedSessionsCount).toBe(3);
+		expect(summary.ratedSeconds).toBe(6000);
+		expect(summary.deepFocusPercent).toBe(60);
+		// Weighted avg: (3*3600 + 2*1800 + 1*600) / 6000 = 15000 / 6000 = 2.5
+		expect(summary.averageScore).toBe(2.5);
+		expect(summary.levels.map((l) => [l.rating, l.percent, l.sessionCount])).toEqual([
+			[3, 60, 1],
+			[2, 30, 1],
+			[1, 10, 1]
+		]);
 	});
 });

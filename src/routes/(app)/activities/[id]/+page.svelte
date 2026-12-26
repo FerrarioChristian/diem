@@ -3,7 +3,6 @@
 	import { invalidateAll } from '$app/navigation';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
-	import Timer from '@lucide/svelte/icons/timer';
 	import Star from '@lucide/svelte/icons/star';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -22,15 +21,21 @@
 	import ActivityTodosPanel from '#lib/components/activities/ActivityTodosPanel.svelte';
 	import SessionHistoryTable from '#lib/components/activities/SessionHistoryTable.svelte';
 	import ManualSessionDialog from '#lib/components/activities/ManualSessionDialog.svelte';
+	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
+	import { patchJson, postJson } from '#lib/client/toast.js';
+	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
-	import type { ActivitySessionRow } from '#lib/server/services/activity.service.js';
+	import type {
+		ActivitySessionRow,
+		ActivitySessionsPage
+	} from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -41,29 +46,108 @@
 	let sessionDialogOpen = $state(false);
 	let editingSession = $state<ActivitySessionRow | null>(null);
 	let deletingSession = $state<ActivitySessionRow | null>(null);
-	let archiveForm: HTMLFormElement | undefined = $state();
 	let togglingFav = $state(false);
+	let archiving = $state(false);
+	let calibrating = $state(false);
+	let loadingMoreSessions = $state(false);
+	let extraSessionsState = $state<{
+		baseKey: string;
+		items: ActivitySessionRow[];
+		totalCount: number;
+		hasMore: boolean;
+	}>({ baseKey: '', items: [], totalCount: 0, hasMore: false });
+
+	let sessionsBaseKey = $derived(
+		`${data.activity.id}:${data.activity.totalSessionCount}:${data.activity.sessions.length}:${data.activity.sessions[0]?.id ?? ''}`
+	);
+
+	let displayedSessions = $derived.by(() => {
+		if (extraSessionsState.baseKey !== sessionsBaseKey || extraSessionsState.items.length === 0) {
+			return data.activity.sessions;
+		}
+		const seen = new Set(data.activity.sessions.map((s) => s.id));
+		return [...data.activity.sessions, ...extraSessionsState.items.filter((s) => !seen.has(s.id))];
+	});
+
+	let totalSessionCount = $derived(
+		extraSessionsState.baseKey === sessionsBaseKey
+			? extraSessionsState.totalCount
+			: data.activity.totalSessionCount
+	);
+
+	let hasMoreSessions = $derived(
+		extraSessionsState.baseKey === sessionsBaseKey
+			? extraSessionsState.hasMore
+			: data.activity.hasMoreSessions
+	);
+
+	async function loadMoreSessions() {
+		if (loadingMoreSessions || !hasMoreSessions) return;
+		loadingMoreSessions = true;
+		const keyAtStart = sessionsBaseKey;
+		const offset = displayedSessions.length;
+		try {
+			const res = await fetch(
+				`/api/activities/${data.activity.id}/sessions?limit=30&offset=${offset}`
+			);
+			if (!res.ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			const page = (await res.json()) as ActivitySessionsPage;
+			if (sessionsBaseKey !== keyAtStart) return;
+			const prevItems = extraSessionsState.baseKey === keyAtStart ? extraSessionsState.items : [];
+			extraSessionsState = {
+				baseKey: keyAtStart,
+				items: [...prevItems, ...page.sessions],
+				totalCount: page.totalCount,
+				hasMore: page.hasMore
+			};
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			loadingMoreSessions = false;
+		}
+	}
+
+	async function handleCalibrateEstimate(minutes: number) {
+		if (calibrating) return;
+		calibrating = true;
+		try {
+			const ok = await patchJson(`/api/activities/${data.activity.id}/estimate`, {
+				defaultEstimatedMinutes: minutes
+			});
+			if (ok) {
+				await invalidateAll();
+				toast.success(m.routines_calibrated_toast({ minutes: String(minutes) }));
+			}
+		} finally {
+			calibrating = false;
+		}
+	}
+
+	async function handleToggleArchive() {
+		if (archiving) return;
+		archiving = true;
+		const isRestoring = Boolean(data.activity.archivedAt);
+		try {
+			const ok = await postJson(`/api/activities/${data.activity.id}/archive`, {
+				archived: !isRestoring
+			});
+			if (ok) {
+				toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
+				await invalidateAll();
+			}
+		} finally {
+			archiving = false;
+		}
+	}
 
 	async function handleToggleFavorite() {
 		if (togglingFav) return;
 		togglingFav = true;
 		try {
-			const res = await fetch(`/api/activities/${data.activity.id}/favorite`, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: '{}'
-			});
-			if (res.ok) {
-				const json = await res.json().catch(() => ({}));
-				toast(
-					json.isFavorite
-						? m.activities_pinned_toast({ name: data.activity.name })
-						: m.activities_unpinned_toast({ name: data.activity.name })
-				);
-				await invalidateAll();
-			} else {
-				toast.error(m.activities_favorite_error());
-			}
+			await toggleActivityFavorite(data.activity.id, data.activity.name);
 		} finally {
 			togglingFav = false;
 		}
@@ -104,28 +188,18 @@
 		},
 		'workspace.timer': {
 			run: () => {
-				if (isRunning) {
-					void timerFlow.requestStopByActivityId(data.activity.id, data.activity.name);
+				const running = timerFlow.activeSessions.find((s) => s.activityId === data.activity.id);
+				if (running) {
+					timerDialog.openForActiveSession(running);
 				} else {
-					void timerFlow.requestStart({
+					timerDialog.openForActivity({
 						activityId: data.activity.id,
-						activityName: data.activity.name,
+						title: data.activity.name,
 						focusLevel: data.activity.focusLevel,
-						openTodos: openTodosCompact
+						openTodos: openTodosCompact,
+						defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
 					});
 				}
-			},
-			when: () => !data.activity.archivedAt
-		},
-		'workspace.countdown': {
-			run: () => {
-				void pomodoro.startDirect({
-					activityId: data.activity.id,
-					activityName: data.activity.name,
-					focusLevel: data.activity.focusLevel,
-					openTodos: openTodosCompact,
-					defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
-				});
 			},
 			when: () => !data.activity.archivedAt
 		}
@@ -135,22 +209,6 @@
 <svelte:head>
 	<title>{data.activity.name} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={archiveForm}
-	method="POST"
-	action={data.activity.archivedAt ? '?/restore' : '?/archive'}
-	class="hidden"
-	use:enhance={() => {
-		const isRestoring = Boolean(data.activity.archivedAt);
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toast.success(isRestoring ? m.activities_restored_toast() : m.activities_archived_toast());
-			}
-			await update();
-		};
-	}}
-></form>
 
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
@@ -184,8 +242,14 @@
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if isRunning}
-				<div
-					class="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-medium text-emerald-700 tabular-nums dark:text-emerald-300"
+				<button
+					type="button"
+					onclick={() => {
+						const running = timerFlow.activeSessions.find((s) => s.activityId === data.activity.id);
+						if (running) timerDialog.openForActiveSession(running);
+					}}
+					class="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-medium text-emerald-700 tabular-nums transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+					title={m.timer_dialog_title()}
 				>
 					<span class="size-2 animate-pulse rounded-full bg-emerald-500"></span>
 					{formatClock(liveElapsed)}
@@ -194,7 +258,7 @@
 							· {data.activity.activeTodoTitle}
 						</span>
 					{/if}
-				</div>
+				</button>
 				<Button
 					variant="destructive"
 					size="sm"
@@ -204,32 +268,31 @@
 					<Square class="size-3.5 fill-current" />
 					{m.dashboard_stop_tracking()}
 				</Button>
+			{:else if data.activity.archivedAt}
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={archiving}
+					onclick={() => void handleToggleArchive()}
+				>
+					<ArchiveRestore class="size-3.5" />
+					{m.common_restore()}
+				</Button>
 			{:else}
 				<Button
 					size="sm"
 					disabled={timerFlow.busy}
 					onclick={() =>
-						timerFlow.requestStart({
+						timerDialog.openForActivity({
 							activityId: data.activity.id,
-							activityName: data.activity.name,
+							title: data.activity.name,
 							focusLevel: data.activity.focusLevel,
-							openTodos: openTodosCompact
+							openTodos: openTodosCompact,
+							defaultMinutes: data.activity.defaultEstimatedMinutes ?? 25
 						})}
 				>
 					<Play class="size-3.5" />
-					{m.activities_start()}
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					onclick={() =>
-						pomodoro.openForActivity(data.activity.id, data.activity.name, {
-							focusLevel: data.activity.focusLevel,
-							openTodos: openTodosCompact
-						})}
-				>
-					<Timer class="size-3.5 text-amber-500" />
-					{m.activities_pomodoro()}
+					{m.routines_timer()}
 				</Button>
 			{/if}
 
@@ -284,7 +347,7 @@
 							<ShortcutHint id="workspace.edit" variant="menu" />
 						</DropdownMenu.Shortcut>
 					</DropdownMenu.Item>
-					<DropdownMenu.Item onclick={() => archiveForm?.requestSubmit()}>
+					<DropdownMenu.Item onclick={() => void handleToggleArchive()}>
 						{#if data.activity.archivedAt}
 							<ArchiveRestore class="size-4" />
 							{m.common_restore()}
@@ -348,6 +411,16 @@
 					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last30Days.sessionAverageSeconds)}
 					</p>
+					{#if data.activity.calibration?.shouldSuggest}
+						<div class="mt-1.5">
+							<DurationCalibrationHint
+								calibration={data.activity.calibration}
+								variant="button"
+								disabled={calibrating}
+								onApply={(mins) => void handleCalibrateEstimate(mins)}
+							/>
+						</div>
+					{/if}
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_daily_avg()}</p>
@@ -397,7 +470,11 @@
 		<div>
 			<SessionHistoryTable
 				activityId={data.activity.id}
-				sessions={data.activity.sessions}
+				sessions={displayedSessions}
+				totalCount={totalSessionCount}
+				hasMore={hasMoreSessions}
+				loadingMore={loadingMoreSessions}
+				onLoadMore={() => void loadMoreSessions()}
 				{nowMs}
 				onEdit={(s) => {
 					editingSession = s;

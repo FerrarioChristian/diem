@@ -7,8 +7,8 @@ import { listActiveRoutineTimers } from '#lib/server/services/routine-timer.serv
 import { getUserAiSettingsView } from '#lib/server/services/ai-settings.service.js';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, routines } from '#lib/server/db/schema.js';
-import { evaluateRoutine } from '#lib/server/domain/recurrence.js';
-import { toLocalDateString } from '#lib/utils/date.js';
+import { evaluateRoutine } from '#lib/domain/recurrence.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	if (!locals.user) {
@@ -31,6 +31,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					recurrenceType: routines.recurrenceType,
 					frequencyDays: routines.frequencyDays,
 					targetDaysOfWeek: routines.targetDaysOfWeek,
+					targetDayOfMonth: routines.targetDayOfMonth,
 					lastCompletedDate: routines.lastCompletedDate,
 					postponedUntil: routines.postponedUntil,
 					skippedUntil: routines.skippedUntil,
@@ -45,8 +46,12 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					id: activities.id,
 					name: activities.name,
 					focusLevel: activities.focusLevel,
+					categoryId: activities.categoryId,
 					categoryName: categories.name,
-					categoryIcon: categories.icon
+					categoryColor: categories.color,
+					categoryIcon: categories.icon,
+					defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
+					isFavorite: activities.isFavorite
 				})
 				.from(activities)
 				.leftJoin(categories, eq(activities.categoryId, categories.id))
@@ -55,7 +60,12 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 			getUserAiSettingsView(locals.user.id)
 		]);
 
-	const todayStr = toLocalDateString(new Date(), locals.user.timezone);
+	const todayStr = resolveActiveDay(
+		new Date(),
+		locals.user.timezone,
+		locals.user.wakeTime,
+		locals.user.bedTime
+	).activeDateStr;
 	const dueRoutinesCount = userRoutines.filter(
 		(r) => evaluateRoutine(r, todayStr).isDueOrOverdue
 	).length;

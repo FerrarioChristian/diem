@@ -78,6 +78,27 @@
       "when": 1797874352618,
       "tag": "0010_unified_active_timers",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798150552087,
+      "tag": "0011_indexes_and_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798235320923,
+      "tag": "0012_session_focus_quality",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798249300184,
+      "tag": "0013_todos_and_monthly_recurrence",
+      "breakpoints": true
     }
   ]
 }

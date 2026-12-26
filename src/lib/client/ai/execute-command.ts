@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner';
 import type { IntentRouterAction } from '#lib/domain/ai/intent-router.js';
 import * as m from '#lib/paraglide/messages.js';
 import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
-import { postJson } from '#lib/utils/toast.js';
+import { postJson } from '#lib/client/toast.js';
 
 export interface ExecuteRoutedCommandParams {
 	action: IntentRouterAction;

@@ -1,0 +1,2 @@
+ALTER TABLE "activity_sessions" ADD COLUMN "focus_quality" smallint;--> statement-breakpoint
+ALTER TABLE "activity_sessions" ADD CONSTRAINT "activity_sessions_focus_quality_chk" CHECK ("activity_sessions"."focus_quality" IS NULL OR ("activity_sessions"."focus_quality" >= 1 AND "activity_sessions"."focus_quality" <= 3));

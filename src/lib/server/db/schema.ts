@@ -19,11 +19,16 @@ import {
 
 export const goalPeriodEnum = pgEnum('goal_period', ['WEEKLY', 'MONTHLY']);
 export const goalTypeEnum = pgEnum('goal_type', ['TARGET', 'LIMIT']);
-export const recurrenceTypeEnum = pgEnum('recurrence_type', ['DAYS_INTERVAL', 'WEEKLY_DAYS']);
+export const recurrenceTypeEnum = pgEnum('recurrence_type', [
+	'DAYS_INTERVAL',
+	'WEEKLY_DAYS',
+	'MONTHLY_DATE'
+]);
 export const dailyPlanTypeEnum = pgEnum('daily_plan_type', ['WORK_TARGET', 'EVENT', 'PERSONAL']);
 export const focusLevelEnum = pgEnum('focus_level', ['LOW', 'MEDIUM', 'HIGH']);
 export const timeSlotEnum = pgEnum('time_slot', ['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE']);
 export const todoStatusEnum = pgEnum('todo_status', ['OPEN', 'IN_PROGRESS', 'DONE']);
+export const todoPriorityEnum = pgEnum('todo_priority', ['LOW', 'NORMAL', 'HIGH']);
 export const timerModeEnum = pgEnum('timer_mode', ['stopwatch', 'countdown']);
 export const timerTargetTypeEnum = pgEnum('timer_target_type', [
 	'ACTIVITY',
@@ -63,7 +68,10 @@ export const authSessions = pgTable(
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [index('auth_sessions_user_id_idx').on(t.userId)]
+	(t) => [
+		index('auth_sessions_user_id_idx').on(t.userId),
+		index('auth_sessions_expires_at_idx').on(t.expiresAt)
+	]
 );
 
 export const apiTokens = pgTable(
@@ -116,10 +124,7 @@ export const categories = pgTable(
 		icon: text('icon').notNull().default('folder'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [
-		uniqueIndex('categories_user_name_uidx').on(t.userId, t.name),
-		index('categories_user_id_idx').on(t.userId)
-	]
+	(t) => [uniqueIndex('categories_user_name_uidx').on(t.userId, t.name)]
 );
 
 export const tags = pgTable(
@@ -133,10 +138,7 @@ export const tags = pgTable(
 		color: text('color').notNull().default('slate'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [
-		uniqueIndex('tags_user_name_uidx').on(t.userId, t.name),
-		index('tags_user_id_idx').on(t.userId)
-	]
+	(t) => [uniqueIndex('tags_user_name_uidx').on(t.userId, t.name)]
 );
 
 export const activities = pgTable(
@@ -178,8 +180,10 @@ export const activityTodos = pgTable(
 		title: text('title').notNull(),
 		notes: text('notes'),
 		status: todoStatusEnum('status').notNull().default('OPEN'),
+		priority: todoPriorityEnum('priority').notNull().default('NORMAL'),
 		estimatedMinutes: integer('estimated_minutes'),
 		plannedDate: date('planned_date', { mode: 'string' }),
+		dueDate: date('due_date', { mode: 'string' }),
 		timeSlot: timeSlotEnum('time_slot').notNull().default('FLEXIBLE'),
 		preferredTime: text('preferred_time'),
 		allowOverlap: boolean('allow_overlap').notNull().default(false),
@@ -194,8 +198,25 @@ export const activityTodos = pgTable(
 			sql`${t.estimatedMinutes} IS NULL OR ${t.estimatedMinutes} > 0`
 		),
 		index('activity_todos_user_planned_idx').on(t.userId, t.plannedDate),
+		index('activity_todos_user_due_idx').on(t.userId, t.dueDate),
+		index('activity_todos_user_status_idx').on(t.userId, t.status),
+		index('activity_todos_user_completed_at_idx').on(t.userId, t.completedAt),
 		index('activity_todos_activity_status_idx').on(t.activityId, t.status, t.sortOrder)
 	]
+);
+
+export const activityTodoChecklistItems = pgTable(
+	'activity_todo_checklist_items',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		todoId: uuid('todo_id')
+			.notNull()
+			.references(() => activityTodos.id, { onDelete: 'cascade' }),
+		label: text('label').notNull(),
+		completed: boolean('completed').notNull().default(false),
+		sortOrder: integer('sort_order').notNull().default(0)
+	},
+	(t) => [index('activity_todo_checklist_todo_order_idx').on(t.todoId, t.sortOrder)]
 );
 
 export const activitySessions = pgTable(
@@ -210,6 +231,7 @@ export const activitySessions = pgTable(
 		todoId: uuid('todo_id').references(() => activityTodos.id, { onDelete: 'set null' }),
 		startAt: timestamp('start_at', { withTimezone: true }).notNull(),
 		endAt: timestamp('end_at', { withTimezone: true }),
+		focusQuality: smallint('focus_quality'),
 		notes: text('notes'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -224,7 +246,15 @@ export const activitySessions = pgTable(
 			'activity_sessions_valid_range_chk',
 			sql`${t.endAt} IS NULL OR ${t.endAt} >= ${t.startAt}`
 		),
+		check(
+			'activity_sessions_focus_quality_chk',
+			sql`${t.focusQuality} IS NULL OR (${t.focusQuality} >= 1 AND ${t.focusQuality} <= 3)`
+		),
+		index('activity_sessions_user_active_idx')
+			.on(t.userId)
+			.where(sql`${t.endAt} IS NULL`),
 		index('activity_sessions_user_start_idx').on(t.userId, t.startAt),
+		index('activity_sessions_user_end_idx').on(t.userId, t.endAt),
 		index('activity_sessions_activity_start_idx').on(t.activityId, t.startAt),
 		index('activity_sessions_todo_id_idx').on(t.todoId),
 		index('activity_sessions_plan_item_id_idx').on(t.planItemId)
@@ -251,7 +281,9 @@ export const goals = pgTable(
 			'goals_single_scope_chk',
 			sql`NOT (${t.categoryId} IS NOT NULL AND ${t.activityId} IS NOT NULL)`
 		),
-		index('goals_user_id_idx').on(t.userId)
+		index('goals_user_id_idx').on(t.userId),
+		index('goals_category_id_idx').on(t.categoryId),
+		index('goals_activity_id_idx').on(t.activityId)
 	]
 );
 
@@ -272,7 +304,8 @@ export const routineGroups = pgTable(
 	},
 	(t) => [
 		uniqueIndex('routine_groups_user_name_uidx').on(t.userId, t.name),
-		index('routine_groups_user_order_idx').on(t.userId, t.sortOrder)
+		index('routine_groups_user_order_idx').on(t.userId, t.sortOrder),
+		index('routine_groups_category_id_idx').on(t.categoryId)
 	]
 );
 
@@ -295,6 +328,7 @@ export const routines = pgTable(
 		recurrenceType: recurrenceTypeEnum('recurrence_type').notNull().default('DAYS_INTERVAL'),
 		frequencyDays: integer('frequency_days'),
 		targetDaysOfWeek: smallint('target_days_of_week').array(),
+		targetDayOfMonth: smallint('target_day_of_month'),
 		lastCompletedAt: timestamp('last_completed_at', { withTimezone: true }),
 		lastCompletedDate: date('last_completed_date', { mode: 'string' }),
 		postponedUntil: date('postponed_until', { mode: 'string' }),
@@ -309,7 +343,17 @@ export const routines = pgTable(
 			'routines_frequency_positive_chk',
 			sql`${t.frequencyDays} IS NULL OR ${t.frequencyDays} > 0`
 		),
-		index('routines_user_archived_idx').on(t.userId, t.archivedAt)
+		check(
+			'routines_target_day_of_month_chk',
+			sql`${t.targetDayOfMonth} IS NULL OR (${t.targetDayOfMonth} >= 1 AND ${t.targetDayOfMonth} <= 31)`
+		),
+		check(
+			'routines_recurrence_consistency_chk',
+			sql`(${t.recurrenceType}::text = 'DAYS_INTERVAL' AND ${t.frequencyDays} IS NOT NULL) OR (${t.recurrenceType}::text = 'WEEKLY_DAYS' AND ${t.targetDaysOfWeek} IS NOT NULL AND cardinality(${t.targetDaysOfWeek}) > 0) OR (${t.recurrenceType}::text = 'MONTHLY_DATE' AND ${t.targetDayOfMonth} IS NOT NULL AND ${t.targetDayOfMonth} >= 1 AND ${t.targetDayOfMonth} <= 31)`
+		),
+		index('routines_user_archived_idx').on(t.userId, t.archivedAt),
+		index('routines_category_id_idx').on(t.categoryId),
+		index('routines_activity_id_idx').on(t.activityId)
 	]
 );
 
@@ -396,8 +440,14 @@ export const routineCompletions = pgTable(
 		)
 	},
 	(t) => [
+		check(
+			'routine_completions_duration_nonneg_chk',
+			sql`${t.actualDurationSeconds} IS NULL OR ${t.actualDurationSeconds} >= 0`
+		),
 		index('routine_completions_user_date_idx').on(t.userId, t.completedDate),
-		index('routine_completions_routine_completed_idx').on(t.routineId, t.completedAt)
+		index('routine_completions_user_completed_at_idx').on(t.userId, t.completedAt),
+		index('routine_completions_routine_completed_idx').on(t.routineId, t.completedAt),
+		index('routine_completions_linked_session_idx').on(t.linkedActivitySessionId)
 	]
 );
 
@@ -426,7 +476,9 @@ export const dailyPlanItems = pgTable(
 			'daily_plan_items_planned_positive_chk',
 			sql`${t.plannedMinutes} IS NULL OR ${t.plannedMinutes} > 0`
 		),
-		index('daily_plan_items_user_date_order_idx').on(t.userId, t.date, t.sortOrder)
+		index('daily_plan_items_user_date_order_idx').on(t.userId, t.date, t.sortOrder),
+		index('daily_plan_items_activity_id_idx').on(t.activityId),
+		index('daily_plan_items_category_id_idx').on(t.categoryId)
 	]
 );
 
@@ -503,8 +555,7 @@ export const sleepLogs = pgTable(
 		check(
 			'sleep_logs_quality_range_chk',
 			sql`${t.quality} IS NULL OR (${t.quality} >= 1 AND ${t.quality} <= 5)`
-		),
-		index('sleep_logs_user_date_idx').on(t.userId, t.date)
+		)
 	]
 );
 
@@ -692,6 +743,8 @@ export type GoalType = (typeof goalTypeEnum.enumValues)[number];
 export type FocusLevel = (typeof focusLevelEnum.enumValues)[number];
 export type TimeSlot = (typeof timeSlotEnum.enumValues)[number];
 export type TodoStatus = (typeof todoStatusEnum.enumValues)[number];
+export type TodoPriority = (typeof todoPriorityEnum.enumValues)[number];
+export type ActivityTodoChecklistItem = typeof activityTodoChecklistItems.$inferSelect;
 export type RoutineGroup = typeof routineGroups.$inferSelect;
 export type NewRoutineGroup = typeof routineGroups.$inferInsert;
 export type Routine = typeof routines.$inferSelect;

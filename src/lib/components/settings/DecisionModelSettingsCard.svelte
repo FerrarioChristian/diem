@@ -85,6 +85,9 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					override: {
+						useCustom:
+							Boolean(apiKeyDraft.trim() || model.trim()) ||
+							aiAssistant.settings.decision.useCustom,
 						apiKey: apiKeyDraft.trim() || undefined,
 						model: model.trim() || undefined
 					}

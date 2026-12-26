@@ -7,7 +7,7 @@ import {
 	getCascadeCandidates,
 	type SchedulableItem
 } from '../../src/lib/domain/schedule-reorder.js';
-import { detectTimeBlockOverlaps } from '../../src/lib/server/domain/planner.js';
+import { detectTimeBlockOverlaps } from '#lib/domain/planner.js';
 
 function makeItem(
 	id: string,

@@ -5,7 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { createModalKeymap } from '#lib/shortcuts/dialog.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 

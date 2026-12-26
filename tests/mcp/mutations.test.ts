@@ -9,7 +9,7 @@ import {
 	sleepLogs
 } from '#lib/server/db/schema.js';
 import { listActivitiesWithSummary } from '#lib/server/services/activity.service.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { addDays, toLocalDateString } from '#lib/utils/date.js';
 import { rpcCall, withMcpTestClient } from './helpers.js';
 

@@ -19,7 +19,7 @@
 	import TagPicker, { type TagOption } from '#lib/components/shared/TagPicker.svelte';
 	import type { AiSuggestFieldsResponse } from '#lib/schemas/ai.js';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import {
 		FOCUS_LEVELS,
 		FOCUS_LEVEL_META,
@@ -27,7 +27,7 @@
 		TIME_SLOT_META,
 		type FocusLevel,
 		type TimeSlot
-	} from '#lib/utils/focus.js';
+	} from '#lib/ui/focus.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -73,9 +73,10 @@
 	let timeSlot = $state<TimeSlot>('FLEXIBLE');
 	let preferredTime = $state('');
 	let estimatedMinutes = $state(10);
-	let recurrenceType = $state<'DAYS_INTERVAL' | 'WEEKLY_DAYS'>('DAYS_INTERVAL');
+	let recurrenceType = $state<'DAYS_INTERVAL' | 'WEEKLY_DAYS' | 'MONTHLY_DATE'>('DAYS_INTERVAL');
 	let frequencyDays = $state(7);
 	let selectedWeekdays = $state<number[]>([1]);
+	let targetDayOfMonth = $state(1);
 	let activityId = $state('__none__');
 	let checklistItems = $state<string[]>([]);
 	let tagNames = $state<string[]>([]);
@@ -84,6 +85,7 @@
 	let formEl = $state<HTMLFormElement | undefined>(undefined);
 	let intervalBtnEl = $state<HTMLButtonElement | null>(null);
 	let weeklyBtnEl = $state<HTMLButtonElement | null>(null);
+	let monthlyBtnEl = $state<HTMLButtonElement | null>(null);
 
 	function applyFormSuggestions(res: AiSuggestFieldsResponse): string[] {
 		const applied: string[] = [];
@@ -145,8 +147,9 @@
 		...activities.map((act) => ({ value: act.id, label: act.name }))
 	]);
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
+		if (open && !wasOpen) {
 			if (editing) {
 				name = editing.name;
 				description = editing.description ?? '';
@@ -162,6 +165,7 @@
 				recurrenceType = editing.recurrenceType;
 				frequencyDays = editing.frequencyDays ?? 7;
 				selectedWeekdays = editing.targetDaysOfWeek?.length ? [...editing.targetDaysOfWeek] : [1];
+				targetDayOfMonth = editing.targetDayOfMonth ?? 1;
 				activityId = editing.activityId || '__none__';
 				checklistItems = editing.checklistItems.map((i) => i.label);
 				tagNames = editing.tags.map((t) => t.name);
@@ -180,12 +184,14 @@
 				recurrenceType = 'DAYS_INTERVAL';
 				frequencyDays = 7;
 				selectedWeekdays = [1, 4];
+				targetDayOfMonth = 1;
 				activityId = '__none__';
 				checklistItems = [];
 				tagNames = [];
 			}
 			newStepText = '';
 		}
+		wasOpen = open;
 	});
 
 	function handlePickGroup(val: string) {
@@ -268,6 +274,9 @@
 			<input type="hidden" name="timeSlot" value={timeSlot} />
 			<input type="hidden" name="recurrenceType" value={recurrenceType} />
 			<input type="hidden" name="targetDaysOfWeek" value={JSON.stringify(selectedWeekdays)} />
+			{#if recurrenceType === 'MONTHLY_DATE'}
+				<input type="hidden" name="targetDayOfMonth" value={targetDayOfMonth} />
+			{/if}
 			<input type="hidden" name="checklistItems" value={JSON.stringify(checklistItems)} />
 
 			<div class="space-y-1.5">
@@ -400,14 +409,16 @@
 							</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each FOCUS_LEVELS as lvl (lvl)}
-								<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-									<span class="flex items-center gap-2">
-										<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-										{FOCUS_LEVEL_META[lvl].label}
-									</span>
-								</Select.Item>
-							{/each}
+							<Select.Group>
+								{#each FOCUS_LEVELS as lvl (lvl)}
+									<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+										<span class="flex items-center gap-2">
+											<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+											{FOCUS_LEVEL_META[lvl].label}
+										</span>
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -419,9 +430,11 @@
 							<span data-slot="select-value">{selectedTimeSlotLabel}</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each TIME_SLOTS as slot (slot)}
-								<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-							{/each}
+							<Select.Group>
+								{#each TIME_SLOTS as slot (slot)}
+									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -468,12 +481,17 @@
 					onkeydown={(e) =>
 						handleRovingRadioKeydown(
 							e,
-							['DAYS_INTERVAL', 'WEEKLY_DAYS'] as const,
+							['DAYS_INTERVAL', 'WEEKLY_DAYS', 'MONTHLY_DATE'] as const,
 							recurrenceType,
 							(next) => (recurrenceType = next),
-							(val) => (val === 'DAYS_INTERVAL' ? intervalBtnEl : weeklyBtnEl)
+							(val) =>
+								val === 'DAYS_INTERVAL'
+									? intervalBtnEl
+									: val === 'WEEKLY_DAYS'
+										? weeklyBtnEl
+										: monthlyBtnEl
 						)}
-					class="grid grid-cols-2 gap-2"
+					class="grid grid-cols-3 gap-1.5"
 				>
 					<Button
 						bind:ref={intervalBtnEl}
@@ -499,6 +517,18 @@
 					>
 						{m.routines_recurrence_weekly()}
 					</Button>
+					<Button
+						bind:ref={monthlyBtnEl}
+						type="button"
+						role="radio"
+						aria-checked={recurrenceType === 'MONTHLY_DATE'}
+						tabindex={recurrenceType === 'MONTHLY_DATE' ? 0 : -1}
+						variant={recurrenceType === 'MONTHLY_DATE' ? 'default' : 'outline'}
+						size="sm"
+						onclick={() => (recurrenceType = 'MONTHLY_DATE')}
+					>
+						{m.routines_recurrence_monthly()}
+					</Button>
 				</div>
 
 				{#if recurrenceType === 'DAYS_INTERVAL'}
@@ -515,6 +545,21 @@
 							required
 							bind:value={frequencyDays}
 						/>
+					</div>
+				{:else if recurrenceType === 'MONTHLY_DATE'}
+					<div class="space-y-1 pt-1">
+						<Label for="rt-month-day" class="text-sm text-muted-foreground">
+							{m.routines_day_of_month_label()}
+						</Label>
+						<Input
+							id="rt-month-day"
+							type="number"
+							min={1}
+							max={31}
+							required
+							bind:value={targetDayOfMonth}
+						/>
+						<p class="text-xs text-muted-foreground">{m.routines_day_of_month_hint()}</p>
 					</div>
 				{:else}
 					<div class="space-y-1.5 pt-1">

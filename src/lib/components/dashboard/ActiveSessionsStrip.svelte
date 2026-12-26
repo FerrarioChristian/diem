@@ -1,19 +1,24 @@
 <script lang="ts">
-	import Play from '@lucide/svelte/icons/play';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+	import Check from '@lucide/svelte/icons/check';
+	import Coffee from '@lucide/svelte/icons/coffee';
 	import Pause from '@lucide/svelte/icons/pause';
+	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
 	import Timer from '@lucide/svelte/icons/timer';
-	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
-	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { formatClock, formatMinSec } from '#lib/utils/duration.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { isTimerForgotten } from '#lib/domain/timer.js';
+	import { formatClock, formatDuration, formatMinSec } from '#lib/utils/duration.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import {
+		getRoutineTargetKey,
+		getSessionTargetKey,
+		timerDialog
+	} from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { ActiveSessionView } from '#lib/server/services/session.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -29,7 +34,102 @@
 
 {#if totalActiveCount > 0}
 	{@const nowMs = liveClock.nowMs}
-	<section class="space-y-1.5">
+	{@const forgottenSessions = sessions.filter(
+		(s) =>
+			!timerFlow.isForgottenDismissed(s.id) &&
+			isTimerForgotten(timerFlow.getSessionSnapshot(s, nowMs).elapsedSeconds)
+	)}
+	{@const forgottenRoutines = routineTimer.activeTimers.filter(
+		(rt) =>
+			!timerFlow.isForgottenDismissed(rt.id) &&
+			isTimerForgotten(routineTimer.getElapsedSeconds(rt, nowMs))
+	)}
+	<section class="space-y-2">
+		{#each forgottenSessions as s (s.id)}
+			{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+			<Alert.Root class="border-amber-500/40 bg-amber-500/10">
+				<AlertTriangle class="size-4 text-amber-600 dark:text-amber-400" />
+				<Alert.Title>{m.timer_forgotten_title()}</Alert.Title>
+				<Alert.Description class="space-y-2">
+					<p>
+						{m.timer_forgotten_desc({
+							name: s.activityName,
+							duration: formatDuration(snap.elapsedSeconds)
+						})}
+					</p>
+					<div class="flex flex-wrap items-center gap-1.5">
+						<Button
+							size="xs"
+							variant="default"
+							disabled={timerFlow.busy}
+							onclick={() => timerFlow.requestStop(s, { adjustDuration: true })}
+						>
+							{m.timer_forgotten_fix_stop()}
+						</Button>
+						<Button
+							size="xs"
+							variant="outline"
+							class="text-destructive hover:text-destructive"
+							disabled={timerFlow.busy}
+							onclick={() => {
+								timerDialog.clearPomodoroForSession(s);
+								void timerFlow.discardSession(s);
+							}}
+						>
+							{m.timer_discard()}
+						</Button>
+						<Button size="xs" variant="ghost" onclick={() => timerFlow.dismissForgotten(s.id)}>
+							{m.timer_forgotten_ignore()}
+						</Button>
+					</div>
+				</Alert.Description>
+			</Alert.Root>
+		{/each}
+
+		{#each forgottenRoutines as rt (rt.id)}
+			{@const elapsed = routineTimer.getElapsedSeconds(rt, nowMs)}
+			<Alert.Root class="border-amber-500/40 bg-amber-500/10">
+				<AlertTriangle class="size-4 text-amber-600 dark:text-amber-400" />
+				<Alert.Title>{m.timer_forgotten_title()}</Alert.Title>
+				<Alert.Description class="space-y-2">
+					<p>
+						{m.timer_forgotten_desc({
+							name: rt.routineName,
+							duration: formatDuration(elapsed)
+						})}
+					</p>
+					<div class="flex flex-wrap items-center gap-1.5">
+						<Button
+							size="xs"
+							variant="default"
+							disabled={routineTimer.busyRoutineId === rt.routineId}
+							onclick={() => {
+								timerDialog.clearPomodoroForRoutine(rt.routineId);
+								void routineTimer.complete(rt.routineId, Math.max(1, rt.estimatedMinutes) * 60);
+							}}
+						>
+							{m.timer_forgotten_complete_estimate({ minutes: String(rt.estimatedMinutes) })}
+						</Button>
+						<Button
+							size="xs"
+							variant="outline"
+							class="text-destructive hover:text-destructive"
+							disabled={routineTimer.busyRoutineId === rt.routineId}
+							onclick={() => {
+								timerDialog.clearPomodoroForRoutine(rt.routineId);
+								void routineTimer.discard(rt.routineId);
+							}}
+						>
+							{m.timer_discard()}
+						</Button>
+						<Button size="xs" variant="ghost" onclick={() => timerFlow.dismissForgotten(rt.id)}>
+							{m.timer_forgotten_ignore()}
+						</Button>
+					</div>
+				</Alert.Description>
+			</Alert.Root>
+		{/each}
+
 		<div class="flex items-center gap-1.5">
 			<span class="size-1.5 animate-pulse rounded-full bg-emerald-500"></span>
 			<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -39,19 +139,21 @@
 
 		<div class="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
 			{#each sessions as s (s.id)}
-				{@const color = getCategoryColor(s.categoryColor)}
 				{@const focus = getFocusMeta(s.focusLevel)}
 				{@const snap = timerFlow.getSessionSnapshot(s, nowMs)}
+				{@const pomo = timerDialog.getPomodoroForSession(s)}
+				{@const breakSnap = timerDialog.getBreakSnapshotForMeta(pomo, nowMs)}
 				{@const isCountdown = s.mode === 'countdown' && s.targetSeconds !== null}
-				<Card.Root
-					class="gap-0 py-0 {snap.status === 'completed'
-						? 'bg-amber-500/5 ring-amber-500/40'
-						: snap.status === 'paused'
-							? 'bg-muted/30 ring-border'
-							: 'bg-emerald-500/5 ring-emerald-500/35'}"
+				{@const barPercent = breakSnap
+					? breakSnap.progressPercent
+					: isCountdown
+						? snap.progressPercent
+						: 0}
+				<div
+					class="relative overflow-hidden rounded-xl border border-border bg-card transition-colors"
 				>
-					<Card.Content class="flex items-center justify-between gap-2.5 px-3.5 py-2">
-						<div class="min-w-0 flex-1">
+					<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<div class="flex items-center gap-1.5">
 								<span class="size-1.5 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
 								></span>
@@ -65,60 +167,100 @@
 								{:else}
 									<span class="truncate text-sm font-medium">{s.activityName}</span>
 								{/if}
-								{#if s.categoryName}
-									<Badge
-										variant="outline"
-										class="hidden h-4.5 px-1.5 text-xs font-normal sm:inline-flex {color.badgeClass}"
-									>
-										{s.categoryName}
-									</Badge>
+								{#if s.todoTitle}
+									<span class="truncate text-xs text-muted-foreground">· {s.todoTitle}</span>
 								{/if}
 							</div>
-							<div class="mt-0.5 flex items-center gap-2 text-xs">
-								<span
-									class="font-semibold tabular-nums {snap.status === 'paused'
-										? 'text-muted-foreground'
-										: 'text-emerald-700 dark:text-emerald-300'}"
+
+							<div class="flex items-center gap-2 text-xs">
+								<button
+									type="button"
+									onclick={() => timerDialog.openForActiveSession(s)}
+									class="inline-flex items-center gap-1.5 font-medium tabular-nums hover:underline {breakSnap
+										? 'text-emerald-600 dark:text-emerald-400'
+										: snap.status === 'completed'
+											? 'text-amber-600 dark:text-amber-400'
+											: snap.status === 'paused'
+												? 'text-muted-foreground'
+												: 'text-foreground'}"
+									title={m.timer_dialog_title()}
 								>
-									{formatClock(snap.elapsedSeconds)}
-								</span>
-								{#if snap.status === 'paused'}
-									<span class="text-muted-foreground">{m.active_sessions_paused()}</span>
-								{/if}
-								{#if isCountdown}
-									<button
-										type="button"
-										onclick={() => pomodoro.openForSession(s)}
-										class="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
-										title={m.timer_open_pomodoro()}
-									>
-										<Timer class="size-3" />
-										{snap.remainingSeconds > 0
-											? m.active_sessions_pomo_left({ time: formatMinSec(snap.remainingSeconds) })
-											: m.active_sessions_block_complete()}
-									</button>
-								{/if}
-								{#if s.todoTitle}
-									<span class="truncate text-muted-foreground">· {s.todoTitle}</span>
+									{#if breakSnap}
+										<Coffee class="size-3 shrink-0" />
+										<span>
+											{m.timer_break_label()}
+											{breakSnap.remainingSeconds > 0
+												? formatMinSec(breakSnap.remainingSeconds)
+												: m.common_done()}
+										</span>
+									{:else if isCountdown}
+										<Timer class="size-3 shrink-0 text-amber-500" />
+										<span>
+											{snap.remainingSeconds > 0
+												? snap.remainingSeconds >= 3600
+													? formatClock(snap.remainingSeconds)
+													: formatMinSec(snap.remainingSeconds)
+												: m.active_sessions_times_up()}
+										</span>
+									{:else}
+										<span>{formatClock(snap.elapsedSeconds)}</span>
+									{/if}
+								</button>
+
+								{#if pomo}
+									<span class="text-muted-foreground tabular-nums">
+										· {pomo.totalCycles
+											? `${pomo.currentCycle}/${pomo.totalCycles}`
+											: m.pomodoro_cycle_open({ current: String(pomo.currentCycle) })}
+									</span>
+								{:else if snap.status === 'paused'}
+									<span class="text-muted-foreground">· {m.active_sessions_paused()}</span>
 								{/if}
 							</div>
 						</div>
 
-						<div class="flex items-center gap-1">
-							<Button
-								variant="outline"
-								size="icon-xs"
-								disabled={timerFlow.busy}
-								onclick={() => timerFlow.togglePauseSession(s)}
-								aria-label={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
-								title={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
-							>
-								{#if snap.status === 'paused'}
-									<Play class="size-3 fill-current" />
-								{:else}
-									<Pause class="size-3" />
-								{/if}
-							</Button>
+						<div class="flex shrink-0 items-center gap-1">
+							{#if pomo}
+								<Button
+									variant="outline"
+									size="icon-xs"
+									disabled={timerFlow.busy || timerDialog.busy}
+									onclick={() => {
+										const key = getSessionTargetKey(s);
+										if (breakSnap) {
+											void timerDialog.startNextPomodoroCycleForKey(key);
+										} else {
+											timerDialog.startPomodoroBreakForKey(key);
+										}
+									}}
+									aria-label={breakSnap ? m.pomodoro_resume() : m.pomodoro_pause()}
+									title={breakSnap
+										? m.timer_next_cycle_btn({ next: String(pomo.currentCycle + 1) })
+										: m.timer_break_tooltip({ minutes: String(pomo.breakMinutes) })}
+								>
+									{#if breakSnap}
+										<Play class="size-3 fill-current" />
+									{:else}
+										<Coffee class="size-3" />
+									{/if}
+								</Button>
+							{:else}
+								<Button
+									variant="outline"
+									size="icon-xs"
+									disabled={timerFlow.busy}
+									onclick={() => timerFlow.togglePauseSession(s)}
+									aria-label={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+									title={snap.status === 'paused' ? m.pomodoro_resume() : m.pomodoro_pause()}
+								>
+									{#if snap.status === 'paused'}
+										<Play class="size-3 fill-current" />
+									{:else}
+										<Pause class="size-3" />
+									{/if}
+								</Button>
+							{/if}
+
 							<Button
 								variant="destructive"
 								size="xs"
@@ -129,83 +271,131 @@
 								{m.activities_stop()}
 							</Button>
 						</div>
-					</Card.Content>
-				</Card.Root>
+					</div>
+
+					{#if isCountdown || breakSnap}
+						<div class="h-0.5 w-full bg-muted/70">
+							<div
+								class="h-full transition-[width] duration-500 {breakSnap
+									? 'bg-emerald-500'
+									: 'bg-amber-500'}"
+								style="width: {barPercent}%"
+							></div>
+						</div>
+					{/if}
+				</div>
 			{/each}
 
 			{#each routineTimer.activeTimers as rt (rt.routineId)}
 				{@const focus = getFocusMeta(rt.focusLevel)}
-				{@const status = routineTimer.getStatus(rt)}
-				{@const elapsed = routineTimer.getElapsedSeconds(rt)}
-				{@const remaining = routineTimer.getRemainingSeconds(rt)}
-				<Card.Root
-					class="gap-0 py-0 {status === 'completed'
-						? 'bg-amber-500/5 ring-amber-500/40'
-						: status === 'paused'
-							? 'bg-muted/30 ring-border'
-							: 'bg-emerald-500/5 ring-emerald-500/35'}"
+				{@const snap = routineTimer.getSnapshot(rt, nowMs)}
+				{@const pomo = timerDialog.getPomodoroForRoutine(rt.routineId)}
+				{@const breakSnap = timerDialog.getBreakSnapshotForMeta(pomo, nowMs)}
+				{@const isCountdown = rt.mode === 'countdown'}
+				{@const barPercent = breakSnap
+					? breakSnap.progressPercent
+					: isCountdown
+						? snap.progressPercent
+						: 0}
+				<div
+					class="relative overflow-hidden rounded-xl border border-border bg-card transition-colors"
 				>
-					<Card.Content class="flex items-center justify-between gap-2 px-3.5 py-2">
-						<div class="min-w-0 flex-1">
+					<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<div class="flex items-center gap-1.5">
 								<span class="size-1.5 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
 								></span>
 								<button
 									type="button"
-									onclick={() => routineTimer.openActiveById(rt.routineId)}
+									onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
 									class="truncate text-left text-sm font-medium hover:underline"
 									title={m.timer_open_routine()}
 								>
 									{rt.routineName}
 								</button>
-								<Badge
-									variant="outline"
-									class="hidden h-4.5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground sm:inline-flex"
-								>
-									{m.active_sessions_routine_badge()}
-								</Badge>
 							</div>
-							<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+
+							<div class="flex items-center gap-2 text-xs">
 								<button
 									type="button"
-									onclick={() => routineTimer.openActiveById(rt.routineId)}
-									class="font-semibold tabular-nums hover:underline {status === 'running'
-										? 'text-emerald-700 dark:text-emerald-300'
-										: 'text-muted-foreground'}"
+									onclick={() => timerDialog.openForActiveRoutine(rt.routineId)}
+									class="inline-flex items-center gap-1.5 font-medium tabular-nums hover:underline {breakSnap
+										? 'text-emerald-600 dark:text-emerald-400'
+										: snap.status === 'completed'
+											? 'text-amber-600 dark:text-amber-400'
+											: snap.status === 'paused'
+												? 'text-muted-foreground'
+												: 'text-foreground'}"
 								>
-									{formatClock(elapsed)}
+									{#if breakSnap}
+										<Coffee class="size-3 shrink-0" />
+										<span>
+											{m.timer_break_label()}
+											{breakSnap.remainingSeconds > 0
+												? formatMinSec(breakSnap.remainingSeconds)
+												: m.common_done()}
+										</span>
+									{:else if isCountdown}
+										<Timer class="size-3 shrink-0 text-amber-500" />
+										<span>
+											{snap.remainingSeconds > 0
+												? snap.remainingSeconds >= 3600
+													? formatClock(snap.remainingSeconds)
+													: formatMinSec(snap.remainingSeconds)
+												: m.active_sessions_times_up()}
+										</span>
+									{:else}
+										<span>{formatClock(snap.elapsedSeconds)}</span>
+									{/if}
 								</button>
-								{#if rt.mode === 'countdown'}
-									<button
-										type="button"
-										onclick={() => routineTimer.openActiveById(rt.routineId)}
-										class="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 tabular-nums hover:bg-amber-500/25 dark:text-amber-300"
-										title={m.timer_open_routine_countdown()}
-									>
-										<Timer class="size-3" />
-										{status === 'completed'
-											? m.active_sessions_times_up()
-											: m.active_sessions_pomo_left({ time: formatMinSec(remaining) })}
-									</button>
-								{:else if status === 'paused'}
-									<span class="text-xs text-muted-foreground">{m.active_sessions_paused()}</span>
-								{/if}
-								{#if rt.checklistItems.length > 0}
-									<span class="text-xs text-muted-foreground tabular-nums">
+
+								{#if pomo}
+									<span class="text-muted-foreground tabular-nums">
+										· {pomo.totalCycles
+											? `${pomo.currentCycle}/${pomo.totalCycles}`
+											: m.pomodoro_cycle_open({ current: String(pomo.currentCycle) })}
+									</span>
+								{:else if rt.checklistItems.length > 0}
+									<span class="text-muted-foreground tabular-nums">
 										· {rt.checkedItemIds.length}/{rt.checklistItems.length}
 									</span>
-								{:else if rt.activityName}
-									<span class="truncate text-muted-foreground">· {rt.activityName}</span>
+								{:else if snap.status === 'paused'}
+									<span class="text-muted-foreground">· {m.active_sessions_paused()}</span>
 								{/if}
 							</div>
 						</div>
 
 						<div class="flex shrink-0 items-center gap-1">
+							{#if pomo}
+								<Button
+									variant="outline"
+									size="icon-xs"
+									disabled={routineTimer.busyRoutineId === rt.routineId}
+									onclick={() => {
+										const key = getRoutineTargetKey(rt.routineId);
+										if (breakSnap) {
+											void timerDialog.startNextPomodoroCycleForKey(key);
+										} else {
+											timerDialog.startPomodoroBreakForKey(key);
+										}
+									}}
+									aria-label={breakSnap ? m.pomodoro_resume() : m.pomodoro_pause()}
+								>
+									{#if breakSnap}
+										<Play class="size-3 fill-current" />
+									{:else}
+										<Coffee class="size-3" />
+									{/if}
+								</Button>
+							{/if}
 							<Button
 								size="xs"
 								class="bg-emerald-600 text-white hover:bg-emerald-700"
 								disabled={routineTimer.busyRoutineId === rt.routineId}
-								onclick={() => routineTimer.complete(rt.routineId)}
+								onclick={() => {
+									timerDialog.clearPomodoroForRoutine(rt.routineId);
+									void routineTimer.complete(rt.routineId);
+								}}
 							>
 								<Check class="size-3" />
 								{m.routines_quick_complete()}
@@ -215,15 +405,29 @@
 								size="icon-xs"
 								class="text-muted-foreground hover:text-destructive"
 								disabled={routineTimer.busyRoutineId === rt.routineId}
-								onclick={() => routineTimer.discard(rt.routineId)}
+								onclick={() => {
+									timerDialog.clearPomodoroForRoutine(rt.routineId);
+									void routineTimer.discard(rt.routineId);
+								}}
 								title={m.timer_discard()}
 								aria-label={m.timer_discard()}
 							>
 								<X class="size-3.5" />
 							</Button>
 						</div>
-					</Card.Content>
-				</Card.Root>
+					</div>
+
+					{#if isCountdown || breakSnap}
+						<div class="h-0.5 w-full bg-muted/70">
+							<div
+								class="h-full transition-[width] duration-500 {breakSnap
+									? 'bg-emerald-500'
+									: 'bg-amber-500'}"
+								style="width: {barPercent}%"
+							></div>
+						</div>
+					{/if}
+				</div>
 			{/each}
 		</div>
 	</section>

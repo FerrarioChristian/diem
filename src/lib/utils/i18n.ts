@@ -73,22 +73,13 @@ export function formatCalendarPeriodLabel(view: 'month' | 'week', anchorDate: st
 	const endStr = endOfIsoWeek(anchorDate);
 	const s = parseDateString(startStr);
 	const e = parseDateString(endStr);
-	const sDay = s.getUTCDate();
-	const eDay = e.getUTCDate();
-	const eYear = e.getUTCFullYear();
-	const monthFmt = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
-	const sMonth = monthFmt.format(s);
-	const eMonth = monthFmt.format(e);
 
-	if (getLocale() !== 'en') {
-		return s.getUTCMonth() === e.getUTCMonth()
-			? `${sDay} – ${eDay} ${sMonth} ${eYear}`
-			: `${sDay} ${sMonth} – ${eDay} ${eMonth} ${eYear}`;
-	}
-
-	return s.getUTCMonth() === e.getUTCMonth()
-		? `${sMonth} ${sDay} – ${eDay}, ${eYear}`
-		: `${sMonth} ${sDay} – ${eMonth} ${eDay}, ${eYear}`;
+	return new Intl.DateTimeFormat(locale, {
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).formatRange(s, e);
 }
 
 const WEEKDAY_MSG: Record<number, () => string> = {
@@ -105,10 +96,22 @@ const WEEKDAY_MSG: Record<number, () => string> = {
  * Formats a routine recurrence pattern using the active Paraglide locale.
  */
 export function formatRecurrenceLabel(input: {
-	recurrenceType: 'DAYS_INTERVAL' | 'WEEKLY_DAYS';
+	recurrenceType: 'DAYS_INTERVAL' | 'WEEKLY_DAYS' | 'MONTHLY_DATE';
 	frequencyDays: number | null;
 	targetDaysOfWeek: number[] | null;
+	targetDayOfMonth?: number | null;
 }): string {
+	if (input.recurrenceType === 'MONTHLY_DATE') {
+		const day =
+			typeof input.targetDayOfMonth === 'number' &&
+			Number.isInteger(input.targetDayOfMonth) &&
+			input.targetDayOfMonth >= 1 &&
+			input.targetDayOfMonth <= 31
+				? input.targetDayOfMonth
+				: 1;
+		return m.routines_recurrence_monthly_day({ day: String(day) });
+	}
+
 	if (input.recurrenceType === 'WEEKLY_DAYS') {
 		const raw = input.targetDaysOfWeek ?? [];
 		const valid = Array.from(new Set(raw.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)));

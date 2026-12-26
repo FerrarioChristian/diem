@@ -4,7 +4,7 @@ import {
 	computeSkipUntilDate,
 	describeRecurrence,
 	evaluateRoutine
-} from '../../src/lib/server/domain/recurrence.js';
+} from '#lib/domain/recurrence.js';
 
 describe('Routine recurrence engine', () => {
 	const today = '2026-11-25'; // Wednesday (ISO weekday 3)
@@ -209,5 +209,53 @@ describe('Routine recurrence engine', () => {
 		expect(pulled.status).toBe('DUE_TODAY');
 		expect(pulled.isDueOrOverdue).toBe(true);
 		expect(pulled.isPulledEarly).toBe(true);
+	});
+
+	test('MONTHLY_DATE clamps day 31 to shorter months and advances accurately across leap/non-leap years', () => {
+		const evFeb = evaluateRoutine(
+			{
+				recurrenceType: 'MONTHLY_DATE',
+				frequencyDays: null,
+				targetDaysOfWeek: null,
+				targetDayOfMonth: 31,
+				lastCompletedDate: '2026-01-31'
+			},
+			'2026-02-28'
+		);
+		expect(evFeb.status).toBe('DUE_TODAY');
+		expect(evFeb.nextDueDate).toBe('2026-02-28');
+
+		const evLeap = evaluateRoutine(
+			{
+				recurrenceType: 'MONTHLY_DATE',
+				frequencyDays: null,
+				targetDaysOfWeek: null,
+				targetDayOfMonth: 31,
+				lastCompletedDate: '2024-01-31'
+			},
+			'2024-02-28'
+		);
+		expect(evLeap.status).toBe('UPCOMING');
+		expect(evLeap.nextDueDate).toBe('2024-02-29');
+
+		const skipNext = computeSkipUntilDate(
+			{
+				recurrenceType: 'MONTHLY_DATE',
+				frequencyDays: null,
+				targetDaysOfWeek: null,
+				targetDayOfMonth: 15
+			},
+			'2026-03-15'
+		);
+		expect(skipNext).toBe('2026-04-15');
+
+		expect(
+			describeRecurrence({
+				recurrenceType: 'MONTHLY_DATE',
+				frequencyDays: null,
+				targetDaysOfWeek: null,
+				targetDayOfMonth: 1
+			})
+		).toBe('Monthly on day 1');
 	});
 });

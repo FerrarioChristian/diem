@@ -15,7 +15,7 @@ export interface ValidatedApiToken {
 }
 
 const VALID_SCOPE_SET = new Set<string>(API_TOKEN_SCOPES);
-const LAST_USED_THROTTLE_MS = 60_000;
+const LAST_USED_DEBOUNCE_MS = 5 * 60 * 1000;
 
 function normalizeScopes(rawScopes: string[]): ApiTokenScope[] {
 	return rawScopes.filter((s): s is ApiTokenScope => VALID_SCOPE_SET.has(s));
@@ -115,7 +115,7 @@ export async function validateApiToken(rawToken: string): Promise<ValidatedApiTo
 		return null;
 	}
 
-	if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+	if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_DEBOUNCE_MS) {
 		await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.tokenId));
 	}
 

@@ -6,6 +6,7 @@ const DATA_TABLES_TO_TRUNCATE = [
 	'tags',
 	'activities',
 	'activity_todos',
+	'activity_todo_checklist_items',
 	'activity_sessions',
 	'goals',
 	'routine_groups',

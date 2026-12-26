@@ -1,18 +1,16 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isValidUuid } from '#lib/schemas/common.js';
+import { requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import { undoLastRoutineCompletion } from '#lib/server/services/routine.service.js';
 
 export const POST: RequestHandler = async ({ locals, params }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	if (!isValidUuid(params.id)) {
-		return json({ error: 'Invalid routine id' }, { status: 400 });
-	}
+	const id = requireUuidParam(params.id, 'routine id');
+	if (!id.ok) return id.response;
 
-	const res = await undoLastRoutineCompletion(locals.user.id, params.id);
+	const res = await undoLastRoutineCompletion(auth.data.id, id.data);
 	if (!res.ok) {
 		return json({ error: res.error }, { status: 400 });
 	}

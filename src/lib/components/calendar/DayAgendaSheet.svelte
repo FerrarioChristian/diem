@@ -20,12 +20,15 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { createModalKeymap, shortcutChords } from '#lib/shortcuts/dialog.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
 	import { formatDuration, formatMinutes } from '#lib/utils/duration.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { CalendarDayView } from '#lib/server/services/calendar.service.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
@@ -33,7 +36,7 @@
 		buildFilteredDayItems,
 		CAPACITY_BADGE_META,
 		type UnifiedCalendarItem
-	} from './calendar-dnd.js';
+	} from './calendar-layout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -234,6 +237,60 @@
 	function hasDetailLink(item: UnifiedCalendarItem): boolean {
 		return item.kind === 'ROUTINE' || item.kind === 'TODO' || Boolean(item.activityId);
 	}
+	function buildItemMenuEntries(item: UnifiedCalendarItem): ActionMenuInput[] {
+		return [
+			(item.kind === 'WORK_BLOCK' || item.kind === 'EVENT') && {
+				label: m.common_edit(),
+				icon: Pencil,
+				onSelect: () => onEditPlanItem(item)
+			},
+			{
+				label: item.time ? m.calendar_change_time() : m.calendar_set_time(),
+				icon: Clock,
+				onSelect: () => onChangeTime(item)
+			},
+			{
+				label: m.calendar_edit_duration(),
+				icon: SlidersHorizontal,
+				onSelect: () => onEditDuration(item)
+			},
+			item.canRescheduleDate && { type: 'separator' as const },
+			item.canRescheduleDate && {
+				label: m.calendar_push_next_day(),
+				icon: CalendarArrowUp,
+				onSelect: () => onPushPlusOne(item)
+			},
+			item.canRescheduleDate && {
+				label: m.calendar_move_to_date(),
+				icon: CalendarDays,
+				onSelect: () => onMoveToDate(item)
+			},
+			item.kind === 'TODO' && {
+				label: m.calendar_unplan_todo(),
+				icon: CalendarOff,
+				onSelect: () => onUnplanTodo(item)
+			},
+			item.kind === 'ROUTINE' &&
+				!item.completed && {
+					label: m.calendar_skip_occurrence(),
+					icon: FastForward,
+					onSelect: () => onSkipRoutine(item)
+				},
+			hasDetailLink(item) && { type: 'separator' as const },
+			hasDetailLink(item) && {
+				label: m.common_open_details(),
+				icon: ExternalLink,
+				onSelect: () => onOpenDetails(item)
+			},
+			(item.kind === 'WORK_BLOCK' || item.kind === 'EVENT') && { type: 'separator' as const },
+			(item.kind === 'WORK_BLOCK' || item.kind === 'EVENT') && {
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive' as const,
+				onSelect: () => onDeletePlanItem(item)
+			}
+		];
+	}
 </script>
 
 {#snippet agendaRow(item: UnifiedCalendarItem, showTime: boolean)}
@@ -346,57 +403,7 @@
 							{/snippet}
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Content align="end">
-							{#if item.kind === 'WORK_BLOCK' || item.kind === 'EVENT'}
-								<DropdownMenu.Item onclick={() => onEditPlanItem(item)}>
-									<Pencil class="size-4" />
-									{m.common_edit()}
-								</DropdownMenu.Item>
-							{/if}
-							<DropdownMenu.Item onclick={() => onChangeTime(item)}>
-								<Clock class="size-4" />
-								{item.time ? m.calendar_change_time() : m.calendar_set_time()}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item onclick={() => onEditDuration(item)}>
-								<SlidersHorizontal class="size-4" />
-								{m.calendar_edit_duration()}
-							</DropdownMenu.Item>
-							{#if item.canRescheduleDate}
-								<DropdownMenu.Separator />
-								<DropdownMenu.Item onclick={() => onPushPlusOne(item)}>
-									<CalendarArrowUp class="size-4" />
-									{m.calendar_push_next_day()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item onclick={() => onMoveToDate(item)}>
-									<CalendarDays class="size-4" />
-									{m.calendar_move_to_date()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if item.kind === 'TODO'}
-								<DropdownMenu.Item onclick={() => onUnplanTodo(item)}>
-									<CalendarOff class="size-4" />
-									{m.calendar_unplan_todo()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if item.kind === 'ROUTINE' && !item.completed}
-								<DropdownMenu.Item onclick={() => onSkipRoutine(item)}>
-									<FastForward class="size-4" />
-									{m.calendar_skip_occurrence()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if hasDetailLink(item)}
-								<DropdownMenu.Separator />
-								<DropdownMenu.Item onclick={() => onOpenDetails(item)}>
-									<ExternalLink class="size-4" />
-									{m.common_open_details()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if item.kind === 'WORK_BLOCK' || item.kind === 'EVENT'}
-								<DropdownMenu.Separator />
-								<DropdownMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
-									<Trash2 class="size-4" />
-									{m.common_delete()}
-								</DropdownMenu.Item>
-							{/if}
+							<ActionMenuItems variant="dropdown" entries={buildItemMenuEntries(item)} />
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
 				</div>
@@ -404,57 +411,7 @@
 		</ContextMenu.Trigger>
 
 		<ContextMenu.Content>
-			{#if item.kind === 'WORK_BLOCK' || item.kind === 'EVENT'}
-				<ContextMenu.Item onclick={() => onEditPlanItem(item)}>
-					<Pencil class="size-4" />
-					{m.common_edit()}
-				</ContextMenu.Item>
-			{/if}
-			<ContextMenu.Item onclick={() => onChangeTime(item)}>
-				<Clock class="size-4" />
-				{item.time ? m.calendar_change_time() : m.calendar_set_time()}
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onEditDuration(item)}>
-				<SlidersHorizontal class="size-4" />
-				{m.calendar_edit_duration()}
-			</ContextMenu.Item>
-			{#if item.canRescheduleDate}
-				<ContextMenu.Separator />
-				<ContextMenu.Item onclick={() => onPushPlusOne(item)}>
-					<CalendarArrowUp class="size-4" />
-					{m.calendar_push_next_day()}
-				</ContextMenu.Item>
-				<ContextMenu.Item onclick={() => onMoveToDate(item)}>
-					<CalendarDays class="size-4" />
-					{m.calendar_move_to_date()}
-				</ContextMenu.Item>
-			{/if}
-			{#if item.kind === 'TODO'}
-				<ContextMenu.Item onclick={() => onUnplanTodo(item)}>
-					<CalendarOff class="size-4" />
-					{m.calendar_unplan_todo()}
-				</ContextMenu.Item>
-			{/if}
-			{#if item.kind === 'ROUTINE' && !item.completed}
-				<ContextMenu.Item onclick={() => onSkipRoutine(item)}>
-					<FastForward class="size-4" />
-					{m.calendar_skip_occurrence()}
-				</ContextMenu.Item>
-			{/if}
-			{#if hasDetailLink(item)}
-				<ContextMenu.Separator />
-				<ContextMenu.Item onclick={() => onOpenDetails(item)}>
-					<ExternalLink class="size-4" />
-					{m.common_open_details()}
-				</ContextMenu.Item>
-			{/if}
-			{#if item.kind === 'WORK_BLOCK' || item.kind === 'EVENT'}
-				<ContextMenu.Separator />
-				<ContextMenu.Item variant="destructive" onclick={() => onDeletePlanItem(item)}>
-					<Trash2 class="size-4" />
-					{m.common_delete()}
-				</ContextMenu.Item>
-			{/if}
+			<ActionMenuItems variant="context" entries={buildItemMenuEntries(item)} />
 		</ContextMenu.Content>
 	</ContextMenu.Root>
 {/snippet}

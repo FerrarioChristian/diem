@@ -78,6 +78,46 @@ export function computeCountdownSnapshot(input: CountdownSnapshotInput): Countdo
 	return { remainingSeconds, progressPercent, status };
 }
 
+export const FORGOTTEN_TIMER_THRESHOLD_SECONDS = 8 * 60 * 60;
+
+/**
+ * Computes how many Pomodoro focus cycles cover a planned task duration
+ * (e.g. 120m task with 25m focus + 5m break = 4 cycles; 120m with 50m + 10m = 2 cycles).
+ * Returns `null` when the task has no estimated duration (open-ended Pomodoro).
+ */
+export function computePomodoroCycles(
+	estimatedMinutes: number | null | undefined,
+	workMinutes: number,
+	breakMinutes: number
+): number | null {
+	if (!estimatedMinutes || !Number.isFinite(estimatedMinutes) || estimatedMinutes <= 0) {
+		return null;
+	}
+	const block = Math.max(1, Math.round(workMinutes) + Math.max(0, Math.round(breakMinutes)));
+	return Math.max(1, Math.round(estimatedMinutes / block));
+}
+
+export function isTimerForgotten(
+	elapsedSeconds: number,
+	thresholdSeconds = FORGOTTEN_TIMER_THRESHOLD_SECONDS
+): boolean {
+	return Number.isFinite(elapsedSeconds) && elapsedSeconds >= thresholdSeconds;
+}
+
+/**
+ * Clamps a user-supplied override end timestamp safely within `[segmentStartAtMs, nowMs]`
+ * so corrected forgotten sessions can never be negative or end in the future.
+ */
+export function clampOverrideEndAt(
+	segmentStartAtMs: number,
+	overrideEndAtMs: number,
+	nowMs: number
+): Date {
+	const upper = Math.max(segmentStartAtMs, nowMs);
+	const clamped = Math.max(segmentStartAtMs, Math.min(upper, overrideEndAtMs));
+	return new Date(clamped);
+}
+
 export interface CompletionTrackerItem {
 	key: string;
 	remainingSeconds: number;

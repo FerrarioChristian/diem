@@ -32,9 +32,12 @@ export const routineSchema = z
 			.optional()
 			.nullable(),
 		estimatedMinutes: z.coerce.number().int().min(1).max(360).default(5),
-		recurrenceType: z.enum(['DAYS_INTERVAL', 'WEEKLY_DAYS']).default('DAYS_INTERVAL'),
+		recurrenceType: z
+			.enum(['DAYS_INTERVAL', 'WEEKLY_DAYS', 'MONTHLY_DATE'])
+			.default('DAYS_INTERVAL'),
 		frequencyDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
-		targetDaysOfWeek: z.array(z.coerce.number().int().min(1).max(7)).optional().nullable(),
+		targetDaysOfWeek: z.array(z.coerce.number().int().min(1).max(7)).max(7).optional().nullable(),
+		targetDayOfMonth: z.coerce.number().int().min(1).max(31).optional().nullable(),
 		activityId: z.string().uuid().optional().nullable(),
 		checklistItems: z.array(z.string().trim().min(1).max(160)).max(30).default([]),
 		tagNames: tagNamesListSchema
@@ -46,6 +49,17 @@ export const routineSchema = z
 		{
 			message: 'Select at least one weekday',
 			path: ['targetDaysOfWeek']
+		}
+	)
+	.refine(
+		(d) =>
+			d.recurrenceType !== 'MONTHLY_DATE' ||
+			(typeof d.targetDayOfMonth === 'number' &&
+				d.targetDayOfMonth >= 1 &&
+				d.targetDayOfMonth <= 31),
+		{
+			message: 'Choose a day of month between 1 and 31',
+			path: ['targetDayOfMonth']
 		}
 	);
 

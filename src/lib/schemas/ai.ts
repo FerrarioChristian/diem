@@ -255,8 +255,10 @@ export function shouldSendThinkingKwargs(baseUrl: string): boolean {
 		if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
 			return true;
 		}
-		if (host.startsWith('192.168.') || host.startsWith('10.')) return true;
-		const match172 = /^172\.(\d+)\./.exec(host);
+		if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+			return true;
+		}
+		const match172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
 		if (match172) {
 			const octet = Number(match172[1]);
 			if (octet >= 16 && octet <= 31) return true;

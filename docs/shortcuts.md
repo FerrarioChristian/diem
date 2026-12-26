@@ -38,7 +38,7 @@ TimeTrack is designed for fast, mouse-optional daily execution combining **Linea
 2. **Reactive Stores (`src/lib/stores/`)**
    - `commands.svelte.ts`: token-keyed `commandRegistry` (so overlapping SvelteKit route transitions never clobber the incoming page's handlers) plus `$effect`-managed `useShortcuts(handlers, { when })`.
    - `list-navigation.svelte.ts`: `createListNavigation({ getItems, getId, onOpen, when })` manages `selectedId`/`selectedItem`, preserves the nearest selection index during triaging, scrolls `[data-shortcut-row="<id>"]` into view, blurs stale row-child focus, and **automatically clears selection on `beforeNavigate` and whenever `when()` becomes `false`** so hidden rows never remain selected behind the scenes.
-   - `undo-toast.svelte.ts`: reactive stack of active Sonner undo toasts (`src/lib/utils/toast.ts` `toastWithUndo`), powering global `U` undo and auto-clearing on trigger, dismiss, or expiry.
+   - `undo-toast.svelte.ts`: reactive stack of active Sonner undo toasts (`src/lib/client/toast.ts` `toastWithUndo`), powering global `U` undo and auto-clearing on trigger, dismiss, or expiry.
 
 3. **Centralized Keyboard Engine (`src/lib/components/layout/KeyboardShortcutsProvider.svelte`)**
    - Mounted once in `src/routes/(app)/+layout.svelte` alongside `CommandPalette.svelte` and `ShortcutsCheatsheetDialog.svelte`.

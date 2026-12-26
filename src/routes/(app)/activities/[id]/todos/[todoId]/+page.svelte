@@ -10,6 +10,9 @@
 	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Save from '@lucide/svelte/icons/save';
+	import Flag from '@lucide/svelte/icons/flag';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import { toast } from 'svelte-sonner';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -28,8 +31,7 @@
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import Timer from '@lucide/svelte/icons/timer';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import {
 		FOCUS_LEVELS,
 		FOCUS_LEVEL_META,
@@ -37,12 +39,13 @@
 		TIME_SLOT_META,
 		getFocusMeta,
 		type TimeSlot
-	} from '#lib/utils/focus.js';
+	} from '#lib/ui/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatLocalizedDateTime } from '#lib/utils/i18n.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
+	import type { TodoPriority } from '#lib/server/db/schema.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -52,19 +55,109 @@
 	let sessions = $derived(data.detail.sessions);
 	let isTrackingNow = $derived(data.detail.isTrackingNow);
 
-	let title = $derived(todo.title);
-	let notes = $derived(todo.notes ?? '');
-	let estimatedMinutes = $derived(todo.estimatedMinutes ? String(todo.estimatedMinutes) : '');
-	let plannedDate = $derived(todo.plannedDate ?? '');
-	let timeSlot = $derived<TimeSlot>(todo.timeSlot);
-	let preferredTime = $derived(todo.preferredTime ?? '');
-	let focusLevelOverride = $derived<string>(todo.focusLevelOverride ?? '__inherit__');
+	let title = $state('');
+	let notes = $state('');
+	let priority = $state<TodoPriority>('NORMAL');
+	let estimatedMinutes = $state('');
+	let plannedDate = $state('');
+	let dueDate = $state('');
+	let timeSlot = $state<TimeSlot>('FLEXIBLE');
+	let preferredTime = $state('');
+	let focusLevelOverride = $state<string>('__inherit__');
+	let newStepLabel = $state('');
+	let checklistBusy = $state(false);
+
+	const PRIORITY_LABELS = $derived<Record<TodoPriority, string>>({
+		LOW: m.todos_priority_low(),
+		NORMAL: m.todos_priority_normal(),
+		HIGH: m.todos_priority_high()
+	});
+
+	let lastSyncedKey = '';
+	$effect(() => {
+		const nextKey = JSON.stringify([
+			todo.id,
+			todo.title,
+			todo.notes ?? '',
+			todo.priority,
+			todo.estimatedMinutes ?? null,
+			todo.plannedDate ?? '',
+			todo.dueDate ?? '',
+			todo.timeSlot,
+			todo.preferredTime ?? '',
+			todo.focusLevelOverride ?? '__inherit__'
+		]);
+		if (nextKey === lastSyncedKey) return;
+		lastSyncedKey = nextKey;
+		title = todo.title;
+		notes = todo.notes ?? '';
+		priority = todo.priority;
+		estimatedMinutes = todo.estimatedMinutes ? String(todo.estimatedMinutes) : '';
+		plannedDate = todo.plannedDate ?? '';
+		dueDate = todo.dueDate ?? '';
+		timeSlot = todo.timeSlot;
+		preferredTime = todo.preferredTime ?? '';
+		focusLevelOverride = todo.focusLevelOverride ?? '__inherit__';
+	});
+
+	async function handleAddStep() {
+		const label = newStepLabel.trim();
+		if (!label || checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, { action: 'add', label });
+			if (ok) {
+				newStepLabel = '';
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
+
+	async function handleToggleStep(itemId: string, completed: boolean) {
+		if (checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, {
+				action: 'toggle',
+				itemId,
+				completed
+			});
+			if (ok) {
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
+
+	async function handleRemoveStep(itemId: string) {
+		if (checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, {
+				action: 'remove',
+				itemId
+			});
+			if (ok) {
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
 
 	let saving = $state(false);
 	let deleteOpen = $state(false);
 	let postponeDialogOpen = $state(false);
 	let postponeUntilDate = $state('');
-	let toggleForm: HTMLFormElement | undefined = $state();
 
 	async function rescheduleTo(targetDate: string, isTomorrow = false) {
 		const prevDate = todo.plannedDate;
@@ -104,40 +197,53 @@
 
 	let toggling = $state(false);
 
-	function requestToggle() {
+	async function requestToggle() {
 		if (toggling) return;
 		toggling = true;
-		toggleForm?.requestSubmit();
+		const wasDone = todo.status === 'DONE';
+		const todoId = todo.id;
+		const todoTitle = todo.title;
+		try {
+			const ok = await postJson(`/api/todos/${todoId}/toggle`);
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					wasDone
+						? m.todos_reopened_toast({ title: todoTitle })
+						: m.todos_completed_toast({ title: todoTitle }),
+					() => postJson(`/api/todos/${todoId}/toggle`),
+					{
+						undoSuccessMessage: wasDone
+							? m.todos_marked_done_again_toast({ title: todoTitle })
+							: m.todos_reopened_toast({ title: todoTitle })
+					}
+				);
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			toggling = false;
+		}
 	}
 
 	useShortcuts({
 		'today.complete': requestToggle,
 		'workspace.timer': {
 			run: () => {
-				if (isTrackingNow) {
-					void timerFlow.requestStopByActivityId(todo.activityId, todo.activityName);
+				const running = timerFlow.activeSessions.find((s) => s.activityId === todo.activityId);
+				if (running && isTrackingNow) {
+					timerDialog.openForActiveSession(running);
 				} else {
-					void timerFlow.requestStart({
+					timerDialog.openForActivity({
 						activityId: todo.activityId,
-						activityName: todo.activityName,
+						title: todo.activityName,
 						focusLevel: todo.focusLevel,
-						preselectedTodoId: todo.id
+						preselectedTodoId: todo.id,
+						defaultMinutes: todo.estimatedMinutes ?? 25
 					});
 				}
 			},
 			when: () => isTrackingNow || todo.status !== 'DONE'
-		},
-		'workspace.countdown': {
-			run: () => {
-				void pomodoro.startDirect({
-					activityId: todo.activityId,
-					activityName: todo.activityName,
-					focusLevel: todo.focusLevel,
-					preselectedTodoId: todo.id,
-					defaultMinutes: todo.estimatedMinutes ?? 25
-				});
-			},
-			when: () => todo.status !== 'DONE'
 		},
 		'today.postponeTomorrow': {
 			run: () => void rescheduleTo(addDays(data.todayStr, 1), true),
@@ -156,35 +262,6 @@
 <svelte:head>
 	<title>{todo.title} · {todo.activityName} · {m.app_name()}</title>
 </svelte:head>
-
-<form
-	bind:this={toggleForm}
-	method="POST"
-	action="?/toggle"
-	class="hidden"
-	use:enhance={() => {
-		const wasDone = todo.status === 'DONE';
-		const todoId = todo.id;
-		const todoTitle = todo.title;
-		return async ({ result, update }) => {
-			toggling = false;
-			if (result.type === 'success') {
-				toastWithUndo(
-					wasDone
-						? m.todos_reopened_toast({ title: todoTitle })
-						: m.todos_completed_toast({ title: todoTitle }),
-					() => postJson(`/api/todos/${todoId}/toggle`),
-					{
-						undoSuccessMessage: wasDone
-							? m.todos_marked_done_again_toast({ title: todoTitle })
-							: m.todos_reopened_toast({ title: todoTitle })
-					}
-				);
-			}
-			await update();
-		};
-	}}
-></form>
 
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
@@ -208,6 +285,28 @@
 						<span class="size-1.5 rounded-full {focus.dotClass}"></span>
 						{focus.label}
 					</Badge>
+					{#if todo.priority === 'HIGH'}
+						<Badge
+							variant="outline"
+							class="gap-1 border-amber-500/40 bg-amber-500/10 font-normal text-amber-700 dark:text-amber-300"
+						>
+							<Flag class="size-3" />
+							{m.todos_priority_high()}
+						</Badge>
+					{:else if todo.priority === 'LOW'}
+						<Badge variant="outline" class="font-normal text-muted-foreground">
+							{m.todos_priority_low()}
+						</Badge>
+					{/if}
+					{#if todo.dueDate}
+						{@const isDueOverdue = todo.status !== 'DONE' && todo.dueDate < data.todayStr}
+						<Badge
+							variant={isDueOverdue ? 'destructive' : 'outline'}
+							class="font-mono font-normal tabular-nums"
+						>
+							{m.todos_due_short({ date: todo.dueDate })}
+						</Badge>
+					{/if}
 					{#if todo.status === 'DONE'}
 						<Badge variant="secondary">{m.todos_status_done()}</Badge>
 					{/if}
@@ -243,31 +342,16 @@
 					size="sm"
 					disabled={timerFlow.busy}
 					onclick={() =>
-						timerFlow.requestStart({
+						timerDialog.openForActivity({
 							activityId: todo.activityId,
-							activityName: todo.activityName,
-							focusLevel: todo.focusLevel,
-							preselectedTodoId: todo.id
-						})}
-				>
-					<Play class="size-3.5" />
-					{m.todos_start_timer()}
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={timerFlow.busy || pomodoro.busy}
-					onclick={() =>
-						pomodoro.startDirect({
-							activityId: todo.activityId,
-							activityName: todo.activityName,
+							title: todo.activityName,
 							focusLevel: todo.focusLevel,
 							preselectedTodoId: todo.id,
 							defaultMinutes: todo.estimatedMinutes ?? 25
 						})}
 				>
-					<Timer class="size-3.5 text-amber-500" />
-					{m.activities_pomodoro()}
+					<Play class="size-3.5" />
+					{m.routines_timer()}
 				</Button>
 			{/if}
 
@@ -280,7 +364,7 @@
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					<DropdownMenu.Item onclick={() => toggleForm?.requestSubmit()}>
+					<DropdownMenu.Item onclick={() => void requestToggle()}>
 						{#if todo.status === 'DONE'}
 							<RotateCcw class="size-4" />
 							{m.todos_reopen_btn()}
@@ -343,6 +427,7 @@
 			class="space-y-5 rounded-2xl border bg-card/30 p-5 sm:p-6 lg:col-span-8"
 		>
 			<input type="hidden" name="timeSlot" value={timeSlot} />
+			<input type="hidden" name="priority" value={priority} />
 			<input
 				type="hidden"
 				name="focusLevelOverride"
@@ -368,7 +453,7 @@
 
 			<Separator class="my-1" />
 
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid gap-4 sm:grid-cols-3">
 				<div class="space-y-1.5">
 					<Label for="td-est">{m.todos_estimated_minutes_label()}</Label>
 					<Input
@@ -383,30 +468,48 @@
 				</div>
 
 				<div class="space-y-1.5">
+					<Label for="td-priority">{m.todos_priority_label()}</Label>
+					<Select.Root type="single" bind:value={priority}>
+						<Select.Trigger id="td-priority" class="w-full">
+							<span data-slot="select-value">{PRIORITY_LABELS[priority]}</span>
+						</Select.Trigger>
+						<Select.Content>
+							<Select.Group>
+								<Select.Item value="HIGH" label={m.todos_priority_high()} />
+								<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+								<Select.Item value="LOW" label={m.todos_priority_low()} />
+							</Select.Group>
+						</Select.Content>
+					</Select.Root>
+				</div>
+
+				<div class="space-y-1.5">
 					<Label for="td-focus">{m.focus_level()}</Label>
 					<Select.Root type="single" bind:value={focusLevelOverride}>
 						<Select.Trigger id="td-focus" class="w-full">
 							<span data-slot="select-value">{focusSelectLabel}</span>
 						</Select.Trigger>
 						<Select.Content>
-							<Select.Item
-								value="__inherit__"
-								label={m.todos_focus_inherit({ level: inheritedMeta.label })}
-							/>
-							{#each FOCUS_LEVELS as lvl (lvl)}
-								<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-									<span class="flex items-center gap-2">
-										<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-										{FOCUS_LEVEL_META[lvl].label}
-									</span>
-								</Select.Item>
-							{/each}
+							<Select.Group>
+								<Select.Item
+									value="__inherit__"
+									label={m.todos_focus_inherit({ level: inheritedMeta.label })}
+								/>
+								{#each FOCUS_LEVELS as lvl (lvl)}
+									<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+										<span class="flex items-center gap-2">
+											<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+											{FOCUS_LEVEL_META[lvl].label}
+										</span>
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
 			</div>
 
-			<div class="grid gap-4 sm:grid-cols-3">
+			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 				<div class="space-y-1.5">
 					<Label for="td-date">{m.session_wrap_planned_date()}</Label>
 					<DatePicker
@@ -419,15 +522,28 @@
 				</div>
 
 				<div class="space-y-1.5">
+					<Label for="td-due">{m.todos_due_date_label()}</Label>
+					<DatePicker
+						id="td-due"
+						name="dueDate"
+						bind:value={dueDate}
+						placeholder={m.common_pick_date()}
+						class="w-full"
+					/>
+				</div>
+
+				<div class="space-y-1.5">
 					<Label for="td-slot">{m.time_slot()}</Label>
 					<Select.Root type="single" bind:value={timeSlot}>
 						<Select.Trigger id="td-slot" class="w-full">
 							<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
 						</Select.Trigger>
 						<Select.Content>
-							{#each TIME_SLOTS as slot (slot)}
-								<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-							{/each}
+							<Select.Group>
+								{#each TIME_SLOTS as slot (slot)}
+									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 				</div>
@@ -479,6 +595,78 @@
 						? m.todos_sessions_linked_one()
 						: m.todos_sessions_linked_many({ count: String(sessions.length) })}
 				</p>
+			</div>
+
+			<Separator />
+
+			<div class="space-y-3">
+				<div class="flex items-center justify-between gap-2">
+					<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+						{m.routines_checklist()}
+					</h2>
+					{#if todo.checklistItems.length > 0}
+						<span class="font-mono text-xs text-muted-foreground tabular-nums">
+							{todo.checklistItems.filter((c) => c.completed).length}/{todo.checklistItems.length}
+						</span>
+					{/if}
+				</div>
+
+				{#if todo.checklistItems.length > 0}
+					<div class="space-y-1.5">
+						{#each todo.checklistItems as step (step.id)}
+							<div class="group flex items-center justify-between gap-2 text-sm">
+								<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+									<Checkbox
+										checked={step.completed}
+										disabled={checklistBusy}
+										onCheckedChange={(v) => void handleToggleStep(step.id, Boolean(v))}
+									/>
+									<span
+										class="truncate {step.completed ? 'text-muted-foreground line-through' : ''}"
+									>
+										{step.label}
+									</span>
+								</label>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									disabled={checklistBusy}
+									class="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+									onclick={() => void handleRemoveStep(step.id)}
+									aria-label={m.common_delete()}
+								>
+									<X class="size-3" />
+								</Button>
+							</div>
+						{/each}
+					</div>
+				{/if}
+
+				<div class="flex items-center gap-1.5">
+					<Input
+						bind:value={newStepLabel}
+						maxlength={160}
+						placeholder={m.todos_checklist_placeholder()}
+						class="h-8 text-xs"
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void handleAddStep();
+							}
+						}}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						size="icon-sm"
+						disabled={checklistBusy || !newStepLabel.trim()}
+						onclick={() => void handleAddStep()}
+						aria-label={m.common_add()}
+					>
+						<Plus class="size-3.5" />
+					</Button>
+				</div>
 			</div>
 
 			<Separator />

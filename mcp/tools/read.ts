@@ -9,7 +9,7 @@ import {
 	dailyPlanItems,
 	routines
 } from '#lib/server/db/schema.js';
-import { resolveActiveDay } from '#lib/server/domain/day-cycle.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 import { addDays } from '#lib/utils/date.js';
 import { getTodayCommandCenter, type TodayAgendaItem } from '#lib/server/services/today.service.js';
 import { listActivitiesWithSummary } from '#lib/server/services/activity.service.js';

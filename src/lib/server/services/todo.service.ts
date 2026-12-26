@@ -1,14 +1,37 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+	ne,
+	or,
+	sql
+} from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
 	activitySessions,
+	activityTodoChecklistItems,
 	activityTodos,
 	categories,
 	type FocusLevel,
 	type TimeSlot,
+	type TodoPriority,
 	type TodoStatus
 } from '#lib/server/db/schema.js';
+
+export interface TodoChecklistItemView {
+	id: string;
+	label: string;
+	completed: boolean;
+	sortOrder: number;
+}
 
 export interface ActivityTodoView {
 	id: string;
@@ -21,8 +44,10 @@ export interface ActivityTodoView {
 	title: string;
 	notes: string | null;
 	status: TodoStatus;
+	priority: TodoPriority;
 	estimatedMinutes: number | null;
 	plannedDate: string | null;
+	dueDate: string | null;
 	timeSlot: TimeSlot;
 	preferredTime: string | null;
 	allowOverlap: boolean;
@@ -30,8 +55,41 @@ export interface ActivityTodoView {
 	focusLevelOverride: FocusLevel | null;
 	sortOrder?: number;
 	trackedSeconds: number;
+	checklistItems: TodoChecklistItemView[];
 	completedAt: string | null;
 	createdAt: string;
+}
+
+const PRIORITY_ORDER_SQL = sql<number>`CASE ${activityTodos.priority} WHEN 'HIGH' THEN 0 WHEN 'NORMAL' THEN 1 ELSE 2 END`;
+
+async function getChecklistItemsByTodoIds(
+	todoIds: string[]
+): Promise<Map<string, TodoChecklistItemView[]>> {
+	if (todoIds.length === 0) return new Map();
+	const rows = await db
+		.select({
+			id: activityTodoChecklistItems.id,
+			todoId: activityTodoChecklistItems.todoId,
+			label: activityTodoChecklistItems.label,
+			completed: activityTodoChecklistItems.completed,
+			sortOrder: activityTodoChecklistItems.sortOrder
+		})
+		.from(activityTodoChecklistItems)
+		.where(inArray(activityTodoChecklistItems.todoId, todoIds))
+		.orderBy(asc(activityTodoChecklistItems.sortOrder));
+
+	const map = new Map<string, TodoChecklistItemView[]>();
+	for (const r of rows) {
+		const list = map.get(r.todoId) ?? [];
+		list.push({
+			id: r.id,
+			label: r.label,
+			completed: r.completed,
+			sortOrder: r.sortOrder
+		});
+		map.set(r.todoId, list);
+	}
+	return map;
 }
 
 export interface CompactTodoRef {
@@ -59,8 +117,10 @@ export async function listTodosForActivity(
 				title: activityTodos.title,
 				notes: activityTodos.notes,
 				status: activityTodos.status,
+				priority: activityTodos.priority,
 				estimatedMinutes: activityTodos.estimatedMinutes,
 				plannedDate: activityTodos.plannedDate,
+				dueDate: activityTodos.dueDate,
 				timeSlot: activityTodos.timeSlot,
 				preferredTime: activityTodos.preferredTime,
 				allowOverlap: activityTodos.allowOverlap,
@@ -75,6 +135,7 @@ export async function listTodosForActivity(
 			.where(and(eq(activityTodos.userId, userId), eq(activityTodos.activityId, activityId)))
 			.orderBy(
 				asc(activityTodos.status),
+				asc(PRIORITY_ORDER_SQL),
 				asc(activityTodos.sortOrder),
 				asc(activityTodos.createdAt)
 			),
@@ -103,6 +164,8 @@ export async function listTodosForActivity(
 		secondsByTodo.set(s.todoId, (secondsByTodo.get(s.todoId) ?? 0) + sec);
 	}
 
+	const checklistByTodo = await getChecklistItemsByTodoIds(todoRows.map((t) => t.id));
+
 	return todoRows.map((t) => ({
 		id: t.id,
 		activityId: t.activityId,
@@ -114,8 +177,10 @@ export async function listTodosForActivity(
 		title: t.title,
 		notes: t.notes,
 		status: t.status,
+		priority: t.priority,
 		estimatedMinutes: t.estimatedMinutes,
 		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
 		timeSlot: t.timeSlot,
 		preferredTime: t.preferredTime,
 		allowOverlap: t.allowOverlap,
@@ -123,6 +188,7 @@ export async function listTodosForActivity(
 		focusLevelOverride: t.focusLevelOverride,
 		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
 	}));
@@ -157,13 +223,42 @@ export async function listOpenTodosByActivity(
 	return map;
 }
 
+async function getTrackedSecondsByTodoIds(
+	userId: string,
+	todoIds: string[]
+): Promise<Map<string, number>> {
+	if (todoIds.length === 0) return new Map();
+
+	const rows = await db
+		.select({
+			todoId: activitySessions.todoId,
+			totalSeconds: sql<number>`coalesce(sum(greatest(0, floor(extract(epoch from (coalesce(${activitySessions.endAt}, now()) - ${activitySessions.startAt}))))), 0)::int`
+		})
+		.from(activitySessions)
+		.where(and(eq(activitySessions.userId, userId), inArray(activitySessions.todoId, todoIds)))
+		.groupBy(activitySessions.todoId);
+
+	const map = new Map<string, number>();
+	for (const r of rows) {
+		if (r.todoId) map.set(r.todoId, Number(r.totalSeconds) || 0);
+	}
+	return map;
+}
+
 export async function listPlannedTodosForRange(params: {
 	userId: string;
 	rangeStart: string;
 	rangeEnd: string;
 	includeOverdueOpenBefore?: string;
+	includeTrackedSeconds?: boolean;
 }): Promise<ActivityTodoView[]> {
-	const { userId, rangeStart, rangeEnd, includeOverdueOpenBefore } = params;
+	const {
+		userId,
+		rangeStart,
+		rangeEnd,
+		includeOverdueOpenBefore,
+		includeTrackedSeconds = true
+	} = params;
 
 	const dateFilter = includeOverdueOpenBefore
 		? or(
@@ -189,8 +284,10 @@ export async function listPlannedTodosForRange(params: {
 			title: activityTodos.title,
 			notes: activityTodos.notes,
 			status: activityTodos.status,
+			priority: activityTodos.priority,
 			estimatedMinutes: activityTodos.estimatedMinutes,
 			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
 			timeSlot: activityTodos.timeSlot,
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
@@ -205,29 +302,20 @@ export async function listPlannedTodosForRange(params: {
 		.where(and(eq(activityTodos.userId, userId), isNull(activities.archivedAt), dateFilter))
 		.orderBy(
 			asc(activityTodos.plannedDate),
+			asc(PRIORITY_ORDER_SQL),
 			asc(activityTodos.sortOrder),
 			asc(activityTodos.createdAt)
 		);
 
 	if (rows.length === 0) return [];
 
-	const sessionRows = await db
-		.select({
-			todoId: activitySessions.todoId,
-			startAt: activitySessions.startAt,
-			endAt: activitySessions.endAt
-		})
-		.from(activitySessions)
-		.where(and(eq(activitySessions.userId, userId), isNotNull(activitySessions.todoId)));
-
-	const nowMs = Date.now();
-	const secondsByTodo = new Map<string, number>();
-	for (const s of sessionRows) {
-		if (!s.todoId) continue;
-		const endMs = s.endAt ? s.endAt.getTime() : nowMs;
-		const sec = Math.max(0, Math.floor((endMs - s.startAt.getTime()) / 1000));
-		secondsByTodo.set(s.todoId, (secondsByTodo.get(s.todoId) ?? 0) + sec);
-	}
+	const todoIds = rows.map((r) => r.id);
+	const [secondsByTodo, checklistByTodo] = await Promise.all([
+		includeTrackedSeconds
+			? getTrackedSecondsByTodoIds(userId, todoIds)
+			: Promise.resolve(new Map<string, number>()),
+		getChecklistItemsByTodoIds(todoIds)
+	]);
 
 	return rows.map((t) => ({
 		id: t.id,
@@ -240,8 +328,10 @@ export async function listPlannedTodosForRange(params: {
 		title: t.title,
 		notes: t.notes,
 		status: t.status,
+		priority: t.priority,
 		estimatedMinutes: t.estimatedMinutes,
 		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
 		timeSlot: t.timeSlot,
 		preferredTime: t.preferredTime,
 		allowOverlap: t.allowOverlap,
@@ -249,6 +339,7 @@ export async function listPlannedTodosForRange(params: {
 		focusLevelOverride: t.focusLevelOverride,
 		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
 	}));
@@ -272,8 +363,10 @@ export async function listCompletedTodosInRange(
 			title: activityTodos.title,
 			notes: activityTodos.notes,
 			status: activityTodos.status,
+			priority: activityTodos.priority,
 			estimatedMinutes: activityTodos.estimatedMinutes,
 			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
 			timeSlot: activityTodos.timeSlot,
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
@@ -298,23 +391,11 @@ export async function listCompletedTodosInRange(
 
 	if (rows.length === 0) return [];
 
-	const sessionRows = await db
-		.select({
-			todoId: activitySessions.todoId,
-			startAt: activitySessions.startAt,
-			endAt: activitySessions.endAt
-		})
-		.from(activitySessions)
-		.where(and(eq(activitySessions.userId, userId), isNotNull(activitySessions.todoId)));
-
-	const nowMs = Date.now();
-	const secondsByTodo = new Map<string, number>();
-	for (const s of sessionRows) {
-		if (!s.todoId) continue;
-		const endMs = s.endAt ? s.endAt.getTime() : nowMs;
-		const sec = Math.max(0, Math.floor((endMs - s.startAt.getTime()) / 1000));
-		secondsByTodo.set(s.todoId, (secondsByTodo.get(s.todoId) ?? 0) + sec);
-	}
+	const todoIds = rows.map((r) => r.id);
+	const [secondsByTodo, checklistByTodo] = await Promise.all([
+		getTrackedSecondsByTodoIds(userId, todoIds),
+		getChecklistItemsByTodoIds(todoIds)
+	]);
 
 	return rows.map((t) => ({
 		id: t.id,
@@ -327,8 +408,10 @@ export async function listCompletedTodosInRange(
 		title: t.title,
 		notes: t.notes,
 		status: t.status,
+		priority: t.priority,
 		estimatedMinutes: t.estimatedMinutes,
 		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
 		timeSlot: t.timeSlot,
 		preferredTime: t.preferredTime,
 		allowOverlap: t.allowOverlap,
@@ -336,6 +419,7 @@ export async function listCompletedTodosInRange(
 		focusLevelOverride: t.focusLevelOverride,
 		sortOrder: t.sortOrder,
 		trackedSeconds: secondsByTodo.get(t.id) ?? 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
 	}));
@@ -347,11 +431,14 @@ export async function createTodo(
 	input: {
 		title: string;
 		notes?: string | null;
+		priority?: TodoPriority;
 		estimatedMinutes?: number | null;
 		plannedDate?: string | null;
+		dueDate?: string | null;
 		timeSlot?: TimeSlot;
 		preferredTime?: string | null;
 		focusLevelOverride?: FocusLevel | null;
+		checklistItems?: string[];
 	}
 ): Promise<{ ok: true; id: string } | { ok: false; error: 'ACTIVITY_NOT_FOUND' }> {
 	const [owned] = await db
@@ -368,23 +455,39 @@ export async function createTodo(
 		.where(and(eq(activityTodos.activityId, activityId), eq(activityTodos.userId, userId)));
 	const nextSort = existing.length > 0 ? Math.max(...existing.map((e) => e.sortOrder)) + 1 : 0;
 
-	const [created] = await db
-		.insert(activityTodos)
-		.values({
-			userId,
-			activityId,
-			title: input.title.trim(),
-			notes: input.notes?.trim() || null,
-			estimatedMinutes: input.estimatedMinutes ?? null,
-			plannedDate: input.plannedDate?.trim() || null,
-			timeSlot: input.timeSlot ?? 'FLEXIBLE',
-			preferredTime: input.preferredTime?.trim() || null,
-			focusLevelOverride: input.focusLevelOverride ?? null,
-			sortOrder: nextSort
-		})
-		.returning({ id: activityTodos.id });
+	return db.transaction(async (tx) => {
+		const [created] = await tx
+			.insert(activityTodos)
+			.values({
+				userId,
+				activityId,
+				title: input.title.trim(),
+				notes: input.notes?.trim() || null,
+				priority: input.priority ?? 'NORMAL',
+				estimatedMinutes: input.estimatedMinutes ?? null,
+				plannedDate: input.plannedDate?.trim() || null,
+				dueDate: input.dueDate?.trim() || null,
+				timeSlot: input.timeSlot ?? 'FLEXIBLE',
+				preferredTime: input.preferredTime?.trim() || null,
+				focusLevelOverride: input.focusLevelOverride ?? null,
+				sortOrder: nextSort
+			})
+			.returning({ id: activityTodos.id });
 
-	return { ok: true, id: created.id };
+		const cleanSteps = (input.checklistItems ?? []).map((s) => s.trim()).filter(Boolean);
+		if (cleanSteps.length > 0) {
+			await tx.insert(activityTodoChecklistItems).values(
+				cleanSteps.map((label, idx) => ({
+					todoId: created.id,
+					label,
+					completed: false,
+					sortOrder: idx
+				}))
+			);
+		}
+
+		return { ok: true as const, id: created.id };
+	});
 }
 
 export async function updateTodo(
@@ -393,8 +496,10 @@ export async function updateTodo(
 	input: {
 		title: string;
 		notes?: string | null;
+		priority?: TodoPriority;
 		estimatedMinutes?: number | null;
 		plannedDate?: string | null;
+		dueDate?: string | null;
 		timeSlot?: TimeSlot;
 		preferredTime?: string | null;
 		focusLevelOverride?: FocusLevel | null;
@@ -405,8 +510,10 @@ export async function updateTodo(
 		.set({
 			title: input.title.trim(),
 			notes: input.notes?.trim() || null,
+			...(input.priority ? { priority: input.priority } : {}),
 			estimatedMinutes: input.estimatedMinutes ?? null,
 			plannedDate: input.plannedDate?.trim() || null,
+			...(input.dueDate !== undefined ? { dueDate: input.dueDate?.trim() || null } : {}),
 			timeSlot: input.timeSlot ?? 'FLEXIBLE',
 			preferredTime: input.preferredTime?.trim() || null,
 			focusLevelOverride: input.focusLevelOverride ?? null
@@ -415,6 +522,73 @@ export async function updateTodo(
 		.returning({ id: activityTodos.id });
 
 	if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
+	return { ok: true };
+}
+
+export async function mutateTodoChecklist(
+	userId: string,
+	todoId: string,
+	cmd:
+		| { action: 'toggle'; itemId: string; completed: boolean }
+		| { action: 'add'; label: string }
+		| { action: 'remove'; itemId: string }
+): Promise<{ ok: true; item?: TodoChecklistItemView } | { ok: false; error: 'NOT_FOUND' }> {
+	const [owned] = await db
+		.select({ id: activityTodos.id })
+		.from(activityTodos)
+		.where(and(eq(activityTodos.id, todoId), eq(activityTodos.userId, userId)))
+		.limit(1);
+
+	if (!owned) return { ok: false, error: 'NOT_FOUND' };
+
+	if (cmd.action === 'add') {
+		const existing = await db
+			.select({ sortOrder: activityTodoChecklistItems.sortOrder })
+			.from(activityTodoChecklistItems)
+			.where(eq(activityTodoChecklistItems.todoId, todoId));
+		const nextOrder = existing.length > 0 ? Math.max(...existing.map((e) => e.sortOrder)) + 1 : 0;
+		const [created] = await db
+			.insert(activityTodoChecklistItems)
+			.values({
+				todoId,
+				label: cmd.label.trim(),
+				completed: false,
+				sortOrder: nextOrder
+			})
+			.returning({
+				id: activityTodoChecklistItems.id,
+				label: activityTodoChecklistItems.label,
+				completed: activityTodoChecklistItems.completed,
+				sortOrder: activityTodoChecklistItems.sortOrder
+			});
+		return { ok: true, item: created };
+	}
+
+	if (cmd.action === 'toggle') {
+		const updated = await db
+			.update(activityTodoChecklistItems)
+			.set({ completed: cmd.completed })
+			.where(
+				and(
+					eq(activityTodoChecklistItems.id, cmd.itemId),
+					eq(activityTodoChecklistItems.todoId, todoId)
+				)
+			)
+			.returning({ id: activityTodoChecklistItems.id });
+		if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
+		return { ok: true };
+	}
+
+	const deleted = await db
+		.delete(activityTodoChecklistItems)
+		.where(
+			and(
+				eq(activityTodoChecklistItems.id, cmd.itemId),
+				eq(activityTodoChecklistItems.todoId, todoId)
+			)
+		)
+		.returning({ id: activityTodoChecklistItems.id });
+	if (deleted.length === 0) return { ok: false, error: 'NOT_FOUND' };
 	return { ok: true };
 }
 
@@ -484,8 +658,10 @@ export async function listUnscheduledOpenTodos(userId: string): Promise<Activity
 			title: activityTodos.title,
 			notes: activityTodos.notes,
 			status: activityTodos.status,
+			priority: activityTodos.priority,
 			estimatedMinutes: activityTodos.estimatedMinutes,
 			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
 			timeSlot: activityTodos.timeSlot,
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
@@ -505,7 +681,14 @@ export async function listUnscheduledOpenTodos(userId: string): Promise<Activity
 				isNull(activityTodos.plannedDate)
 			)
 		)
-		.orderBy(asc(activities.name), asc(activityTodos.sortOrder), asc(activityTodos.createdAt));
+		.orderBy(
+			asc(PRIORITY_ORDER_SQL),
+			asc(activities.name),
+			asc(activityTodos.sortOrder),
+			asc(activityTodos.createdAt)
+		);
+
+	const checklistByTodo = await getChecklistItemsByTodoIds(rows.map((r) => r.id));
 
 	return rows.map((t) => ({
 		id: t.id,
@@ -518,14 +701,91 @@ export async function listUnscheduledOpenTodos(userId: string): Promise<Activity
 		title: t.title,
 		notes: t.notes,
 		status: t.status,
+		priority: t.priority,
 		estimatedMinutes: t.estimatedMinutes,
 		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
 		timeSlot: t.timeSlot,
 		preferredTime: t.preferredTime,
 		allowOverlap: t.allowOverlap,
 		focusLevel: t.focusLevelOverride ?? t.activityFocus,
 		focusLevelOverride: t.focusLevelOverride,
 		trackedSeconds: 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
+		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
+		createdAt: t.createdAt.toISOString()
+	}));
+}
+
+export async function listUnplannedDueTodos(
+	userId: string,
+	upToDateStr: string
+): Promise<ActivityTodoView[]> {
+	const rows = await db
+		.select({
+			id: activityTodos.id,
+			activityId: activityTodos.activityId,
+			activityName: activities.name,
+			activityFocus: activities.focusLevel,
+			categoryId: activities.categoryId,
+			categoryName: categories.name,
+			categoryColor: categories.color,
+			categoryIcon: categories.icon,
+			title: activityTodos.title,
+			notes: activityTodos.notes,
+			status: activityTodos.status,
+			priority: activityTodos.priority,
+			estimatedMinutes: activityTodos.estimatedMinutes,
+			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
+			timeSlot: activityTodos.timeSlot,
+			preferredTime: activityTodos.preferredTime,
+			allowOverlap: activityTodos.allowOverlap,
+			focusLevelOverride: activityTodos.focusLevelOverride,
+			sortOrder: activityTodos.sortOrder,
+			completedAt: activityTodos.completedAt,
+			createdAt: activityTodos.createdAt
+		})
+		.from(activityTodos)
+		.innerJoin(activities, eq(activityTodos.activityId, activities.id))
+		.leftJoin(categories, eq(activities.categoryId, categories.id))
+		.where(
+			and(
+				eq(activityTodos.userId, userId),
+				isNull(activities.archivedAt),
+				ne(activityTodos.status, 'DONE'),
+				isNull(activityTodos.plannedDate),
+				isNotNull(activityTodos.dueDate),
+				lte(activityTodos.dueDate, upToDateStr)
+			)
+		)
+		.orderBy(asc(activityTodos.dueDate), asc(PRIORITY_ORDER_SQL), asc(activityTodos.createdAt));
+
+	if (rows.length === 0) return [];
+	const checklistByTodo = await getChecklistItemsByTodoIds(rows.map((r) => r.id));
+
+	return rows.map((t) => ({
+		id: t.id,
+		activityId: t.activityId,
+		activityName: t.activityName,
+		categoryId: t.categoryId,
+		categoryName: t.categoryName,
+		categoryColor: t.categoryColor ?? 'slate',
+		categoryIcon: t.categoryIcon ?? 'folder',
+		title: t.title,
+		notes: t.notes,
+		status: t.status,
+		priority: t.priority,
+		estimatedMinutes: t.estimatedMinutes,
+		plannedDate: t.plannedDate,
+		dueDate: t.dueDate,
+		timeSlot: t.timeSlot,
+		preferredTime: t.preferredTime,
+		allowOverlap: t.allowOverlap,
+		focusLevel: t.focusLevelOverride ?? t.activityFocus,
+		focusLevelOverride: t.focusLevelOverride,
+		trackedSeconds: 0,
+		checklistItems: checklistByTodo.get(t.id) ?? [],
 		completedAt: t.completedAt ? t.completedAt.toISOString() : null,
 		createdAt: t.createdAt.toISOString()
 	}));
@@ -595,8 +855,10 @@ export async function getTodoDetails(
 			title: activityTodos.title,
 			notes: activityTodos.notes,
 			status: activityTodos.status,
+			priority: activityTodos.priority,
 			estimatedMinutes: activityTodos.estimatedMinutes,
 			plannedDate: activityTodos.plannedDate,
+			dueDate: activityTodos.dueDate,
 			timeSlot: activityTodos.timeSlot,
 			preferredTime: activityTodos.preferredTime,
 			allowOverlap: activityTodos.allowOverlap,
@@ -613,16 +875,19 @@ export async function getTodoDetails(
 
 	if (!row) return null;
 
-	const sessionRows = await db
-		.select({
-			id: activitySessions.id,
-			startAt: activitySessions.startAt,
-			endAt: activitySessions.endAt,
-			notes: activitySessions.notes
-		})
-		.from(activitySessions)
-		.where(and(eq(activitySessions.todoId, todoId), eq(activitySessions.userId, userId)))
-		.orderBy(desc(activitySessions.startAt));
+	const [sessionRows, checklistMap] = await Promise.all([
+		db
+			.select({
+				id: activitySessions.id,
+				startAt: activitySessions.startAt,
+				endAt: activitySessions.endAt,
+				notes: activitySessions.notes
+			})
+			.from(activitySessions)
+			.where(and(eq(activitySessions.todoId, todoId), eq(activitySessions.userId, userId)))
+			.orderBy(desc(activitySessions.startAt)),
+		getChecklistItemsByTodoIds([todoId])
+	]);
 
 	const nowMs = Date.now();
 	let trackedSeconds = 0;
@@ -654,14 +919,17 @@ export async function getTodoDetails(
 			title: row.title,
 			notes: row.notes,
 			status: row.status,
+			priority: row.priority,
 			estimatedMinutes: row.estimatedMinutes,
 			plannedDate: row.plannedDate,
+			dueDate: row.dueDate,
 			timeSlot: row.timeSlot,
 			preferredTime: row.preferredTime,
 			allowOverlap: row.allowOverlap,
 			focusLevel: row.focusLevelOverride ?? row.activityFocus,
 			focusLevelOverride: row.focusLevelOverride,
 			trackedSeconds,
+			checklistItems: checklistMap.get(todoId) ?? [],
 			completedAt: row.completedAt ? row.completedAt.toISOString() : null,
 			createdAt: row.createdAt.toISOString()
 		},

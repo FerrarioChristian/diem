@@ -1,4 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
+import { fuzzyMatchFields } from '#lib/utils/fuzzy.js';
 import { formatHotkeyInline, formatHotkeyTokens, type HotkeySpec } from './format.js';
 
 export type ShortcutScope = 'modal' | 'selection' | 'page' | 'global';
@@ -57,8 +58,6 @@ export type ShortcutId =
 	// Today selection actions
 	| 'today.complete'
 	| 'today.timer'
-	| 'today.openTimer'
-	| 'today.countdown'
 	| 'today.changeTime'
 	| 'today.postponeTomorrow'
 	| 'today.postponeDate'
@@ -78,11 +77,9 @@ export type ShortcutId =
 	| 'tomorrow.removeOrUnplan'
 	// Workspace selection actions
 	| 'workspace.timer'
-	| 'workspace.countdown'
 	| 'workspace.edit'
 	| 'activities.favorite'
 	| 'routines.complete'
-	| 'routines.openTimer'
 	| 'routines.postpone';
 
 export interface ShortcutDef {
@@ -363,27 +360,10 @@ export const SHORTCUT_DEFS: Record<ShortcutId, ShortcutDef> = {
 	'today.timer': {
 		id: 'today.timer',
 		hotkey: 'S',
+		altHotkeys: ['Space'],
 		scope: 'selection',
 		group: 'Today',
 		label: () => m.shortcut_today_timer(),
-		palette: true,
-		cheatsheet: true
-	},
-	'today.openTimer': {
-		id: 'today.openTimer',
-		hotkey: 'Space',
-		scope: 'selection',
-		group: 'Today',
-		label: () => m.shortcut_today_open_timer(),
-		palette: true,
-		cheatsheet: true
-	},
-	'today.countdown': {
-		id: 'today.countdown',
-		hotkey: 'C',
-		scope: 'selection',
-		group: 'Today',
-		label: () => m.shortcut_today_countdown(),
 		palette: true,
 		cheatsheet: true
 	},
@@ -538,18 +518,10 @@ export const SHORTCUT_DEFS: Record<ShortcutId, ShortcutDef> = {
 	'workspace.timer': {
 		id: 'workspace.timer',
 		hotkey: 'S',
+		altHotkeys: ['Space'],
 		scope: 'selection',
 		group: 'Workspace',
 		label: () => m.shortcut_workspace_timer(),
-		palette: true,
-		cheatsheet: true
-	},
-	'workspace.countdown': {
-		id: 'workspace.countdown',
-		hotkey: 'C',
-		scope: 'selection',
-		group: 'Workspace',
-		label: () => m.shortcut_workspace_countdown(),
 		palette: true,
 		cheatsheet: true
 	},
@@ -577,15 +549,6 @@ export const SHORTCUT_DEFS: Record<ShortcutId, ShortcutDef> = {
 		scope: 'selection',
 		group: 'Workspace',
 		label: () => m.shortcut_routines_complete(),
-		palette: true,
-		cheatsheet: true
-	},
-	'routines.openTimer': {
-		id: 'routines.openTimer',
-		hotkey: 'Space',
-		scope: 'selection',
-		group: 'Workspace',
-		label: () => m.shortcut_routines_open_timer(),
 		palette: true,
 		cheatsheet: true
 	},
@@ -628,8 +591,7 @@ export function getAllShortcutHotkeys(def: ShortcutDef): HotkeySpec[] {
  * label/group and its key representations (raw specs, macOS symbols, and Ctrl/Cmd aliases).
  */
 export function matchesShortcutSearch(def: ShortcutDef, rawQuery: string): boolean {
-	const query = rawQuery.trim().toLowerCase();
-	if (!query) return true;
+	if (!rawQuery.trim()) return true;
 
 	const parts: string[] = [def.label(), getShortcutGroupLabel(def.group), def.group];
 	for (const spec of getAllShortcutHotkeys(def)) {
@@ -655,11 +617,7 @@ export function matchesShortcutSearch(def: ShortcutDef, rawQuery: string): boole
 		);
 	}
 
-	const haystack = parts.join(' ').toLowerCase();
-	if (haystack.includes(query)) return true;
-
-	const tokens = query.split(/\s+/).filter(Boolean);
-	return tokens.length > 1 && tokens.every((token) => haystack.includes(token));
+	return fuzzyMatchFields(parts, rawQuery);
 }
 
 export function getScopePriorityIndex(scope: ShortcutScope): number {

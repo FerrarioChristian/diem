@@ -25,4 +25,6 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
 EXPOSE 3000 3001
 
+USER bun
+
 CMD ["sh", "-c", "bun run src/lib/server/db/migrate.ts && exec bun build/index.js"]

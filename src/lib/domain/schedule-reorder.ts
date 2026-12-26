@@ -1,3 +1,7 @@
+import { formatMinutesToHm, parseHmToMinutes } from '#lib/utils/date.js';
+
+export { formatMinutesToHm, parseHmToMinutes };
+
 export type ScheduleItemKind = 'TODO' | 'PLAN' | 'ROUTINE';
 
 export interface SchedulableItem {
@@ -25,20 +29,6 @@ export interface CascadeOptions {
 	fixedRowIds?: ReadonlySet<string>;
 	rolloverMinutes?: number;
 	mode?: 'ripple' | 'pack';
-}
-
-export function parseHmToMinutes(hm: string | null | undefined): number | null {
-	if (!hm) return null;
-	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hm.trim());
-	if (!match) return null;
-	return Number(match[1]) * 60 + Number(match[2]);
-}
-
-export function formatMinutesToHm(totalMinutes: number): string {
-	const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
-	const h = Math.floor(normalized / 60);
-	const m = normalized % 60;
-	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export function toDayCycleOffset(hm: string, rolloverMinutes = 0): number {

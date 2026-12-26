@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { computePlannedDayBudget, detectTimeBlockOverlaps } from '#lib/server/domain/planner.js';
+import { computePlannedDayBudget, detectTimeBlockOverlaps } from '#lib/domain/planner.js';
 import { addMinutesToHm } from '#lib/utils/date.js';
 
 describe('Tomorrow planner domain', () => {

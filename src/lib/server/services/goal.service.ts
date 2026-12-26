@@ -1,5 +1,7 @@
-import { and, desc, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, or } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
+import { verifyOwnedActivityId, verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
 	activities,
 	activitySessions,
@@ -9,7 +11,7 @@ import {
 	type GoalPeriod,
 	type GoalType
 } from '#lib/server/db/schema.js';
-import { computeGoalProgress } from '#lib/server/domain/stats.js';
+import { computeGoalProgress } from '#lib/domain/stats.js';
 import {
 	addDays,
 	getMonthYear,
@@ -50,6 +52,8 @@ export async function listGoalsWithProgress(
 	// Fetch 1 day earlier so sessions crossing midnight into the period start are captured
 	const fetchFromUtc = zonedDateTimeToUtc(addDays(earliestStr, -1), 0, 0, 0, timeZone);
 
+	const activityCategories = alias(categories, 'activity_categories');
+
 	const [goalRows, sessionRows, routineEntries] = await Promise.all([
 		db
 			.select({
@@ -62,11 +66,13 @@ export async function listGoalsWithProgress(
 				categoryName: categories.name,
 				categoryColor: categories.color,
 				activityName: activities.name,
-				activityCategoryId: activities.categoryId
+				activityCategoryId: activities.categoryId,
+				activityCategoryColor: activityCategories.color
 			})
 			.from(goals)
 			.leftJoin(categories, eq(goals.categoryId, categories.id))
 			.leftJoin(activities, eq(goals.activityId, activities.id))
+			.leftJoin(activityCategories, eq(activities.categoryId, activityCategories.id))
 			.where(eq(goals.userId, userId))
 			.orderBy(desc(goals.createdAt)),
 		db
@@ -83,6 +89,7 @@ export async function listGoalsWithProgress(
 			.where(
 				and(
 					eq(activitySessions.userId, userId),
+					lt(activitySessions.startAt, new Date(now.getTime() + 60_000)),
 					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, fetchFromUtc))
 				)
 			),
@@ -139,7 +146,7 @@ export async function listGoalsWithProgress(
 			categoryId: g.categoryId,
 			activityId: g.activityId,
 			targetName,
-			color: g.categoryColor ?? 'blue',
+			color: g.categoryColor ?? g.activityCategoryColor ?? 'blue',
 			targetMinutes: g.targetMinutes,
 			...progress
 		};
@@ -156,24 +163,14 @@ async function verifyScopeOwnership(
 		return { ok: true, categoryId: null, activityId: null };
 	}
 
-	if (scope === 'category' && categoryId) {
-		const [cat] = await db
-			.select({ id: categories.id })
-			.from(categories)
-			.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-			.limit(1);
-		if (!cat) return { ok: false };
-		return { ok: true, categoryId: cat.id, activityId: null };
+	if (scope === 'category') {
+		const ownedCatId = await verifyOwnedCategoryId(userId, categoryId);
+		return ownedCatId ? { ok: true, categoryId: ownedCatId, activityId: null } : { ok: false };
 	}
 
-	if (scope === 'activity' && activityId) {
-		const [act] = await db
-			.select({ id: activities.id })
-			.from(activities)
-			.where(and(eq(activities.id, activityId), eq(activities.userId, userId)))
-			.limit(1);
-		if (!act) return { ok: false };
-		return { ok: true, categoryId: null, activityId: act.id };
+	if (scope === 'activity') {
+		const ownedActId = await verifyOwnedActivityId(userId, activityId);
+		return ownedActId ? { ok: true, categoryId: null, activityId: ownedActId } : { ok: false };
 	}
 
 	return { ok: false };

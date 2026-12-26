@@ -6,6 +6,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
+	import Search from '@lucide/svelte/icons/search';
 	import { toast } from 'svelte-sonner';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -22,13 +23,14 @@
 	import ConsistencyHeatmap from '#lib/components/routines/ConsistencyHeatmap.svelte';
 	import RoutineSessionChart from '#lib/components/routines/RoutineSessionChart.svelte';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { FOCUS_LEVEL_META, type FocusLevel } from '#lib/utils/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/utils/toast.js';
-	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { FOCUS_LEVEL_META, type FocusLevel } from '#lib/ui/focus.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -82,22 +84,30 @@
 		groupDialogOpen = true;
 	}
 
-	let dueSessionGroups = $derived.by(() => {
-		if (selectedGroupId === '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		const matches = (r: RoutineView) => {
-			if (pendingRoutineIds.has(r.id)) return false;
+	const ROUTINE_TODAY_FUZZY_KEYS: FuzzyKey<RoutineView>[] = [
+		{ name: 'name', weight: 3, get: (r) => r.name },
+		{ name: 'sessionGroup', weight: 1.5, get: (r) => r.sessionGroup },
+		{ name: 'tags', weight: 1.5, get: (r) => r.tags.map((t) => t.name) }
+	];
+
+	function filterRoutines(items: RoutineView[], excludePending: boolean): RoutineView[] {
+		const base = items.filter((r) => {
+			if (excludePending && pendingRoutineIds.has(r.id)) return false;
 			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
 				return false;
 			}
 			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay =
-					`${r.name} ${r.sessionGroup} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
 			return true;
-		};
+		});
+		return fuzzyFilter(base, searchQuery, {
+			keys: ROUTINE_TODAY_FUZZY_KEYS,
+			preserveOrder: true
+		});
+	}
+
+	let dueSessionGroups = $derived.by(() => {
+		if (selectedGroupId === '__standalone__') return [];
+		const hasQuery = searchQuery.trim() !== '';
 		return data.sessionSummaries
 			.filter((s) => selectedGroupId === 'all' || s.groupId === selectedGroupId)
 			.map((s) => {
@@ -105,12 +115,12 @@
 					pendingRoutineIds.size === 0 &&
 					selectedFocusLevels.length === 0 &&
 					selectedTagId === 'all' &&
-					!q
+					!hasQuery
 				) {
 					return s;
 				}
-				const filteredDue = s.dueRoutines.filter(matches);
-				const filteredUpcoming = s.upcomingSoonRoutines.filter(matches);
+				const filteredDue = filterRoutines(s.dueRoutines, true);
+				const filteredUpcoming = filterRoutines(s.upcomingSoonRoutines, true);
 				return {
 					...s,
 					dueTasks: filteredDue.length,
@@ -124,35 +134,12 @@
 
 	let filteredStandaloneDue = $derived.by(() => {
 		if (selectedGroupId !== 'all' && selectedGroupId !== '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		return data.standaloneDueRoutines.filter((r) => {
-			if (pendingRoutineIds.has(r.id)) return false;
-			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
-				return false;
-			}
-			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay = `${r.name} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
+		return filterRoutines(data.standaloneDueRoutines, true);
 	});
 
 	let filteredStandaloneUpcoming = $derived.by(() => {
 		if (selectedGroupId !== 'all' && selectedGroupId !== '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		return data.standaloneUpcomingSoonRoutines.filter((r) => {
-			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
-				return false;
-			}
-			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay = `${r.name} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
+		return filterRoutines(data.standaloneUpcomingSoonRoutines, false);
 	});
 
 	let selectableDueRoutines = $derived.by(() => {
@@ -184,7 +171,7 @@
 			const ok =
 				type === 'complete'
 					? await postJson(`/api/routines/${routine.id}/complete`)
-					: await postFormAction('?/postpone', { id: routine.id });
+					: await postJson(`/api/routines/${routine.id}/postpone`);
 			if (ok) {
 				await invalidateAll();
 				if (type === 'complete') {
@@ -212,6 +199,24 @@
 		}
 	}
 
+	async function pullRoutineToToday(routineId: string, routineName: string, broughtBack = false) {
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				broughtBack
+					? m.routines_brought_back_toast({ name: routineName })
+					: m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_schedule_toast({
+						name: routineName
+					})
+				}
+			);
+		}
+	}
+
 	const dueNav = createListNavigation({
 		getItems: () => selectableDueRoutines,
 		getId: (r) => r.id,
@@ -234,13 +239,7 @@
 	useShortcuts(
 		{
 			'workspace.timer': () => {
-				if (dueNav.selectedItem) void routineTimer.startDirect(dueNav.selectedItem, 'stopwatch');
-			},
-			'routines.openTimer': () => {
-				if (dueNav.selectedItem) routineTimer.openForRoutine(dueNav.selectedItem);
-			},
-			'workspace.countdown': () => {
-				if (dueNav.selectedItem) void routineTimer.startDirect(dueNav.selectedItem, 'countdown');
+				if (dueNav.selectedItem) timerDialog.openForRoutine(dueNav.selectedItem);
 			},
 			'routines.complete': () => {
 				if (dueNav.selectedItem) void triggerSelectedRoutineAction('complete', dueNav.selectedItem);
@@ -369,8 +368,17 @@
 				<div
 					class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed py-14 text-center"
 				>
-					<CheckCircle2 class="size-8 text-emerald-500" />
-					<p class="text-sm font-medium">{m.routines_empty_today()}</p>
+					{#if hasActiveFilters}
+						<Search class="size-7 text-muted-foreground/70" />
+						<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+						<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+						<Button variant="outline" size="xs" onclick={clearFilters}>
+							{m.tomorrow_clear_filters()}
+						</Button>
+					{:else}
+						<CheckCircle2 class="size-8 text-emerald-500" />
+						<p class="text-sm font-medium">{m.routines_empty_today()}</p>
+					{/if}
 				</div>
 			{:else}
 				<div class="space-y-8">
@@ -383,7 +391,7 @@
 								runnerSession = s;
 								runnerOpen = true;
 							}}
-							onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+							onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 							onEdit={(r) => {
 								editingRoutine = r;
 								formOpen = true;
@@ -410,7 +418,7 @@
 										showCategoryBadge={true}
 										selected={dueNav.isSelected(routine.id)}
 										onSelect={() => dueNav.select(routine.id)}
-										onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+										onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 										onEdit={(r) => {
 											editingRoutine = r;
 											formOpen = true;
@@ -451,34 +459,15 @@
 										~{up.estimatedMinutes}m
 									</span>
 								</div>
-								<form
-									method="POST"
-									action="?/pullToToday"
-									use:enhance={() => {
-										const upId = up.id;
-										const upName = up.name;
-										return async ({ result, update }) => {
-											if (result.type === 'success') {
-												toastWithUndo(
-													m.routines_pulled_today_toast({ name: upName }),
-													() => postJson(`/api/routines/${upId}/clear-schedule`),
-													{
-														undoSuccessMessage: m.routines_restored_schedule_toast({
-															name: upName
-														})
-													}
-												);
-											}
-											await update();
-										};
-									}}
+								<Button
+									type="button"
+									variant="outline"
+									size="xs"
+									onclick={() => void pullRoutineToToday(up.id, up.name, false)}
 								>
-									<input type="hidden" name="id" value={up.id} />
-									<Button type="submit" variant="outline" size="xs">
-										<CalendarPlus class="size-3.5" />
-										{m.routines_pull_today()}
-									</Button>
-								</form>
+									<CalendarPlus class="size-3.5" />
+									{m.routines_pull_today()}
+								</Button>
 							</div>
 						{/each}
 					</div>
@@ -504,34 +493,15 @@
 										{m.routines_until_date({ date: pr.nextDueDate })}
 									</span>
 								</div>
-								<form
-									method="POST"
-									action="?/pullToToday"
-									use:enhance={() => {
-										const prId = pr.id;
-										const prName = pr.name;
-										return async ({ result, update }) => {
-											if (result.type === 'success') {
-												toastWithUndo(
-													m.routines_brought_back_toast({ name: prName }),
-													() => postJson(`/api/routines/${prId}/clear-schedule`),
-													{
-														undoSuccessMessage: m.routines_restored_schedule_toast({
-															name: prName
-														})
-													}
-												);
-											}
-											await update();
-										};
-									}}
+								<Button
+									type="button"
+									variant="outline"
+									size="xs"
+									onclick={() => void pullRoutineToToday(pr.id, pr.name, true)}
 								>
-									<input type="hidden" name="id" value={pr.id} />
-									<Button type="submit" variant="outline" size="xs">
-										<CalendarPlus class="size-3.5" />
-										{m.routines_pull_today()}
-									</Button>
-								</form>
+									<CalendarPlus class="size-3.5" />
+									{m.routines_pull_today()}
+								</Button>
 							</div>
 						{/each}
 					</div>
@@ -542,10 +512,11 @@
 		<Tabs.Content value="all" class="mt-5">
 			<RoutineTable
 				routines={data.routines}
+				archivedRoutines={data.archivedRoutines}
 				groups={data.groups}
 				tags={data.tags}
 				active={activeTab === 'all'}
-				onOpenTimer={(r) => routineTimer.openForRoutine(r)}
+				onOpenTimer={(r) => timerDialog.openForRoutine(r)}
 				onEdit={(r) => {
 					editingRoutine = r;
 					formOpen = true;
@@ -595,7 +566,7 @@
 
 			<ConsistencyHeatmap
 				rawCompletions={data.heatmapRawCompletions}
-				routines={data.routines.map((r) => ({
+				routines={[...data.routines, ...data.archivedRoutines].map((r) => ({
 					id: r.id,
 					name: r.name,
 					sessionGroup: r.sessionGroup
