@@ -14,6 +14,7 @@ import {
 	listTagsWithCounts,
 	updateTag
 } from '#lib/server/services/tag.service.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const userId = locals.user!.id;
@@ -33,11 +34,11 @@ export const actions: Actions = {
 			icon: formData.get('icon') || 'folder'
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await createCategory(locals.user!.id, parsed.data);
 		if (!res.ok) {
-			return fail(409, { error: 'A category with this name already exists.' });
+			return fail(409, { error: m.form_error_category_duplicate() });
 		}
 		return { ok: true };
 	},
@@ -45,7 +46,7 @@ export const actions: Actions = {
 	update: async ({ locals, request }) => {
 		const formData = await request.formData();
 		const id = String(formData.get('id') ?? '');
-		if (!id) return fail(400, { error: 'Missing category ID' });
+		if (!id) return fail(400, { error: m.form_error_missing_id() });
 
 		const parsed = categorySchema.safeParse({
 			name: formData.get('name'),
@@ -53,7 +54,7 @@ export const actions: Actions = {
 			icon: formData.get('icon') || 'folder'
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 
 		const res = await updateCategory(locals.user!.id, id, parsed.data);
@@ -61,8 +62,8 @@ export const actions: Actions = {
 			return fail(res.error === 'DUPLICATE' ? 409 : 404, {
 				error:
 					res.error === 'DUPLICATE'
-						? 'A category with this name already exists.'
-						: 'Category not found.'
+						? m.form_error_category_duplicate()
+						: m.form_error_category_not_found()
 			});
 		}
 		return { ok: true };
@@ -71,10 +72,10 @@ export const actions: Actions = {
 	delete: async ({ locals, request }) => {
 		const formData = await request.formData();
 		const id = String(formData.get('id') ?? '');
-		if (!id) return fail(400, { error: 'Missing category ID' });
+		if (!id) return fail(400, { error: m.form_error_missing_id() });
 
 		const res = await deleteCategory(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Category not found.' });
+		if (!res.ok) return fail(404, { error: m.form_error_category_not_found() });
 		return { ok: true };
 	},
 
@@ -85,28 +86,29 @@ export const actions: Actions = {
 			color: fd.get('color') || 'slate'
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid tag' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await createTag(locals.user!.id, parsed.data);
-		if (!res.ok) return fail(409, { error: 'A tag with this name already exists.' });
+		if (!res.ok) return fail(409, { error: m.form_error_tag_duplicate() });
 		return { ok: true };
 	},
 
 	updateTag: async ({ locals, request }) => {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
-		if (!id) return fail(400, { error: 'Missing tag ID' });
+		if (!id) return fail(400, { error: m.form_error_missing_id() });
 		const parsed = tagSchema.safeParse({
 			name: fd.get('name'),
 			color: fd.get('color') || 'slate'
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid tag' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateTag(locals.user!.id, id, parsed.data);
 		if (!res.ok) {
 			return fail(res.error === 'DUPLICATE' ? 409 : 404, {
-				error: res.error === 'DUPLICATE' ? 'A tag with this name already exists.' : 'Tag not found.'
+				error:
+					res.error === 'DUPLICATE' ? m.form_error_tag_duplicate() : m.form_error_tag_not_found()
 			});
 		}
 		return { ok: true };
@@ -115,9 +117,9 @@ export const actions: Actions = {
 	deleteTag: async ({ locals, request }) => {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
-		if (!id) return fail(400, { error: 'Missing tag ID' });
+		if (!id) return fail(400, { error: m.form_error_missing_id() });
 		const res = await deleteTag(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Tag not found.' });
+		if (!res.ok) return fail(404, { error: m.form_error_tag_not_found() });
 		return { ok: true };
 	}
 };

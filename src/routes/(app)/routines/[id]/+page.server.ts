@@ -14,6 +14,7 @@ import {
 } from '#lib/server/services/routine.service.js';
 import { parseFormJsonArray } from '#lib/server/http/api.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const user = locals.user!;
@@ -70,16 +71,16 @@ export const actions: Actions = {
 			tagNames: parseFormJsonArray<string>(fd.get('tagNames'), [])
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateRoutine(locals.user!.id, params.id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_routine_not_found() });
 		return { ok: true };
 	},
 
 	delete: async ({ locals, params }) => {
 		const res = await deleteRoutine(locals.user!.id, params.id);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_routine_not_found() });
 		throw redirect(303, '/routines');
 	}
 };

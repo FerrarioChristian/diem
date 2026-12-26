@@ -3,6 +3,7 @@ import type { Actions } from './$types';
 import { registerSchema } from '#lib/schemas/auth.js';
 import { registerUser } from '#lib/server/services/auth.service.js';
 import { createSession, setSessionCookie } from '#lib/server/auth/session.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const actions: Actions = {
 	default: async ({ request, cookies }) => {
@@ -16,7 +17,7 @@ export const actions: Actions = {
 
 		if (!parsed.success) {
 			return fail(400, {
-				error: parsed.error.issues[0]?.message ?? 'Invalid input',
+				error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input(),
 				username: String(formData.get('username') ?? '')
 			});
 		}

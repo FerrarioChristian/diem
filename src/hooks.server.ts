@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { getTextDirection } from '#lib/paraglide/runtime.js';
+import { deLocalizeUrl, getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import {
 	deleteSessionCookie,
@@ -81,7 +81,7 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		event.locals.sessionId = null;
 	}
 
-	const pathname = event.url.pathname;
+	const pathname = deLocalizeUrl(event.url).pathname;
 	const isPublic = PUBLIC_PATHS.has(pathname);
 
 	if (!event.locals.user && !isPublic) {

@@ -10,6 +10,7 @@ import {
 import { listCategoriesWithCounts } from '#lib/server/services/category.service.js';
 import { parseFormStringArray } from '#lib/server/http/api.js';
 import { listTags } from '#lib/server/services/tag.service.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = locals.user!;
@@ -35,7 +36,7 @@ export const actions: Actions = {
 			tagNames: parseFormStringArray(fd.get('tagNames'))
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		await createActivity(locals.user!.id, parsed.data);
 		return { ok: true };
@@ -44,7 +45,7 @@ export const actions: Actions = {
 	update: async ({ locals, request }) => {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
-		if (!id) return fail(400, { error: 'Missing ID' });
+		if (!id) return fail(400, { error: m.form_error_missing_id() });
 
 		const parsed = activitySchema.safeParse({
 			name: fd.get('name'),
@@ -56,10 +57,10 @@ export const actions: Actions = {
 			tagNames: parseFormStringArray(fd.get('tagNames'))
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateActivity(locals.user!.id, id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_activity_not_found() });
 		return { ok: true };
 	},
 
@@ -67,7 +68,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
 		const res = await deleteActivity(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_activity_not_found() });
 		return { ok: true };
 	}
 };
