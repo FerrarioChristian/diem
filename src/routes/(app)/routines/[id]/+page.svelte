@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import Archive from '@lucide/svelte/icons/archive';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -41,12 +43,22 @@
 	let postponeUntilDate = $state('');
 	let completing = $state(false);
 
+	let routine = $derived(data.detail.routine);
+	let stats = $derived(data.detail.stats);
+	let isArchived = $derived(routine.archivedAt !== null);
+
 	useShortcuts({
-		'workspace.timer': () => {
-			timerDialog.openForRoutine(routine);
+		'workspace.timer': {
+			run: () => {
+				timerDialog.openForRoutine(routine);
+			},
+			when: () => !isArchived
 		},
-		'routines.complete': () => {
-			void handleComplete();
+		'routines.complete': {
+			run: () => {
+				void handleComplete();
+			},
+			when: () => !isArchived
 		},
 		'workspace.edit': {
 			run: () => {
@@ -56,9 +68,29 @@
 		},
 		'routines.postpone': {
 			run: () => void submitPostpone(''),
-			when: () => routine.isDueOrOverdue
+			when: () => !isArchived && routine.isDueOrOverdue
 		}
 	});
+
+	async function handleToggleArchive(archived: boolean) {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/archive`, { archived });
+		if (ok) {
+			await invalidateAll();
+			if (archived) {
+				toastWithUndo(
+					m.routines_archived_toast({ name: routineName }),
+					() => postJson(`/api/routines/${routineId}/archive`, { archived: false }),
+					{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routineName }) }
+				);
+			} else {
+				toast.success(m.routines_restored_archive_toast({ name: routineName }));
+			}
+		} else {
+			toast.error(m.common_action_failed());
+		}
+	}
 
 	async function handleComplete() {
 		if (completing) return;
@@ -153,8 +185,6 @@
 		}
 	}
 
-	let routine = $derived(data.detail.routine);
-	let stats = $derived(data.detail.stats);
 	let color = $derived(getCategoryColor(routine.categoryColor));
 	let focus = $derived(getFocusMeta(routine.focusLevel));
 	let slotMeta = $derived(getTimeSlotMeta(routine.timeSlot));
@@ -186,6 +216,9 @@
 		<div class="space-y-2">
 			<div class="flex flex-wrap items-center gap-2">
 				<h1 class="text-2xl font-semibold tracking-tight">{routine.name}</h1>
+				{#if isArchived}
+					<Badge variant="secondary">{m.routines_archived_badge()}</Badge>
+				{/if}
 				{#if routine.groups.length > 0}
 					{#each routine.groups as grp (grp.id)}
 						<Badge variant="secondary">{grp.name}</Badge>
@@ -247,28 +280,35 @@
 		</div>
 
 		<div class="flex shrink-0 items-center gap-2">
-			<Button
-				type="button"
-				size="sm"
-				disabled={completing}
-				onclick={() => void handleComplete()}
-				class="bg-emerald-600 text-white hover:bg-emerald-700"
-			>
-				<Check class="size-4" />
-				{m.routines_quick_complete()}
-			</Button>
+			{#if isArchived}
+				<Button type="button" size="sm" onclick={() => void handleToggleArchive(false)}>
+					<ArchiveRestore class="size-4" />
+					{m.common_restore()}
+				</Button>
+			{:else}
+				<Button
+					type="button"
+					size="sm"
+					disabled={completing}
+					onclick={() => void handleComplete()}
+					class="bg-emerald-600 text-white hover:bg-emerald-700"
+				>
+					<Check class="size-4" />
+					{m.routines_quick_complete()}
+				</Button>
 
-			<Button
-				variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
-				size="sm"
-				class={routineTimer.isActive(routine.id)
-					? 'bg-emerald-600 text-white hover:bg-emerald-700'
-					: ''}
-				onclick={() => timerDialog.openForRoutine(routine)}
-			>
-				<Timer class="size-4" />
-				{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
-			</Button>
+				<Button
+					variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
+					size="sm"
+					class={routineTimer.isActive(routine.id)
+						? 'bg-emerald-600 text-white hover:bg-emerald-700'
+						: ''}
+					onclick={() => timerDialog.openForRoutine(routine)}
+				>
+					<Timer class="size-4" />
+					{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
+				</Button>
+			{/if}
 
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
@@ -279,40 +319,42 @@
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					{#if routine.isDueOrOverdue}
-						<DropdownMenu.Item onclick={() => submitPostpone('')}>
-							<CalendarArrowUp class="size-4" />
-							{m.routines_postpone_tomorrow()}
-							<DropdownMenu.Shortcut>
-								<ShortcutHint id="routines.postpone" variant="menu" />
-							</DropdownMenu.Shortcut>
-						</DropdownMenu.Item>
-						<DropdownMenu.Item
-							onclick={() => {
-								postponeUntilDate = '';
-								postponeDialogOpen = true;
-							}}
-						>
-							<CalendarDays class="size-4" />
-							{m.todos_postpone_date()}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={() => void handleSkip()}>
-							<FastForward class="size-4" />
-							{m.routines_skip_occurrence()}
-						</DropdownMenu.Item>
-					{:else if routine.status !== 'COMPLETED_TODAY'}
-						<DropdownMenu.Item onclick={() => void handlePullToToday()}>
-							<CalendarPlus class="size-4" />
-							{m.routines_pull_today()}
-						</DropdownMenu.Item>
+					{#if !isArchived}
+						{#if routine.isDueOrOverdue}
+							<DropdownMenu.Item onclick={() => submitPostpone('')}>
+								<CalendarArrowUp class="size-4" />
+								{m.routines_postpone_tomorrow()}
+								<DropdownMenu.Shortcut>
+									<ShortcutHint id="routines.postpone" variant="menu" />
+								</DropdownMenu.Shortcut>
+							</DropdownMenu.Item>
+							<DropdownMenu.Item
+								onclick={() => {
+									postponeUntilDate = '';
+									postponeDialogOpen = true;
+								}}
+							>
+								<CalendarDays class="size-4" />
+								{m.todos_postpone_date()}
+							</DropdownMenu.Item>
+							<DropdownMenu.Item onclick={() => void handleSkip()}>
+								<FastForward class="size-4" />
+								{m.routines_skip_occurrence()}
+							</DropdownMenu.Item>
+						{:else if routine.status !== 'COMPLETED_TODAY'}
+							<DropdownMenu.Item onclick={() => void handlePullToToday()}>
+								<CalendarPlus class="size-4" />
+								{m.routines_pull_today()}
+							</DropdownMenu.Item>
+						{/if}
+						{#if routine.lastCompletedDate}
+							<DropdownMenu.Item onclick={() => void handleUndoLast(false)}>
+								<Undo2 class="size-4" />
+								{m.routines_undo_last()}
+							</DropdownMenu.Item>
+						{/if}
+						<DropdownMenu.Separator />
 					{/if}
-					{#if routine.lastCompletedDate}
-						<DropdownMenu.Item onclick={() => void handleUndoLast(false)}>
-							<Undo2 class="size-4" />
-							{m.routines_undo_last()}
-						</DropdownMenu.Item>
-					{/if}
-					<DropdownMenu.Separator />
 					<DropdownMenu.Item onclick={() => (editOpen = true)}>
 						<Pencil class="size-4" />
 						{m.common_edit()}
@@ -320,6 +362,17 @@
 							<ShortcutHint id="workspace.edit" variant="menu" />
 						</DropdownMenu.Shortcut>
 					</DropdownMenu.Item>
+					{#if isArchived}
+						<DropdownMenu.Item onclick={() => void handleToggleArchive(false)}>
+							<ArchiveRestore class="size-4" />
+							{m.common_restore()}
+						</DropdownMenu.Item>
+					{:else}
+						<DropdownMenu.Item onclick={() => void handleToggleArchive(true)}>
+							<Archive class="size-4" />
+							{m.common_archive()}
+						</DropdownMenu.Item>
+					{/if}
 					<DropdownMenu.Item variant="destructive" onclick={() => (deleteOpen = true)}>
 						<Trash2 class="size-4" />
 						{m.common_delete()}

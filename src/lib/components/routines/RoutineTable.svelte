@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
+	import Archive from '@lucide/svelte/icons/archive';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Check from '@lucide/svelte/icons/check';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Timer from '@lucide/svelte/icons/timer';
@@ -21,6 +23,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
@@ -40,6 +44,7 @@
 
 	interface Props {
 		routines: RoutineView[];
+		archivedRoutines?: RoutineView[];
 		groups: RoutineGroupView[];
 		tags?: TagRef[];
 		active?: boolean;
@@ -50,6 +55,7 @@
 
 	let {
 		routines,
+		archivedRoutines = [],
 		groups,
 		tags = [],
 		active = true,
@@ -64,6 +70,7 @@
 	let selectedGroupId = $state<string>('all');
 	let selectedFocus = $state<'all' | FocusLevel>('all');
 	let selectedTagId = $state<string>('all');
+	let showArchived = $state(false);
 
 	let groupOptions = $derived<ComboboxOption[]>([
 		{ value: 'all', label: m.common_all_groups() },
@@ -92,7 +99,8 @@
 
 	let filtered = $derived.by(() => {
 		const q = search.trim().toLowerCase();
-		return routines.filter((r) => {
+		const source = showArchived ? [...routines, ...archivedRoutines] : routines;
+		return source.filter((r) => {
 			if (selectedGroupId === '__standalone__') {
 				if (r.groupIds.length > 0) return false;
 			} else if (selectedGroupId !== 'all') {
@@ -177,6 +185,32 @@
 		}
 	}
 
+	async function toggleArchive(routine: RoutineView, archived: boolean) {
+		if (pendingRoutineIds.has(routine.id)) return;
+		pendingRoutineIds.add(routine.id);
+		try {
+			const ok = await postJson(`/api/routines/${routine.id}/archive`, { archived });
+			if (!ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			await invalidateAll();
+			if (archived) {
+				toastWithUndo(
+					m.routines_archived_toast({ name: routine.name }),
+					() => postJson(`/api/routines/${routine.id}/archive`, { archived: false }),
+					{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routine.name }) }
+				);
+			} else {
+				toast.success(m.routines_restored_archive_toast({ name: routine.name }));
+			}
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			pendingRoutineIds.delete(routine.id);
+		}
+	}
+
 	const tableNav = createListNavigation({
 		getItems: () => filtered,
 		getId: (r) => r.id,
@@ -214,8 +248,11 @@
 
 	useShortcuts(
 		{
-			'workspace.timer': () => {
-				if (tableNav.selectedItem) onOpenTimer(tableNav.selectedItem);
+			'workspace.timer': {
+				run: () => {
+					if (tableNav.selectedItem) onOpenTimer(tableNav.selectedItem);
+				},
+				when: () => Boolean(tableNav.selectedItem && tableNav.selectedItem.archivedAt === null)
 			},
 			'routines.complete': {
 				run: () => {
@@ -224,6 +261,7 @@
 				when: () =>
 					Boolean(
 						tableNav.selectedItem &&
+						tableNav.selectedItem.archivedAt === null &&
 						tableNav.selectedItem.status !== 'COMPLETED_TODAY' &&
 						!pendingRoutineIds.has(tableNav.selectedItem.id)
 					)
@@ -235,7 +273,12 @@
 				run: () => {
 					if (tableNav.selectedItem) void triggerRowAction('postpone', tableNav.selectedItem);
 				},
-				when: () => Boolean(tableNav.selectedItem?.isDueOrOverdue)
+				when: () =>
+					Boolean(
+						tableNav.selectedItem &&
+						tableNav.selectedItem.archivedAt === null &&
+						tableNav.selectedItem.isDueOrOverdue
+					)
 			}
 		},
 		{ when: () => active && tableNav.selectedItem !== null }
@@ -253,6 +296,41 @@
 		}
 	}
 	function buildRowMenuEntries(r: RoutineView, includePrimary: boolean): ActionMenuInput[] {
+		const isArchived = r.archivedAt !== null;
+		if (isArchived) {
+			return [
+				...(includePrimary
+					? [
+							{
+								label: m.common_open_details(),
+								icon: ExternalLink,
+								shortcut: 'list.open' as const,
+								onSelect: () => void goto(`/routines/${r.id}`)
+							},
+							{ type: 'separator' as const }
+						]
+					: []),
+				{
+					label: m.common_restore(),
+					icon: ArchiveRestore,
+					onSelect: () => void toggleArchive(r, false)
+				},
+				{
+					label: m.common_edit(),
+					icon: Pencil,
+					shortcut: 'workspace.edit',
+					onSelect: () => onEdit(r)
+				},
+				{ type: 'separator' },
+				{
+					label: m.common_delete(),
+					icon: Trash2,
+					variant: 'destructive',
+					onSelect: () => onDelete(r)
+				}
+			];
+		}
+
 		return [
 			...(includePrimary
 				? [
@@ -314,6 +392,11 @@
 				icon: Pencil,
 				shortcut: 'workspace.edit',
 				onSelect: () => onEdit(r)
+			},
+			{
+				label: m.common_archive(),
+				icon: Archive,
+				onSelect: () => void toggleArchive(r, true)
 			},
 			{
 				label: m.common_delete(),
@@ -388,6 +471,15 @@
 				ariaLabel={m.filter_by_tag()}
 			/>
 		{/if}
+
+		{#if archivedRoutines.length > 0}
+			<div class="ml-auto flex items-center gap-2">
+				<Switch id="routines-show-archived" bind:checked={showArchived} />
+				<Label for="routines-show-archived" class="cursor-pointer text-xs text-muted-foreground">
+					{m.common_show_archived()} ({archivedRoutines.length})
+				</Label>
+			</div>
+		{/if}
 	</div>
 
 	{#if filtered.length === 0}
@@ -398,6 +490,7 @@
 		<div class="divide-y divide-border/50 border-t">
 			{#each filtered as r (r.id)}
 				{@const focus = getFocusMeta(r.focusLevel)}
+				{@const isArchived = r.archivedAt !== null}
 				<ContextMenu.Root>
 					<ContextMenu.Trigger>
 						{#snippet child({ props })}
@@ -406,21 +499,38 @@
 								data-shortcut-row={r.id}
 								data-selected={tableNav.isSelected(r.id) ? 'true' : undefined}
 								onclick={() => tableNav.select(r.id)}
-								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {SHORTCUT_ROW_CLASS}"
+								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {isArchived
+									? 'opacity-70'
+									: ''} {SHORTCUT_ROW_CLASS}"
 							>
 								<div class="flex min-w-0 flex-1 items-start gap-2.5">
-									<Button
-										type="button"
-										variant="outline"
-										size="icon-sm"
-										disabled={pendingRoutineIds.has(r.id)}
-										onclick={() => void triggerRowAction('complete', r)}
-										class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
-										title={m.routines_quick_complete()}
-										aria-label={m.routines_quick_complete()}
-									>
-										<Check class="size-3.5" />
-									</Button>
+									{#if isArchived}
+										<Button
+											type="button"
+											variant="outline"
+											size="icon-sm"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void toggleArchive(r, false)}
+											class="mt-0.5 rounded-full text-muted-foreground hover:text-foreground"
+											title={m.common_restore()}
+											aria-label={m.common_restore()}
+										>
+											<ArchiveRestore class="size-3.5" />
+										</Button>
+									{:else}
+										<Button
+											type="button"
+											variant="outline"
+											size="icon-sm"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void triggerRowAction('complete', r)}
+											class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+											title={m.routines_quick_complete()}
+											aria-label={m.routines_quick_complete()}
+										>
+											<Check class="size-3.5" />
+										</Button>
+									{/if}
 
 									<div class="min-w-0 flex-1 space-y-1">
 										<div class="flex flex-wrap items-center gap-1.5">
@@ -448,7 +558,11 @@
 													{m.routines_standalone_badge()}
 												</Badge>
 											{/if}
-											{#if r.status === 'OVERDUE'}
+											{#if isArchived}
+												<Badge variant="secondary" class="h-5 px-1.5 text-xs font-normal">
+													{m.routines_archived_badge()}
+												</Badge>
+											{:else if r.status === 'OVERDUE'}
 												<Badge
 													variant="outline"
 													class="h-5 border-amber-400/50 bg-amber-500/10 px-1.5 text-xs text-amber-700 dark:text-amber-300"
@@ -504,16 +618,28 @@
 								</div>
 
 								<div class="flex shrink-0 items-center gap-0.5">
-									<Button
-										variant="ghost"
-										size="icon"
-										class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
-										onclick={() => onOpenTimer(r)}
-										title={m.routines_timer()}
-										aria-label={m.routines_timer()}
-									>
-										<Timer class="size-4" />
-									</Button>
+									{#if isArchived}
+										<Button
+											variant="outline"
+											size="xs"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void toggleArchive(r, false)}
+										>
+											<ArchiveRestore class="size-3.5" />
+											{m.common_restore()}
+										</Button>
+									{:else}
+										<Button
+											variant="ghost"
+											size="icon"
+											class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+											onclick={() => onOpenTimer(r)}
+											title={m.routines_timer()}
+											aria-label={m.routines_timer()}
+										>
+											<Timer class="size-4" />
+										</Button>
+									{/if}
 
 									<DropdownMenu.Root>
 										<DropdownMenu.Trigger>

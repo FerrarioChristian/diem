@@ -38,12 +38,18 @@ import {
 export async function getRoutinesPageData(
 	userId: string,
 	timeZone: string,
-	options?: { activeDateStr?: string; rolloverMinutes?: number; includeHistory?: boolean }
+	options?: {
+		activeDateStr?: string;
+		rolloverMinutes?: number;
+		includeHistory?: boolean;
+		includeArchived?: boolean;
+	}
 ): Promise<RoutinesPageData> {
 	const now = new Date();
 	const todayStr = options?.activeDateStr ?? toLocalDateString(now, timeZone);
 	const rolloverMinutes = options?.rolloverMinutes ?? 0;
 	const includeHistory = options?.includeHistory ?? true;
+	const includeArchived = options?.includeArchived ?? false;
 	const weekStartStr = startOfIsoWeek(todayStr);
 	const { year, month } = getMonthYear(todayStr);
 	const monthStartStr = startOfMonth(year, month);
@@ -72,11 +78,16 @@ export async function getRoutinesPageData(
 				lastCompletedDate: routines.lastCompletedDate,
 				postponedUntil: routines.postponedUntil,
 				skippedUntil: routines.skippedUntil,
-				pulledToDate: routines.pulledToDate
+				pulledToDate: routines.pulledToDate,
+				archivedAt: routines.archivedAt
 			})
 			.from(routines)
 			.leftJoin(activities, eq(routines.activityId, activities.id))
-			.where(and(eq(routines.userId, userId), isNull(routines.archivedAt)))
+			.where(
+				includeArchived
+					? eq(routines.userId, userId)
+					: and(eq(routines.userId, userId), isNull(routines.archivedAt))
+			)
 			.orderBy(asc(routines.name)),
 		includeHistory
 			? db
@@ -156,7 +167,7 @@ export async function getRoutinesPageData(
 	}
 
 	const routineGroupNamesById = new Map<string, string[]>();
-	const views: RoutineView[] = routineRows.map((r) => {
+	const allViews: RoutineView[] = routineRows.map((r) => {
 		const rGroups = groupsByRoutine.get(r.id) ?? [];
 		routineGroupNamesById.set(
 			r.id,
@@ -201,6 +212,7 @@ export async function getRoutinesPageData(
 			postponedUntil: r.postponedUntil,
 			skippedUntil: r.skippedUntil,
 			pulledToDate: r.pulledToDate,
+			archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
 			checklistItems: checklistByRoutine.get(r.id) ?? [],
 			tags: tagsByRoutine.get(r.id) ?? [],
 			status: ev.status,
@@ -211,6 +223,9 @@ export async function getRoutinesPageData(
 			isPulledEarly: ev.isPulledEarly
 		};
 	});
+
+	const views = allViews.filter((r) => r.archivedAt === null);
+	const archivedRoutines = allViews.filter((r) => r.archivedAt !== null);
 
 	const compareRoutineByDayCycle = (a: RoutineView, b: RoutineView): number => {
 		if (a.preferredTime && b.preferredTime) {
@@ -299,7 +314,7 @@ export async function getRoutinesPageData(
 		}
 	}
 
-	const routineEstMap = new Map(views.map((v) => [v.id, v.estimatedMinutes]));
+	const routineEstMap = new Map(allViews.map((v) => [v.id, v.estimatedMinutes]));
 	let completedThisWeekCount = 0;
 	let completedThisMonthCount = 0;
 	let totalActualSecondsThisWeek = 0;
@@ -365,6 +380,7 @@ export async function getRoutinesPageData(
 
 	return {
 		routines: views,
+		archivedRoutines,
 		dueRoutines,
 		standaloneDueRoutines,
 		standaloneUpcomingSoonRoutines,
@@ -423,7 +439,8 @@ export async function getRoutineDetails(
 			lastCompletedDate: routines.lastCompletedDate,
 			postponedUntil: routines.postponedUntil,
 			skippedUntil: routines.skippedUntil,
-			pulledToDate: routines.pulledToDate
+			pulledToDate: routines.pulledToDate,
+			archivedAt: routines.archivedAt
 		})
 		.from(routines)
 		.leftJoin(activities, eq(routines.activityId, activities.id))
@@ -543,6 +560,7 @@ export async function getRoutineDetails(
 		postponedUntil: row.postponedUntil,
 		skippedUntil: row.skippedUntil,
 		pulledToDate: row.pulledToDate,
+		archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
 		checklistItems: checklistRows.map((c) => ({
 			id: c.id,
 			label: c.label,

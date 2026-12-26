@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
+	import Archive from '@lucide/svelte/icons/archive';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -140,6 +141,22 @@
 			toast.error(m.routines_undo_error());
 		}
 	}
+	async function handleArchive() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/archive`, { archived: true });
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_archived_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/archive`, { archived: false }),
+				{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routineName }) }
+			);
+		} else {
+			toast.error(m.common_action_failed());
+		}
+	}
+
 	function buildMenuEntries(includePrimary: boolean): ActionMenuInput[] {
 		return [
 			...(includePrimary
@@ -202,6 +219,11 @@
 				icon: Pencil,
 				shortcut: 'workspace.edit',
 				onSelect: () => onEdit(routine)
+			},
+			{
+				label: m.common_archive(),
+				icon: Archive,
+				onSelect: () => void handleArchive()
 			},
 			onDelete && {
 				label: m.common_delete(),

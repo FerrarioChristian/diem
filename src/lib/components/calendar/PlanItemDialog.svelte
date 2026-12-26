@@ -180,7 +180,8 @@
 		if (submitting) return;
 		submitting = true;
 		try {
-			const parsedMinutes = durationMinutes.trim() ? Math.round(Number(durationMinutes)) : null;
+			const rawMinutes = String(durationMinutes ?? '').trim();
+			const parsedMinutes = rawMinutes ? Math.round(Number(rawMinutes)) : null;
 			const safeMinutes =
 				parsedMinutes && Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? parsedMinutes : null;
 

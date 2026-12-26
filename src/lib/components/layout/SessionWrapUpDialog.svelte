@@ -114,7 +114,8 @@
 
 	function handleSave(e: SubmitEvent) {
 		e.preventDefault();
-		const est = nextTodoEstimatedMinutes.trim() ? Number(nextTodoEstimatedMinutes) : null;
+		const rawEst = String(nextTodoEstimatedMinutes ?? '').trim();
+		const est = rawEst ? Number(rawEst) : null;
 		const selectedIds = [...completedTodoIds];
 		const focusedTodoId = timerFlow.stoppingSession?.todoId ?? null;
 		const overrideEndAt = buildOverrideEndAt();
