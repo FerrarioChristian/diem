@@ -31,18 +31,22 @@
 	] as const;
 
 	const SHORTCUT_ROWS = [
-		{ keys: ['⌘', 'K'], desc: 'Open global Command Palette from anywhere' },
+		{ keys: ['⌘', 'K'], desc: 'Fuzzy Command Palette, System 1 Intent Router & AI Assistant' },
 		{
 			keys: ['G', 'T'],
 			chord: true,
 			desc: 'Jump to Today · G → M Tomorrow · G → C Calendar · G → S Stats'
 		},
 		{ keys: ['J', 'K'], sep: '/', desc: 'Vim list navigation · g g first · Shift+G last' },
-		{ keys: ['S'], desc: 'Start, pause, resume, or stop timer on selected item' },
-		{ keys: ['C'], desc: 'Start 25m Pomodoro countdown (or Create when idle)' },
-		{ keys: ['Space'], desc: 'Open Routine stopwatch / countdown & checklist' },
+		{
+			keys: ['S', 'Space'],
+			sep: '/',
+			desc: 'Open unified 3-mode TimerDialog (Stopwatch, Countdown, Pomodoro)'
+		},
+		{ keys: ['C'], desc: 'Quick Add on Today, Tomorrow, Calendar, or any catalog page' },
 		{ keys: ['X'], desc: 'Complete or toggle selected item with optimistic triage' },
 		{ keys: ['A', 'W'], sep: '·', desc: 'Snap after previous (A) · Swap slots inline (W)' },
+		{ keys: ['/'], desc: 'Focus fuzzy search across agendas, catalogs, and pickers' },
 		{ keys: ['U'], desc: 'Global undo for latest reversible action toast' }
 	] as const;
 </script>
@@ -107,12 +111,14 @@
 				</div>
 
 				<div class="mt-5 rounded-xl border border-border/80 bg-background/70 p-4">
-					<p class="font-mono text-[11px] text-foreground">Unified Timer &amp; Pomodoro Flow</p>
+					<p class="font-mono text-[11px] text-foreground">
+						Unified 3-Mode Timer &amp; Forgotten-Timer Guard
+					</p>
 					<p class="mt-1 text-xs leading-5 text-muted-foreground">
-						Both standard timers and configurable Pomodoro blocks share
-						<code class="font-mono text-[11px] text-foreground">FocusConflictDialog</code> and
-						<code class="font-mono text-[11px] text-foreground">SessionWrapUpDialog</code>, so every
-						completed block records exact timestamps and checks off your agenda cleanly.
+						Activities, Todos, Plan Items, and Routines share one
+						<code class="font-mono text-[11px] text-foreground">TimerDialog</code> supporting Stopwatch,
+						Countdown, and continuous Pomodoro cycles with Web Audio chimes, browser notifications, tab-title
+						mirroring, and an &gt;8h forgotten-timer safeguard.
 					</p>
 				</div>
 			</div>
@@ -157,14 +163,14 @@
 
 					<p class="mt-2 text-sm leading-6 text-muted-foreground">
 						Built on <code class="font-mono text-xs text-foreground">@tanstack/svelte-hotkeys</code>
-						with strict one-key-per-action ergonomics, full keyboard continuation inside dialogs (<Kbd.Root
-							class="text-[10px]"
-						>
+						and unified <code class="font-mono text-xs text-foreground">fuse.js</code> fuzzy search,
+						with full keyboard continuation inside dialogs (<Kbd.Root class="text-[10px]">
 							H
 						</Kbd.Root>/<Kbd.Root class="text-[10px]">L</Kbd.Root>,
+						<Kbd.Root class="text-[10px]">Space</Kbd.Root>,
 						<Kbd.Root class="text-[10px]">⌘↵</Kbd.Root>, <Kbd.Root class="text-[10px]">
 							Esc
-						</Kbd.Root>), and automatic input/IME guards.
+						</Kbd.Root>) and automatic input/IME guards.
 					</p>
 
 					<div class="mt-5 divide-y divide-border/70 border-t border-border/70">
