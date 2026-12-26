@@ -24,6 +24,7 @@ import {
 } from '#lib/domain/planner.js';
 import { projectRoutinesForRange } from '#lib/domain/projection.js';
 import { addDays, diffDays } from '#lib/utils/date.js';
+import { getActivitySessionCalibrations } from './activity.service.js';
 import { getRoutinesPageData, type RoutineView } from './routine.service.js';
 import {
 	listPlannedTodosForRange,
@@ -129,6 +130,8 @@ export interface TomorrowPlannerData {
 		categoryColor: string;
 		focusLevel: FocusLevel;
 		defaultEstimatedMinutes: number | null;
+		historicalAvgMinutes: number | null;
+		historicalSampleCount: number;
 	}>;
 	categories: Array<{ id: string; name: string; color: string }>;
 	tags: TagRef[];
@@ -157,7 +160,8 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		backlogTodos,
 		tomorrowPlanRows,
 		userActivities,
-		userCategories
+		userCategories,
+		calibrations
 	] = await Promise.all([
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: todayStr,
@@ -225,7 +229,8 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			.select({ id: categories.id, name: categories.name, color: categories.color })
 			.from(categories)
 			.where(eq(categories.userId, user.id))
-			.orderBy(asc(categories.name))
+			.orderBy(asc(categories.name)),
+		getActivitySessionCalibrations(user.id)
 	]);
 
 	// Project routines across [tomorrowStr, upcomingEndStr]
@@ -237,6 +242,7 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		recurrenceType: r.recurrenceType,
 		frequencyDays: r.frequencyDays,
 		targetDaysOfWeek: r.targetDaysOfWeek,
+		targetDayOfMonth: r.targetDayOfMonth,
 		lastCompletedDate: r.lastCompletedDate,
 		postponedUntil: r.postponedUntil,
 		skippedUntil: r.skippedUntil,
@@ -571,14 +577,19 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		backlogTodos,
 		upcomingRoutines,
 		routineGroups,
-		activities: userActivities.map((a) => ({
-			id: a.id,
-			name: a.name,
-			categoryName: a.categoryName,
-			categoryColor: a.categoryColor ?? 'slate',
-			focusLevel: a.focusLevel,
-			defaultEstimatedMinutes: a.defaultEstimatedMinutes
-		})),
+		activities: userActivities.map((a) => {
+			const cal = calibrations.get(a.id);
+			return {
+				id: a.id,
+				name: a.name,
+				categoryName: a.categoryName,
+				categoryColor: a.categoryColor ?? 'slate',
+				focusLevel: a.focusLevel,
+				defaultEstimatedMinutes: a.defaultEstimatedMinutes,
+				historicalAvgMinutes: cal?.averageMinutes ?? null,
+				historicalSampleCount: cal?.sampleCount ?? 0
+			};
+		}),
 		categories: userCategories,
 		tags: routinesData.tags
 	};

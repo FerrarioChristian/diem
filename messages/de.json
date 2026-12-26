@@ -1239,5 +1239,18 @@
 	"calendar_resize_hint": "Untere Kante ziehen zum Ändern der Dauer",
 	"routines_archived_toast": "\"{name}\" archiviert",
 	"routines_restored_archive_toast": "\"{name}\" wiederhergestellt",
-	"routines_archived_badge": "Archiviert"
+	"routines_archived_badge": "Archiviert",
+	"calibration_historical_avg": "Historischer Ø ~{minutes}m ({count} Sitzungen)",
+	"calibration_use_minutes": "{minutes}m nutzen",
+	"routines_recurrence_monthly": "Monatlich",
+	"routines_recurrence_monthly_day": "Monatlich am {day}.",
+	"routines_day_of_month_label": "Tag im Monat (1–31)",
+	"routines_day_of_month_hint": "Die Tage 29–31 werden in kürzeren Monaten auf den letzten Tag angepasst.",
+	"todos_priority_label": "Priorität",
+	"todos_priority_low": "Niedrig",
+	"todos_priority_normal": "Normal",
+	"todos_priority_high": "Hoch",
+	"todos_due_date_label": "Fällig am",
+	"todos_due_short": "Fällig {date}",
+	"todos_checklist_placeholder": "Schritt hinzufügen..."
 }

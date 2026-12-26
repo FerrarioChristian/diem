@@ -8,6 +8,7 @@ import {
 	categories,
 	type FocusLevel
 } from '#lib/server/db/schema.js';
+import { computeDurationCalibration, type DurationCalibration } from '#lib/domain/calibration.js';
 import { clipSessionSecondsToRange } from '#lib/domain/intervals.js';
 import { computeActivityDetailStats, type ActivityDetailStats } from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
@@ -67,6 +68,7 @@ export interface ActivityDetailView {
 	activeTodoId: string | null;
 	activeTodoTitle: string | null;
 	stats: ActivityDetailStats;
+	calibration: DurationCalibration | null;
 	todos: ActivityTodoView[];
 	sessions: ActivitySessionRow[];
 	tags: TagRef[];
@@ -240,6 +242,17 @@ export async function getActivityDetails(
 	const now = new Date();
 	const activeRow = sessionRows.find((s) => s.endAt === null);
 	const stats = computeActivityDetailStats({ sessions: sessionRows, timeZone, now });
+	const ninetyDaysAgoMs = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+	const recentCompletedDurations = sessionRows
+		.filter((s) => s.endAt !== null && s.startAt.getTime() >= ninetyDaysAgoMs)
+		.map((s) => Math.max(0, Math.floor((s.endAt!.getTime() - s.startAt.getTime()) / 1000)));
+	const calibration = computeDurationCalibration({
+		actualDurationsSeconds: recentCompletedDurations,
+		estimatedMinutes: act.defaultEstimatedMinutes,
+		minSamples: 3,
+		minDeltaMinutes: 5,
+		maxMinutes: 720
+	});
 
 	return {
 		id: act.id,
@@ -256,6 +269,7 @@ export async function getActivityDetails(
 		activeTodoId: activeRow?.todoId ?? null,
 		activeTodoTitle: activeRow?.todoTitle ?? null,
 		stats,
+		calibration,
 		todos,
 		tags: tagsMap.get(activityId) ?? [],
 		sessions: sessionRows.map((s) => {
@@ -370,6 +384,59 @@ export async function updateActivity(
 
 		return { ok: true };
 	});
+}
+
+export async function getActivitySessionCalibrations(
+	userId: string
+): Promise<Map<string, { sampleCount: number; averageMinutes: number }>> {
+	const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+	const durExpr = sql<number>`extract(epoch from (${activitySessions.endAt} - ${activitySessions.startAt}))`;
+	const rows = await db
+		.select({
+			activityId: activitySessions.activityId,
+			sampleCount: sql<number>`count(*)::int`,
+			avgSeconds: sql<number>`avg(${durExpr})::double precision`
+		})
+		.from(activitySessions)
+		.where(
+			and(
+				eq(activitySessions.userId, userId),
+				isNotNull(activitySessions.activityId),
+				isNotNull(activitySessions.endAt),
+				gte(activitySessions.startAt, cutoff),
+				sql`${durExpr} >= 60 AND ${durExpr} <= 43200`
+			)
+		)
+		.groupBy(activitySessions.activityId);
+
+	const map = new Map<string, { sampleCount: number; averageMinutes: number }>();
+	for (const r of rows) {
+		if (!r.activityId) continue;
+		const sampleCount = Number(r.sampleCount) || 0;
+		const avgSec = Number(r.avgSeconds) || 0;
+		if (sampleCount > 0 && avgSec > 0) {
+			map.set(r.activityId, {
+				sampleCount,
+				averageMinutes: Math.round((avgSec / 60) * 10) / 10
+			});
+		}
+	}
+	return map;
+}
+
+export async function updateActivityEstimate(
+	userId: string,
+	activityId: string,
+	defaultEstimatedMinutes: number
+): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' }> {
+	const updated = await db
+		.update(activities)
+		.set({ defaultEstimatedMinutes })
+		.where(and(eq(activities.id, activityId), eq(activities.userId, userId)))
+		.returning({ id: activities.id });
+
+	if (updated.length === 0) return { ok: false, error: 'NOT_FOUND' };
+	return { ok: true };
 }
 
 export async function toggleActivityFavorite(

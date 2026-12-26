@@ -26,8 +26,10 @@ export const actions: Actions = {
 		const parsed = todoSchema.safeParse({
 			title: fd.get('title'),
 			notes: fd.get('notes') || null,
+			priority: fd.get('priority') || 'NORMAL',
 			estimatedMinutes: fd.get('estimatedMinutes') || null,
 			plannedDate: fd.get('plannedDate') || null,
+			dueDate: fd.get('dueDate') || null,
 			timeSlot: fd.get('timeSlot') || 'FLEXIBLE',
 			preferredTime: fd.get('preferredTime') || null,
 			focusLevelOverride:

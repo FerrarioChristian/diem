@@ -64,6 +64,7 @@ export const actions: Actions = {
 			recurrenceType: fd.get('recurrenceType') || 'DAYS_INTERVAL',
 			frequencyDays: fd.get('frequencyDays') || null,
 			targetDaysOfWeek: parseFormJsonArray<number>(fd.get('targetDaysOfWeek'), []),
+			targetDayOfMonth: fd.get('targetDayOfMonth') || null,
 			activityId: fd.get('activityId') || null,
 			checklistItems: parseFormJsonArray<string>(fd.get('checklistItems'), []),
 			tagNames: parseFormJsonArray<string>(fd.get('tagNames'), [])

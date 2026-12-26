@@ -9,7 +9,11 @@ import {
 	routines,
 	routineTags
 } from '#lib/server/db/schema.js';
-import { computeSkipUntilDate, normalizeTargetWeekdays } from '#lib/domain/recurrence.js';
+import {
+	computeSkipUntilDate,
+	normalizeTargetDayOfMonth,
+	normalizeTargetWeekdays
+} from '#lib/domain/recurrence.js';
 import { toLocalDateString } from '#lib/utils/date.js';
 import { getOrCreateRoutineGroup } from './routine-group.service.js';
 import { resolveOrCreateTagIds } from './tag.service.js';
@@ -82,6 +86,10 @@ export async function createRoutine(
 				targetDaysOfWeek:
 					input.recurrenceType === 'WEEKLY_DAYS'
 						? normalizeTargetWeekdays(input.targetDaysOfWeek)
+						: null,
+				targetDayOfMonth:
+					input.recurrenceType === 'MONTHLY_DATE'
+						? normalizeTargetDayOfMonth(input.targetDayOfMonth)
 						: null
 			})
 			.returning({ id: routines.id });
@@ -151,6 +159,10 @@ export async function updateRoutine(
 				targetDaysOfWeek:
 					input.recurrenceType === 'WEEKLY_DAYS'
 						? normalizeTargetWeekdays(input.targetDaysOfWeek)
+						: null,
+				targetDayOfMonth:
+					input.recurrenceType === 'MONTHLY_DATE'
+						? normalizeTargetDayOfMonth(input.targetDayOfMonth)
 						: null
 			})
 			.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))
@@ -306,7 +318,8 @@ export async function skipRoutineOccurrence(
 			id: routines.id,
 			recurrenceType: routines.recurrenceType,
 			frequencyDays: routines.frequencyDays,
-			targetDaysOfWeek: routines.targetDaysOfWeek
+			targetDaysOfWeek: routines.targetDaysOfWeek,
+			targetDayOfMonth: routines.targetDayOfMonth
 		})
 		.from(routines)
 		.where(and(eq(routines.id, routineId), eq(routines.userId, userId)))

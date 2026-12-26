@@ -27,6 +27,7 @@ import { computeRawSecondsInRange, computeWallClockSecondsInRange } from '#lib/d
 import { DEMO_USERNAME, ensureFreshDemoSessions } from './demo-seeder.service.js';
 import { findUserByUsername } from './auth.service.js';
 import { listActiveSessions, type ActiveSessionView } from './session.service.js';
+import { getActivitySessionCalibrations } from './activity.service.js';
 import {
 	getRoutinesPageData,
 	type RoutineSessionSummary,
@@ -112,6 +113,8 @@ export interface QuickStartActivityView {
 	categoryIcon: string;
 	focusLevel: FocusLevel;
 	defaultEstimatedMinutes: number | null;
+	historicalAvgMinutes: number | null;
+	historicalSampleCount: number;
 	isFavorite: boolean;
 	isRunning: boolean;
 	openTodos: CompactTodoRef[];
@@ -199,7 +202,8 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		sleep,
 		userActivities,
 		userCategories,
-		openTodosMap
+		openTodosMap,
+		calibrations
 	] = await Promise.all([
 		db
 			.select({
@@ -283,7 +287,8 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 			.from(categories)
 			.where(eq(categories.userId, user.id))
 			.orderBy(asc(categories.name)),
-		listOpenTodosByActivity(user.id)
+		listOpenTodosByActivity(user.id),
+		getActivitySessionCalibrations(user.id)
 	]);
 
 	const combinedTodaySpans = [...todaySessions, ...todayRoutineEntries];
@@ -587,20 +592,25 @@ export async function getTodayCommandCenter(user: SessionUser): Promise<TodayCom
 		);
 	});
 
-	const quickActivities: QuickStartActivityView[] = userActivities.map((a) => ({
-		id: a.id,
-		name: a.name,
-		categoryId: a.categoryId,
-		categoryName: a.categoryName,
-		categoryColor: a.categoryColor ?? 'slate',
-		categoryIcon: a.categoryIcon ?? 'folder',
-		focusLevel: a.focusLevel,
-		defaultEstimatedMinutes: a.defaultEstimatedMinutes,
-		isFavorite: a.isFavorite,
-		isRunning: activeIds.has(a.id),
-		openTodos: openTodosMap.get(a.id) ?? [],
-		tags: actTagsMap.get(a.id) ?? []
-	}));
+	const quickActivities: QuickStartActivityView[] = userActivities.map((a) => {
+		const cal = calibrations.get(a.id);
+		return {
+			id: a.id,
+			name: a.name,
+			categoryId: a.categoryId,
+			categoryName: a.categoryName,
+			categoryColor: a.categoryColor ?? 'slate',
+			categoryIcon: a.categoryIcon ?? 'folder',
+			focusLevel: a.focusLevel,
+			defaultEstimatedMinutes: a.defaultEstimatedMinutes,
+			historicalAvgMinutes: cal?.averageMinutes ?? null,
+			historicalSampleCount: cal?.sampleCount ?? 0,
+			isFavorite: a.isFavorite,
+			isRunning: activeIds.has(a.id),
+			openTodos: openTodosMap.get(a.id) ?? [],
+			tags: actTagsMap.get(a.id) ?? []
+		};
+	});
 
 	const completedPlanItemsToday = planItems.filter((p) => p.completed);
 

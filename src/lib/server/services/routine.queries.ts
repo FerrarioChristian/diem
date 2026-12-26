@@ -9,6 +9,7 @@ import {
 	routineGroups,
 	routines
 } from '#lib/server/db/schema.js';
+import { computeDurationCalibrationFromSummary } from '#lib/domain/calibration.js';
 import { describeRecurrence, evaluateRoutine } from '#lib/domain/recurrence.js';
 import { getDayCycleOffsetMinutes } from '#lib/domain/day-cycle.js';
 import {
@@ -71,6 +72,7 @@ export async function getRoutinesPageData(
 				recurrenceType: routines.recurrenceType,
 				frequencyDays: routines.frequencyDays,
 				targetDaysOfWeek: routines.targetDaysOfWeek,
+				targetDayOfMonth: routines.targetDayOfMonth,
 				activityId: routines.activityId,
 				activityName: activities.name,
 				activityCategoryId: activities.categoryId,
@@ -204,6 +206,7 @@ export async function getRoutinesPageData(
 			recurrenceType: r.recurrenceType,
 			frequencyDays: r.frequencyDays,
 			targetDaysOfWeek: r.targetDaysOfWeek,
+			targetDayOfMonth: r.targetDayOfMonth,
 			recurrenceLabel: describeRecurrence(r),
 			activityId: r.activityId,
 			activityName: r.activityName,
@@ -432,6 +435,7 @@ export async function getRoutineDetails(
 			recurrenceType: routines.recurrenceType,
 			frequencyDays: routines.frequencyDays,
 			targetDaysOfWeek: routines.targetDaysOfWeek,
+			targetDayOfMonth: routines.targetDayOfMonth,
 			activityId: routines.activityId,
 			activityName: activities.name,
 			activityCategoryId: activities.categoryId,
@@ -552,6 +556,7 @@ export async function getRoutineDetails(
 		recurrenceType: row.recurrenceType,
 		frequencyDays: row.frequencyDays,
 		targetDaysOfWeek: row.targetDaysOfWeek,
+		targetDayOfMonth: row.targetDayOfMonth,
 		recurrenceLabel: describeRecurrence(row),
 		activityId: row.activityId,
 		activityName: row.activityName,
@@ -592,6 +597,17 @@ export async function getRoutineDetails(
 		? Math.max(0, diffDays(row.lastCompletedDate, todayStr))
 		: null;
 
+	const averageDurationMinutes =
+		durCount > 0 ? Math.round((durSum / durCount / 60) * 10) / 10 : null;
+	const calibration = computeDurationCalibrationFromSummary({
+		sampleCount: durCount,
+		averageMinutes: averageDurationMinutes,
+		estimatedMinutes: row.estimatedMinutes,
+		minSamples: 2,
+		minDeltaMinutes: 1,
+		maxMinutes: 360
+	});
+
 	return {
 		routine: routineView,
 		completions: completionRows.map((c) => ({
@@ -607,7 +623,8 @@ export async function getRoutineDetails(
 			totalCompletions,
 			onTimeRatePercent:
 				totalCompletions > 0 ? Math.round((onTimeCount / totalCompletions) * 1000) / 10 : 100,
-			averageDurationMinutes: durCount > 0 ? Math.round((durSum / durCount / 60) * 10) / 10 : null,
+			averageDurationMinutes,
+			calibration,
 			currentStreak: hm.stats.currentStreak,
 			longestStreak: hm.stats.longestStreak,
 			lastCompletedDaysAgo
@@ -634,6 +651,7 @@ export async function getRoutinesAndCompletionsForCalendar(
 				recurrenceType: routines.recurrenceType,
 				frequencyDays: routines.frequencyDays,
 				targetDaysOfWeek: routines.targetDaysOfWeek,
+				targetDayOfMonth: routines.targetDayOfMonth,
 				lastCompletedDate: routines.lastCompletedDate,
 				postponedUntil: routines.postponedUntil,
 				skippedUntil: routines.skippedUntil,

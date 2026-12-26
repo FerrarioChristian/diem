@@ -10,6 +10,9 @@
 	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Save from '@lucide/svelte/icons/save';
+	import Flag from '@lucide/svelte/icons/flag';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import { toast } from 'svelte-sonner';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -42,6 +45,7 @@
 	import { formatLocalizedDateTime } from '#lib/utils/i18n.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
+	import type { TodoPriority } from '#lib/server/db/schema.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -53,11 +57,21 @@
 
 	let title = $state('');
 	let notes = $state('');
+	let priority = $state<TodoPriority>('NORMAL');
 	let estimatedMinutes = $state('');
 	let plannedDate = $state('');
+	let dueDate = $state('');
 	let timeSlot = $state<TimeSlot>('FLEXIBLE');
 	let preferredTime = $state('');
 	let focusLevelOverride = $state<string>('__inherit__');
+	let newStepLabel = $state('');
+	let checklistBusy = $state(false);
+
+	const PRIORITY_LABELS = $derived<Record<TodoPriority, string>>({
+		LOW: m.todos_priority_low(),
+		NORMAL: m.todos_priority_normal(),
+		HIGH: m.todos_priority_high()
+	});
 
 	let lastSyncedKey = '';
 	$effect(() => {
@@ -65,8 +79,10 @@
 			todo.id,
 			todo.title,
 			todo.notes ?? '',
+			todo.priority,
 			todo.estimatedMinutes ?? null,
 			todo.plannedDate ?? '',
+			todo.dueDate ?? '',
 			todo.timeSlot,
 			todo.preferredTime ?? '',
 			todo.focusLevelOverride ?? '__inherit__'
@@ -75,12 +91,68 @@
 		lastSyncedKey = nextKey;
 		title = todo.title;
 		notes = todo.notes ?? '';
+		priority = todo.priority;
 		estimatedMinutes = todo.estimatedMinutes ? String(todo.estimatedMinutes) : '';
 		plannedDate = todo.plannedDate ?? '';
+		dueDate = todo.dueDate ?? '';
 		timeSlot = todo.timeSlot;
 		preferredTime = todo.preferredTime ?? '';
 		focusLevelOverride = todo.focusLevelOverride ?? '__inherit__';
 	});
+
+	async function handleAddStep() {
+		const label = newStepLabel.trim();
+		if (!label || checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, { action: 'add', label });
+			if (ok) {
+				newStepLabel = '';
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
+
+	async function handleToggleStep(itemId: string, completed: boolean) {
+		if (checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, {
+				action: 'toggle',
+				itemId,
+				completed
+			});
+			if (ok) {
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
+
+	async function handleRemoveStep(itemId: string) {
+		if (checklistBusy) return;
+		checklistBusy = true;
+		try {
+			const ok = await postJson(`/api/todos/${todo.id}/checklist`, {
+				action: 'remove',
+				itemId
+			});
+			if (ok) {
+				await invalidateAll();
+			} else {
+				toast.error(m.todos_update_error());
+			}
+		} finally {
+			checklistBusy = false;
+		}
+	}
 
 	let saving = $state(false);
 	let deleteOpen = $state(false);
@@ -213,6 +285,28 @@
 						<span class="size-1.5 rounded-full {focus.dotClass}"></span>
 						{focus.label}
 					</Badge>
+					{#if todo.priority === 'HIGH'}
+						<Badge
+							variant="outline"
+							class="gap-1 border-amber-500/40 bg-amber-500/10 font-normal text-amber-700 dark:text-amber-300"
+						>
+							<Flag class="size-3" />
+							{m.todos_priority_high()}
+						</Badge>
+					{:else if todo.priority === 'LOW'}
+						<Badge variant="outline" class="font-normal text-muted-foreground">
+							{m.todos_priority_low()}
+						</Badge>
+					{/if}
+					{#if todo.dueDate}
+						{@const isDueOverdue = todo.status !== 'DONE' && todo.dueDate < data.todayStr}
+						<Badge
+							variant={isDueOverdue ? 'destructive' : 'outline'}
+							class="font-mono font-normal tabular-nums"
+						>
+							{m.todos_due_short({ date: todo.dueDate })}
+						</Badge>
+					{/if}
 					{#if todo.status === 'DONE'}
 						<Badge variant="secondary">{m.todos_status_done()}</Badge>
 					{/if}
@@ -333,6 +427,7 @@
 			class="space-y-5 rounded-2xl border bg-card/30 p-5 sm:p-6 lg:col-span-8"
 		>
 			<input type="hidden" name="timeSlot" value={timeSlot} />
+			<input type="hidden" name="priority" value={priority} />
 			<input
 				type="hidden"
 				name="focusLevelOverride"
@@ -358,7 +453,7 @@
 
 			<Separator class="my-1" />
 
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid gap-4 sm:grid-cols-3">
 				<div class="space-y-1.5">
 					<Label for="td-est">{m.todos_estimated_minutes_label()}</Label>
 					<Input
@@ -370,6 +465,22 @@
 						placeholder={m.todos_estimated_placeholder()}
 						bind:value={estimatedMinutes}
 					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<Label for="td-priority">{m.todos_priority_label()}</Label>
+					<Select.Root type="single" bind:value={priority}>
+						<Select.Trigger id="td-priority" class="w-full">
+							<span data-slot="select-value">{PRIORITY_LABELS[priority]}</span>
+						</Select.Trigger>
+						<Select.Content>
+							<Select.Group>
+								<Select.Item value="HIGH" label={m.todos_priority_high()} />
+								<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+								<Select.Item value="LOW" label={m.todos_priority_low()} />
+							</Select.Group>
+						</Select.Content>
+					</Select.Root>
 				</div>
 
 				<div class="space-y-1.5">
@@ -398,13 +509,24 @@
 				</div>
 			</div>
 
-			<div class="grid gap-4 sm:grid-cols-3">
+			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 				<div class="space-y-1.5">
 					<Label for="td-date">{m.session_wrap_planned_date()}</Label>
 					<DatePicker
 						id="td-date"
 						name="plannedDate"
 						bind:value={plannedDate}
+						placeholder={m.common_pick_date()}
+						class="w-full"
+					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<Label for="td-due">{m.todos_due_date_label()}</Label>
+					<DatePicker
+						id="td-due"
+						name="dueDate"
+						bind:value={dueDate}
 						placeholder={m.common_pick_date()}
 						class="w-full"
 					/>
@@ -473,6 +595,78 @@
 						? m.todos_sessions_linked_one()
 						: m.todos_sessions_linked_many({ count: String(sessions.length) })}
 				</p>
+			</div>
+
+			<Separator />
+
+			<div class="space-y-3">
+				<div class="flex items-center justify-between gap-2">
+					<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+						{m.routines_checklist()}
+					</h2>
+					{#if todo.checklistItems.length > 0}
+						<span class="font-mono text-xs text-muted-foreground tabular-nums">
+							{todo.checklistItems.filter((c) => c.completed).length}/{todo.checklistItems.length}
+						</span>
+					{/if}
+				</div>
+
+				{#if todo.checklistItems.length > 0}
+					<div class="space-y-1.5">
+						{#each todo.checklistItems as step (step.id)}
+							<div class="group flex items-center justify-between gap-2 text-sm">
+								<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+									<Checkbox
+										checked={step.completed}
+										disabled={checklistBusy}
+										onCheckedChange={(v) => void handleToggleStep(step.id, Boolean(v))}
+									/>
+									<span
+										class="truncate {step.completed ? 'text-muted-foreground line-through' : ''}"
+									>
+										{step.label}
+									</span>
+								</label>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									disabled={checklistBusy}
+									class="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+									onclick={() => void handleRemoveStep(step.id)}
+									aria-label={m.common_delete()}
+								>
+									<X class="size-3" />
+								</Button>
+							</div>
+						{/each}
+					</div>
+				{/if}
+
+				<div class="flex items-center gap-1.5">
+					<Input
+						bind:value={newStepLabel}
+						maxlength={160}
+						placeholder={m.todos_checklist_placeholder()}
+						class="h-8 text-xs"
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void handleAddStep();
+							}
+						}}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						size="icon-sm"
+						disabled={checklistBusy || !newStepLabel.trim()}
+						onclick={() => void handleAddStep()}
+						aria-label={m.common_add()}
+					>
+						<Plus class="size-3.5" />
+					</Button>
+				</div>
 			</div>
 
 			<Separator />
