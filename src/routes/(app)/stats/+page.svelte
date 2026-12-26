@@ -9,6 +9,7 @@
 	import DateRangePicker from '#lib/components/shared/DateRangePicker.svelte';
 	import WeeklyCategoryChart from '#lib/components/dashboard/WeeklyCategoryChart.svelte';
 	import FocusBreakdownCard from '#lib/components/stats/FocusBreakdownCard.svelte';
+	import SessionQualityCard from '#lib/components/stats/SessionQualityCard.svelte';
 	import SleepTrendChart from '#lib/components/stats/SleepTrendChart.svelte';
 	import ConsistencyHeatmap from '#lib/components/routines/ConsistencyHeatmap.svelte';
 	import SleepLogDialog from '#lib/components/sleep/SleepLogDialog.svelte';
@@ -169,6 +170,9 @@
 		<FocusBreakdownCard breakdown={data.stats.focusBreakdown} class="lg:col-span-5" />
 	</div>
 
+	<!-- Session Focus Quality Breakdown -->
+	<SessionQualityCard summary={data.stats.qualitySummary} />
+
 	<!-- Ranked Lists: Top Activities & Top Todos (no raw tables) -->
 	<div class="grid gap-8 lg:grid-cols-2">
 		<section class="space-y-3">
@@ -216,6 +220,22 @@
 											<span class="size-1.5 rounded-full {color.dotClass}"></span>
 											{act.categoryName}
 										</span>
+									{/if}
+									{#if act.avgQuality !== null}
+										<Badge
+											variant="outline"
+											class="hidden h-4.5 gap-1 px-1.5 font-mono text-xs font-normal tabular-nums sm:inline-flex"
+											title={m.session_quality_label()}
+										>
+											<span
+												class="size-1.5 rounded-full {act.avgQuality >= 2.5
+													? 'bg-emerald-500'
+													: act.avgQuality >= 1.7
+														? 'bg-sky-500'
+														: 'bg-amber-500'}"
+											></span>
+											{act.avgQuality.toFixed(1)}/3
+										</Badge>
 									{/if}
 								</div>
 								<span class="shrink-0 font-mono text-sm font-medium tabular-nums">

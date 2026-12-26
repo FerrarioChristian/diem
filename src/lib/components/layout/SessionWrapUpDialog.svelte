@@ -25,8 +25,14 @@
 	import { ParaglideMessage } from '@inlang/paraglide-js-svelte';
 
 	const DURATION_PRESETS = [15, 30, 60, 90, 120];
+	const QUALITY_OPTIONS: Array<{ value: 1 | 2 | 3; label: () => string; dotClass: string }> = [
+		{ value: 1, label: m.session_quality_distracted, dotClass: 'bg-amber-500' },
+		{ value: 2, label: m.session_quality_steady, dotClass: 'bg-sky-500' },
+		{ value: 3, label: m.session_quality_deep, dotClass: 'bg-emerald-500' }
+	];
 
 	let notes = $state('');
+	let focusQuality = $state<1 | 2 | 3 | null>(null);
 	const completedTodoIds = new SvelteSet<string>();
 	let markPlanItemDone = $state(false);
 	let nextTodoTitle = $state('');
@@ -62,6 +68,7 @@
 	$effect(() => {
 		if (timerFlow.wrapUpDialogOpen && !wasOpen) {
 			notes = '';
+			focusQuality = null;
 			completedTodoIds.clear();
 			markPlanItemDone = false;
 			nextTodoTitle = '';
@@ -113,6 +120,7 @@
 		const overrideEndAt = buildOverrideEndAt();
 		void submitStop({
 			notes: notes.trim() || null,
+			focusQuality,
 			markTodoDone: Boolean(focusedTodoId && completedTodoIds.has(focusedTodoId)),
 			completedTodoIds: selectedIds,
 			markPlanItemDone,
@@ -215,6 +223,29 @@
 						{/if}
 					</div>
 				{/if}
+
+				<div class="space-y-1.5">
+					<Label>{m.session_quality_label()} ({m.common_optional()})</Label>
+					<div class="grid grid-cols-3 gap-1.5">
+						{#each QUALITY_OPTIONS as opt (opt.value)}
+							{@const selected = focusQuality === opt.value}
+							<Button
+								type="button"
+								size="sm"
+								variant={selected ? 'default' : 'outline'}
+								class="justify-center gap-1.5"
+								onclick={() => (focusQuality = selected ? null : opt.value)}
+							>
+								<span
+									class="size-1.5 shrink-0 rounded-full {selected
+										? 'bg-primary-foreground'
+										: opt.dotClass}"
+								></span>
+								<span class="truncate">{opt.label()}</span>
+							</Button>
+						{/each}
+					</div>
+				</div>
 
 				<div class="space-y-1.5">
 					<Label for="wrap-notes">{m.session_wrap_notes_label()}</Label>

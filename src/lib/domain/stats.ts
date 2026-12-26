@@ -275,3 +275,69 @@ export function computeActivityDetailStats(params: {
 		dailyTrend14Days
 	};
 }
+
+export type FocusQualityRating = 1 | 2 | 3;
+
+export interface SessionQualityLevelItem {
+	rating: FocusQualityRating;
+	seconds: number;
+	sessionCount: number;
+	percent: number;
+}
+
+export interface SessionQualitySummary {
+	ratedSessionsCount: number;
+	totalSessionsCount: number;
+	ratedSeconds: number;
+	deepFocusPercent: number;
+	averageScore: number | null;
+	levels: SessionQualityLevelItem[];
+}
+
+/**
+ * Aggregates optional 1–3 session focus quality ratings across a set of clipped sessions.
+ * Duration-weighted percentages and average score give accurate weight to longer focus blocks.
+ */
+export function computeSessionQualitySummary(
+	entries: Array<{ seconds: number; focusQuality: number | null }>
+): SessionQualitySummary {
+	const totals: Record<FocusQualityRating, { seconds: number; count: number }> = {
+		3: { seconds: 0, count: 0 },
+		2: { seconds: 0, count: 0 },
+		1: { seconds: 0, count: 0 }
+	};
+
+	let totalSessionsCount = 0;
+	let ratedSessionsCount = 0;
+	let ratedSeconds = 0;
+	let weightedSum = 0;
+
+	for (const e of entries) {
+		if (e.seconds <= 0) continue;
+		totalSessionsCount += 1;
+		if (e.focusQuality === 1 || e.focusQuality === 2 || e.focusQuality === 3) {
+			ratedSessionsCount += 1;
+			ratedSeconds += e.seconds;
+			weightedSum += e.focusQuality * e.seconds;
+			totals[e.focusQuality].seconds += e.seconds;
+			totals[e.focusQuality].count += 1;
+		}
+	}
+
+	const denom = Math.max(1, ratedSeconds);
+	const levels: SessionQualityLevelItem[] = ([3, 2, 1] as FocusQualityRating[]).map((rating) => ({
+		rating,
+		seconds: totals[rating].seconds,
+		sessionCount: totals[rating].count,
+		percent: ratedSeconds > 0 ? Math.round((totals[rating].seconds / denom) * 100) : 0
+	}));
+
+	return {
+		ratedSessionsCount,
+		totalSessionsCount,
+		ratedSeconds,
+		deepFocusPercent: ratedSeconds > 0 ? Math.round((totals[3].seconds / denom) * 100) : 0,
+		averageScore: ratedSeconds > 0 ? Math.round((weightedSum / ratedSeconds) * 100) / 100 : null,
+		levels
+	};
+}

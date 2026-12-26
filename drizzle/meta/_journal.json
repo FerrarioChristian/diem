@@ -85,6 +85,13 @@
       "when": 1798150552087,
       "tag": "0011_indexes_and_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798235320923,
+      "tag": "0012_session_focus_quality",
+      "breakpoints": true
     }
   ]
 }

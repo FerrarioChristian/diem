@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { calendarDateSchema, optionalTimeHmSchema, timeHmSchema } from './common.js';
+import {
+	calendarDateSchema,
+	isValidTimeZone,
+	optionalTimeHmSchema,
+	timeHmSchema
+} from './common.js';
 
 export const sleepLogSchema = z.object({
 	date: calendarDateSchema,
@@ -16,5 +21,12 @@ export const sleepLogSchema = z.object({
 export const scheduleSettingsSchema = z.object({
 	wakeTime: timeHmSchema,
 	bedTime: timeHmSchema,
-	sleepTargetMinutes: z.coerce.number().int().min(180).max(960)
+	sleepTargetMinutes: z.coerce.number().int().min(180).max(960),
+	timezone: z
+		.string()
+		.trim()
+		.min(1)
+		.max(64)
+		.refine(isValidTimeZone, 'Invalid IANA timezone')
+		.optional()
 });

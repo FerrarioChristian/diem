@@ -415,6 +415,7 @@ class TimerFlowStore {
 
 	async confirmStop(opts?: {
 		notes?: string | null;
+		focusQuality?: 1 | 2 | 3 | null;
 		markTodoDone?: boolean;
 		completedTodoIds?: string[];
 		markPlanItemDone?: boolean;

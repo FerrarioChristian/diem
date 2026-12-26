@@ -177,6 +177,7 @@ export async function updateUserSchedule(
 		wakeTime: string;
 		bedTime: string;
 		sleepTargetMinutes: number;
+		timezone?: string;
 	}
 ): Promise<void> {
 	await db
@@ -184,7 +185,8 @@ export async function updateUserSchedule(
 		.set({
 			wakeTime: input.wakeTime,
 			bedTime: input.bedTime,
-			sleepTargetMinutes: input.sleepTargetMinutes
+			sleepTargetMinutes: input.sleepTargetMinutes,
+			...(input.timezone ? { timezone: input.timezone } : {})
 		})
 		.where(eq(users.id, userId));
 }

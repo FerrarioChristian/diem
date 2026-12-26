@@ -724,6 +724,7 @@ export async function stopActivitySession(
 	targetId: string,
 	opts?: {
 		notes?: string | null;
+		focusQuality?: number | null;
 		markTodoDone?: boolean;
 		completedTodoIds?: string[];
 		markPlanItemDone?: boolean;
@@ -791,6 +792,13 @@ export async function stopActivitySession(
 			return { ok: true, sessionId: closedSessionId };
 		}
 
+		const normalizedQuality =
+			opts?.focusQuality === 1 || opts?.focusQuality === 2 || opts?.focusQuality === 3
+				? opts.focusQuality
+				: opts?.focusQuality === null
+					? null
+					: undefined;
+
 		if (timer.activeSessionId) {
 			const [seg] = await tx
 				.select({ id: activitySessions.id, startAt: activitySessions.startAt })
@@ -816,12 +824,13 @@ export async function stopActivitySession(
 					.update(activitySessions)
 					.set({
 						endAt,
-						...(opts?.notes !== undefined ? { notes: opts.notes?.trim() || null } : {})
+						...(opts?.notes !== undefined ? { notes: opts.notes?.trim() || null } : {}),
+						...(normalizedQuality !== undefined ? { focusQuality: normalizedQuality } : {})
 					})
 					.where(and(eq(activitySessions.id, seg.id), eq(activitySessions.userId, userId)));
 				closedSessionId = seg.id;
 			}
-		} else if (opts?.notes && opts.notes.trim().length > 0) {
+		} else if ((opts?.notes && opts.notes.trim().length > 0) || normalizedQuality !== undefined) {
 			const cond = timer.planItemId
 				? eq(activitySessions.planItemId, timer.planItemId)
 				: timer.activityId
@@ -837,7 +846,10 @@ export async function stopActivitySession(
 				if (latestSeg) {
 					await tx
 						.update(activitySessions)
-						.set({ notes: opts.notes.trim() })
+						.set({
+							...(opts?.notes && opts.notes.trim().length > 0 ? { notes: opts.notes.trim() } : {}),
+							...(normalizedQuality !== undefined ? { focusQuality: normalizedQuality } : {})
+						})
 						.where(and(eq(activitySessions.id, latestSeg.id), eq(activitySessions.userId, userId)));
 					closedSessionId = latestSeg.id;
 				}

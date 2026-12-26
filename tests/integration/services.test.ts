@@ -14,9 +14,15 @@ import { db, getPgClient } from '#lib/server/db/index.js';
 import {
 	activeTimers,
 	activitySessions,
+	authSessions,
 	routineChecklistItems,
 	users
 } from '#lib/server/db/schema.js';
+import { hashPassword } from '#lib/server/auth/password.js';
+import { createSession } from '#lib/server/auth/session.js';
+import { authenticateUser, changeUserPassword } from '#lib/server/services/auth.service.js';
+import { getStatisticsPageData } from '#lib/server/services/analytics.service.js';
+import { updateUserSchedule } from '#lib/server/services/sleep.service.js';
 import {
 	createActivity,
 	deleteActivity,
@@ -453,5 +459,132 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		expect(resumed.targetSeconds).toBe(2400);
 
 		await stopActivitySession(userAId, act.id, { discard: true });
+	});
+
+	test('updateUserSchedule updates wake/bed/sleep and optional timezone', async () => {
+		await updateUserSchedule(userAId, {
+			wakeTime: '07:15',
+			bedTime: '23:45',
+			sleepTargetMinutes: 450,
+			timezone: 'America/New_York'
+		});
+		const [u1] = await db
+			.select({
+				timezone: users.timezone,
+				wakeTime: users.wakeTime,
+				bedTime: users.bedTime,
+				sleepTargetMinutes: users.sleepTargetMinutes
+			})
+			.from(users)
+			.where(eq(users.id, userAId));
+		expect(u1).toEqual({
+			timezone: 'America/New_York',
+			wakeTime: '07:15',
+			bedTime: '23:45',
+			sleepTargetMinutes: 450
+		});
+
+		// Omitting timezone keeps the previously saved timezone
+		await updateUserSchedule(userAId, {
+			wakeTime: '08:00',
+			bedTime: '23:30',
+			sleepTargetMinutes: 480
+		});
+		const [u2] = await db
+			.select({ timezone: users.timezone, wakeTime: users.wakeTime })
+			.from(users)
+			.where(eq(users.id, userAId));
+		expect(u2.timezone).toBe('America/New_York');
+		expect(u2.wakeTime).toBe('08:00');
+
+		// Restore Europe/Rome for subsequent tests
+		await updateUserSchedule(userAId, {
+			wakeTime: '08:00',
+			bedTime: '23:30',
+			sleepTargetMinutes: 480,
+			timezone: 'Europe/Rome'
+		});
+	});
+
+	test('changeUserPassword verifies current password, rotates hash, and invalidates other sessions only', async () => {
+		const initialHash = await hashPassword('test-password-123');
+		await db.update(users).set({ passwordHash: initialHash }).where(eq(users.id, userBId));
+
+		const [userRow] = await db
+			.select({ username: users.username })
+			.from(users)
+			.where(eq(users.id, userBId));
+
+		const currentSess = await createSession(userBId);
+		const otherSess = await createSession(userBId);
+
+		// Wrong current password rejected; both sessions untouched
+		const bad = await changeUserPassword(userBId, {
+			currentPassword: 'wrong-password',
+			newPassword: 'new-secret-password',
+			currentSessionId: currentSess.sessionId
+		});
+		expect(bad).toEqual({ ok: false, error: 'INVALID_CURRENT_PASSWORD' });
+
+		// Correct current password updates hash & deletes ONLY other sessions
+		const ok = await changeUserPassword(userBId, {
+			currentPassword: 'test-password-123',
+			newPassword: 'new-secret-password',
+			currentSessionId: currentSess.sessionId
+		});
+		expect(ok).toEqual({ ok: true });
+
+		expect(await authenticateUser(userRow.username, 'test-password-123')).toBeNull();
+		expect(await authenticateUser(userRow.username, 'new-secret-password')).not.toBeNull();
+
+		const remaining = await db
+			.select({ id: authSessions.id })
+			.from(authSessions)
+			.where(eq(authSessions.userId, userBId));
+		expect(remaining.map((r) => r.id)).toEqual([currentSess.sessionId]);
+		expect(remaining.some((r) => r.id === otherSess.sessionId)).toBe(false);
+	});
+
+	test('stopActivitySession persists focusQuality and analytics aggregates qualitySummary & topActivities.avgQuality', async () => {
+		const act = await createActivity(userAId, { name: 'Deep Quality Coding' });
+		const started = await startActivitySession(userAId, act.id);
+		expect(started.ok).toBe(true);
+		if (!started.ok) return;
+
+		// Backdate startAt by 30m so clipped duration > 0
+		const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
+		await db
+			.update(activitySessions)
+			.set({ startAt: thirtyMinAgo })
+			.where(eq(activitySessions.id, started.sessionId));
+
+		const stopped = await stopActivitySession(userAId, act.id, {
+			notes: 'Zero distractions',
+			focusQuality: 3
+		});
+		expect(stopped.ok).toBe(true);
+
+		const [seg] = await db
+			.select({ focusQuality: activitySessions.focusQuality, notes: activitySessions.notes })
+			.from(activitySessions)
+			.where(eq(activitySessions.id, started.sessionId));
+		expect(seg.focusQuality).toBe(3);
+		expect(seg.notes).toBe('Zero distractions');
+
+		const stats = await getStatisticsPageData(
+			{
+				id: userAId,
+				username: 'test_a',
+				timezone: 'Europe/Rome',
+				wakeTime: '08:00',
+				bedTime: '23:30',
+				sleepTargetMinutes: 480
+			},
+			'today'
+		);
+		expect(stats.qualitySummary.ratedSessionsCount).toBeGreaterThanOrEqual(1);
+		expect(stats.qualitySummary.deepFocusPercent).toBeGreaterThan(0);
+		const actStat = stats.topActivities.find((a) => a.id === act.id);
+		expect(actStat?.avgQuality).toBe(3);
 	});
 });
