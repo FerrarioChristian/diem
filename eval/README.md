@@ -7,13 +7,7 @@ Micro-harness isolata per testare, confrontare e valutare modelli locali (`llama
 - **Database dedicato in RAM (`tmpfs`)**: container `timetrack-eval-db` su porta `127.0.0.1:5439` (`timetrack_eval`). Non tocca mai il tuo Postgres dev.
 - **MCP HTTP dedicato**: istanza separata di `mcp/http.ts` su `127.0.0.1:3002/mcp` puntata a `timetrack_eval`.
 - **Dipendenze isolate**: `eval/package.json` è separato dal `package.json` di TimeTrack.
-- **Safety guard**: `scripts/setup-eval-db.ts` rifiuta di eseguire il reset se il nome del DB non termina con `_eval`.
-
----
-
-## Setup PC Windows (RTX 5070)
-
-Usa il prompt pronto in [WINDOWS_INFERENCE_PROMPT.md](./WINDOWS_INFERENCE_PROMPT.md) per configurare `llama.cpp` (`llama-server` / `llama-swap`) sul fisso Windows e ottenere l'URL LAN (`http://<IP-WINDOWS>:8080/v1`).
+- **Safety guard**: `eval/src/env-file.ts` (`assertSafeEvalDbUrl`) rifiuta di resettare o avviare il server MCP su database il cui nome non termini con `_eval` o su host non loopback (salvo `EVAL_ALLOW_REMOTE_DB=1`).
 
 ---
 
@@ -67,7 +61,8 @@ bun run eval -- --cases timer-start-activity,plan-tomorrow-work-target
 Al termine stampa una tabella a terminale e salva in `eval/results/` (gitignored):
 
 - `<timestamp>.json` — tutti i dati grezzi e le tracce.
-- `<timestamp>.html` — dashboard HTML interattiva (apribile direttamente con `open eval/results/<file>.html`).
+
+Per esplorare e confrontare le run usa la dashboard multi-run (`bun run viewer` → `http://127.0.0.1:4173`), oppure rigenera un report HTML standalone dall'ultimo JSON con `bun run report`.
 
 ### 4. Chat interattiva da terminale (per debug manuale)
 

@@ -617,7 +617,7 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		expect(done.ok).toBe(true);
 		expect(
 			await mutateRoutineTimer(userAId, routine.id, { action: 'start', mode: 'stopwatch' })
-		).toEqual({ ok: true });
+		).toEqual({ ok: true, startState: 'started' });
 		expect((await listActiveRoutineTimers(userAId)).some((t) => t.routineId === routine.id)).toBe(
 			true
 		);

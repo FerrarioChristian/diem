@@ -19,9 +19,11 @@ RUN bun install --frozen-lockfile --ignore-scripts --production
 
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/drizzle ./drizzle
-COPY --from=builder /app/src/lib/server/db/migrate.ts ./src/lib/server/db/migrate.ts
+COPY --from=builder /app/src/lib ./src/lib
+COPY --from=builder /app/mcp ./mcp
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
-EXPOSE 3000
+EXPOSE 3000 3001
 
 USER bun
 

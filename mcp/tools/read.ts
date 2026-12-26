@@ -103,6 +103,87 @@ export function registerReadTools(server: McpServer, getAuth: () => ValidatedApi
 }
 
 const SearchKindSchema = z.enum(['ACTIVITY', 'ROUTINE', 'TODO', 'PLAN_ITEM']);
+const SEARCH_ROW_LIMIT = 2000;
+
+type ActiveSessionView = z.infer<typeof ActiveSessionSchema>;
+type ActiveRoutineTimerView = z.infer<typeof ActiveRoutineTimerSchema>;
+
+function mapActiveSessions(
+	sessions: Array<{
+		id: string;
+		activityId: string | null;
+		planItemId: string | null;
+		activityName: string;
+		todoTitle: string | null;
+		focusLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+		startAt: string;
+	}>
+): ActiveSessionView[] {
+	return sessions.map((s) => ({
+		id: s.id,
+		...(s.activityId !== null ? { activityId: s.activityId } : {}),
+		...(s.planItemId !== null ? { planItemId: s.planItemId } : {}),
+		activityName: s.activityName,
+		...(s.todoTitle !== null ? { todoTitle: s.todoTitle } : {}),
+		focusLevel: s.focusLevel,
+		startAt: s.startAt
+	}));
+}
+
+function mapActiveRoutineTimers(
+	routineTimers: Array<{
+		routineId: string;
+		routineName: string;
+		sessionGroup: string;
+		mode: 'stopwatch' | 'countdown';
+		accumulatedSeconds: number;
+		segmentStartedAt: string | null;
+	}>
+): ActiveRoutineTimerView[] {
+	return routineTimers.map((rt) => ({
+		routineId: rt.routineId,
+		routineName: rt.routineName,
+		sessionGroup: rt.sessionGroup,
+		mode: rt.mode,
+		elapsedMinutes: Math.round(
+			computeElapsedFromTimer({
+				accumulatedSeconds: rt.accumulatedSeconds,
+				segmentStartedAt: rt.segmentStartedAt ? new Date(rt.segmentStartedAt) : null
+			}) / 60
+		),
+		isPaused: rt.segmentStartedAt === null
+	}));
+}
+
+function formatActiveTimerLines(
+	activeSessions: ActiveSessionView[],
+	activeRoutineTimers: ActiveRoutineTimerView[],
+	indent = ''
+): string[] {
+	const lines: string[] = [];
+	const itemPrefix = indent ? `${indent}  - ` : '- ';
+	if (activeSessions.length > 0) {
+		lines.push(`${indent}Active timers:`);
+		for (const s of activeSessions) {
+			const todoPart = s.todoTitle ? ` (${s.todoTitle})` : '';
+			const kind = s.planItemId ? 'PLAN_ITEM' : 'ACTIVITY';
+			const targetId = s.planItemId ?? s.activityId ?? s.id;
+			lines.push(
+				`${itemPrefix}${s.activityName}${todoPart} (kind: ${kind}, targetId: ${targetId}, sessionId: ${s.id}) [${s.focusLevel}] since ${s.startAt}`
+			);
+		}
+	}
+	if (activeRoutineTimers.length > 0) {
+		lines.push(`${indent}Active routine timers:`);
+		for (const rt of activeRoutineTimers) {
+			const state = rt.isPaused ? 'paused' : 'running';
+			lines.push(
+				`${itemPrefix}${rt.routineName} [${rt.sessionGroup}] (kind: ROUTINE, targetId: ${rt.routineId}, ${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
+			);
+		}
+	}
+	return lines;
+}
 
 const SearchItemsOutputSchema = z.object({
 	query: z.string(),
@@ -180,6 +261,7 @@ function registerSearchItemsTool(server: McpServer, getAuth: () => ValidatedApiT
 							.from(activities)
 							.leftJoin(categories, eq(activities.categoryId, categories.id))
 							.where(and(eq(activities.userId, auth.user.id), isNull(activities.archivedAt)))
+							.limit(SEARCH_ROW_LIMIT)
 					: Promise.resolve([]),
 				allowedTypes.has('ROUTINE')
 					? db
@@ -194,6 +276,7 @@ function registerSearchItemsTool(server: McpServer, getAuth: () => ValidatedApiT
 							.from(routines)
 							.leftJoin(categories, eq(routines.categoryId, categories.id))
 							.where(and(eq(routines.userId, auth.user.id), isNull(routines.archivedAt)))
+							.limit(SEARCH_ROW_LIMIT)
 					: Promise.resolve([]),
 				allowedTypes.has('TODO')
 					? db
@@ -210,6 +293,7 @@ function registerSearchItemsTool(server: McpServer, getAuth: () => ValidatedApiT
 							.from(activityTodos)
 							.innerJoin(activities, eq(activityTodos.activityId, activities.id))
 							.where(and(eq(activityTodos.userId, auth.user.id), ne(activityTodos.status, 'DONE')))
+							.limit(SEARCH_ROW_LIMIT)
 					: Promise.resolve([]),
 				allowedTypes.has('PLAN_ITEM')
 					? db
@@ -230,6 +314,7 @@ function registerSearchItemsTool(server: McpServer, getAuth: () => ValidatedApiT
 									lte(dailyPlanItems.date, maxDate)
 								)
 							)
+							.limit(SEARCH_ROW_LIMIT)
 					: Promise.resolve([])
 			]);
 
@@ -371,54 +456,16 @@ export function registerGetActiveTimersTool(
 			]);
 
 			const structured = {
-				activeSessions: sessions.map((s) => ({
-					id: s.id,
-					...(s.activityId !== null ? { activityId: s.activityId } : {}),
-					...(s.planItemId !== null ? { planItemId: s.planItemId } : {}),
-					activityName: s.activityName,
-					...(s.todoTitle !== null ? { todoTitle: s.todoTitle } : {}),
-					focusLevel: s.focusLevel,
-					startAt: s.startAt
-				})),
-				activeRoutineTimers: routineTimers.map((rt) => ({
-					routineId: rt.routineId,
-					routineName: rt.routineName,
-					sessionGroup: rt.sessionGroup,
-					mode: rt.mode,
-					elapsedMinutes: Math.round(
-						computeElapsedFromTimer({
-							accumulatedSeconds: rt.accumulatedSeconds,
-							segmentStartedAt: rt.segmentStartedAt ? new Date(rt.segmentStartedAt) : null
-						}) / 60
-					),
-					isPaused: rt.segmentStartedAt === null
-				}))
+				activeSessions: mapActiveSessions(sessions),
+				activeRoutineTimers: mapActiveRoutineTimers(routineTimers)
 			};
 
-			const lines: string[] = [];
-			if (structured.activeSessions.length === 0 && structured.activeRoutineTimers.length === 0) {
+			const lines = formatActiveTimerLines(
+				structured.activeSessions,
+				structured.activeRoutineTimers
+			);
+			if (lines.length === 0) {
 				lines.push('No active timers running right now.');
-			} else {
-				if (structured.activeSessions.length > 0) {
-					lines.push('Active timers:');
-					for (const s of structured.activeSessions) {
-						const todoPart = s.todoTitle ? ` (${s.todoTitle})` : '';
-						const kind = s.planItemId ? 'PLAN_ITEM' : 'ACTIVITY';
-						const targetId = s.planItemId ?? s.activityId ?? s.id;
-						lines.push(
-							`- ${s.activityName}${todoPart} (kind: ${kind}, targetId: ${targetId}, sessionId: ${s.id}) [${s.focusLevel}] since ${s.startAt}`
-						);
-					}
-				}
-				if (structured.activeRoutineTimers.length > 0) {
-					lines.push('Active routine timers:');
-					for (const rt of structured.activeRoutineTimers) {
-						const state = rt.isPaused ? 'paused' : 'running';
-						lines.push(
-							`- ${rt.routineName} [${rt.sessionGroup}] (kind: ROUTINE, targetId: ${rt.routineId}, ${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
-						);
-					}
-				}
 			}
 
 			return {
@@ -465,27 +512,7 @@ function formatAgendaText(data: TodayAgendaOutput): string {
 		`- Budget: ${data.budget.trackedWallClockMinutes}m tracked | ${data.budget.plannedRemainingMinutes}m planned left | ${data.budget.remainingFreeMinutes}m free (${data.budget.completedItemCount}/${data.budget.totalItemCount} done)`
 	];
 
-	if (data.activeSessions.length > 0) {
-		lines.push('- Active timers:');
-		for (const s of data.activeSessions) {
-			const todoPart = s.todoTitle ? ` (${s.todoTitle})` : '';
-			const kind = s.planItemId ? 'PLAN_ITEM' : 'ACTIVITY';
-			const targetId = s.planItemId ?? s.activityId ?? s.id;
-			lines.push(
-				`  - ${s.activityName}${todoPart} (kind: ${kind}, targetId: ${targetId}, sessionId: ${s.id}) [${s.focusLevel}] since ${s.startAt}`
-			);
-		}
-	}
-
-	if (data.activeRoutineTimers.length > 0) {
-		lines.push('- Active routine timers:');
-		for (const rt of data.activeRoutineTimers) {
-			const state = rt.isPaused ? 'paused' : 'running';
-			lines.push(
-				`  - ${rt.routineName} [${rt.sessionGroup}] (kind: ROUTINE, targetId: ${rt.routineId}, ${rt.mode}, ${rt.elapsedMinutes}m, ${state})`
-			);
-		}
-	}
+	lines.push(...formatActiveTimerLines(data.activeSessions, data.activeRoutineTimers, '- '));
 
 	if (data.scheduled.length > 0) {
 		lines.push('- Scheduled:');
@@ -559,28 +586,8 @@ function registerGetTodayAgendaTool(server: McpServer, getAuth: () => ValidatedA
 					completedItemCount: data.budget.completedItemCount,
 					totalItemCount: data.budget.totalItemCount
 				},
-				activeSessions: data.activeSessions.map((s) => ({
-					id: s.id,
-					...(s.activityId !== null ? { activityId: s.activityId } : {}),
-					...(s.planItemId !== null ? { planItemId: s.planItemId } : {}),
-					activityName: s.activityName,
-					...(s.todoTitle !== null ? { todoTitle: s.todoTitle } : {}),
-					focusLevel: s.focusLevel,
-					startAt: s.startAt
-				})),
-				activeRoutineTimers: routineTimers.map((rt) => ({
-					routineId: rt.routineId,
-					routineName: rt.routineName,
-					sessionGroup: rt.sessionGroup,
-					mode: rt.mode,
-					elapsedMinutes: Math.round(
-						computeElapsedFromTimer({
-							accumulatedSeconds: rt.accumulatedSeconds,
-							segmentStartedAt: rt.segmentStartedAt ? new Date(rt.segmentStartedAt) : null
-						}) / 60
-					),
-					isPaused: rt.segmentStartedAt === null
-				})),
+				activeSessions: mapActiveSessions(data.activeSessions),
+				activeRoutineTimers: mapActiveRoutineTimers(routineTimers),
 				scheduled: data.agendaScheduled.map(mapAgendaItem),
 				flexible: data.agendaFlexible.map(mapAgendaItem),
 				...(showCompleted

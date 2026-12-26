@@ -1,73 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server';
-import { eq } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.js';
-import { users } from '#lib/server/db/schema.js';
-import { DEMO_USERNAME } from '#lib/server/services/demo-seeder.service.js';
-import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
-import { createTimeTrackMcpServer } from '../../mcp/server.js';
-
-async function rpcCall(
-	clientTransport: InMemoryTransport,
-	id: number,
-	method: string,
-	params?: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-	return new Promise((resolve, reject) => {
-		const prevOnMessage = clientTransport.onmessage;
-		clientTransport.onmessage = (msg: JSONRPCMessage) => {
-			if ('id' in msg && msg.id === id) {
-				clientTransport.onmessage = prevOnMessage;
-				resolve(msg as unknown as Record<string, unknown>);
-			}
-		};
-		clientTransport.onerror = (err) => reject(err);
-		clientTransport
-			.send({
-				jsonrpc: '2.0',
-				id,
-				method,
-				...(params ? { params } : {})
-			} as JSONRPCMessage)
-			.catch(reject);
-	});
-}
-
-async function getDemoUser() {
-	const [demo] = await db
-		.select({
-			id: users.id,
-			username: users.username,
-			timezone: users.timezone,
-			wakeTime: users.wakeTime,
-			bedTime: users.bedTime,
-			sleepTargetMinutes: users.sleepTargetMinutes
-		})
-		.from(users)
-		.where(eq(users.username, DEMO_USERNAME))
-		.limit(1);
-	if (!demo) {
-		throw new Error(`@${DEMO_USERNAME} user is required for MCP tests`);
-	}
-	return demo;
-}
+import { rpcCall, withMcpTestClient } from './helpers.js';
 
 describe('TimeTrack MCP read tools', () => {
 	it('lists get_today_agenda and returns structuredContent + content for @demo', async () => {
-		const demoUser = await getDemoUser();
-		const auth: ValidatedApiToken = {
-			tokenId: 'test-token-id',
-			user: demoUser,
-			scopes: ['read']
-		};
-
-		const server = createTimeTrackMcpServer(() => auth);
-		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-
-		await server.connect(serverTransport);
-		await clientTransport.start();
-
-		try {
+		await withMcpTestClient(['read'], async ({ clientTransport }) => {
 			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
 			const tools = (
 				listRes.result as { tools: Array<{ name: string; annotations?: Record<string, unknown> }> }
@@ -189,27 +125,27 @@ describe('TimeTrack MCP read tools', () => {
 			expect(activeTimersPayload.isError).toBeUndefined();
 			expect(Array.isArray(activeTimersPayload.structuredContent.activeSessions)).toBe(true);
 			expect(Array.isArray(activeTimersPayload.structuredContent.activeRoutineTimers)).toBe(true);
-		} finally {
-			await clientTransport.close();
-			await server.close();
-		}
+		});
+	});
+
+	it('exposes get_active_timers to timer-only tokens while hiding read-only tools', async () => {
+		await withMcpTestClient(['timer'], async ({ clientTransport }) => {
+			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
+			const names = (listRes.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+			expect(names).toContain('get_active_timers');
+			expect(names).toContain('start_timer');
+			expect(names).not.toContain('get_today_agenda');
+
+			const activeRes = await rpcCall(clientTransport, 2, 'tools/call', {
+				name: 'get_active_timers',
+				arguments: {}
+			});
+			expect((activeRes.result as { isError?: boolean }).isError).toBeUndefined();
+		});
 	});
 
 	it('hides read tools from tools/list and rejects calls when token lacks read scope', async () => {
-		const demoUser = await getDemoUser();
-		const auth: ValidatedApiToken = {
-			tokenId: 'test-token-id',
-			user: demoUser,
-			scopes: ['plan']
-		};
-
-		const server = createTimeTrackMcpServer(() => auth);
-		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-
-		await server.connect(serverTransport);
-		await clientTransport.start();
-
-		try {
+		await withMcpTestClient(['plan'], async ({ clientTransport }) => {
 			const listRes = await rpcCall(clientTransport, 1, 'tools/list');
 			const tools = (listRes.result as { tools: Array<{ name: string }> }).tools;
 			expect(tools.some((t) => t.name === 'get_today_agenda')).toBe(false);
@@ -221,9 +157,6 @@ describe('TimeTrack MCP read tools', () => {
 			});
 
 			expect(callRes.error).toBeDefined();
-		} finally {
-			await clientTransport.close();
-			await server.close();
-		}
+		});
 	});
 });

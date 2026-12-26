@@ -17,16 +17,22 @@ async function main(): Promise<void> {
 		args: Bun.argv.slice(2),
 		options: {
 			profile: { type: 'string', short: 'p', default: 'full-concise' },
+			runner: { type: 'string', short: 'r' },
 			model: { type: 'string', short: 'm' },
 			'base-url': { type: 'string' },
+			'api-key': { type: 'string' },
 			thinking: { type: 'string' }
 		}
 	});
 
 	const env = loadEvalEnv();
 	const [profile] = resolveProfiles(values.profile);
-	const modelId = values.model || env.llmModel;
-	const baseUrl = values['base-url'] || env.llmBaseUrl;
+	const runnerCfg = env.runners[values.runner || env.defaultRunner] ?? env.runners['llama-cpp'];
+	const modelId = values.model || runnerCfg?.defaultModel || env.llmModel;
+	const baseUrl = values['base-url'] || runnerCfg?.baseUrl || env.llmBaseUrl;
+	const apiKey =
+		values['api-key'] ??
+		(values['base-url'] ? env.llmApiKey : (runnerCfg?.apiKey ?? env.llmApiKey));
 	const enableThinking =
 		values.thinking === 'on' ? true : values.thinking === 'off' ? false : profile.enableThinking;
 	const token = env.tokens[profile.tokenScope];
@@ -44,9 +50,9 @@ async function main(): Promise<void> {
 	const rawTools = await client.tools();
 	const tools = filterToolSet(rawTools, profile.allowedTools);
 	const provider = createOpenAICompatible({
-		name: 'local-llm',
+		name: runnerCfg?.id || 'local-llm',
 		baseURL: baseUrl,
-		apiKey: env.llmApiKey,
+		apiKey,
 		...(enableThinking !== undefined
 			? {
 					transformRequestBody: (body) => ({
@@ -98,7 +104,11 @@ async function main(): Promise<void> {
 
 				const elapsed = Math.round(performance.now() - t0);
 				console.log(`\nai (${elapsed}ms)> ${result.text}\n`);
-				messages.push({ role: 'assistant', content: result.text });
+				if (result.response.messages.length > 0) {
+					messages.push(...result.response.messages);
+				} else {
+					messages.push({ role: 'assistant', content: result.text });
+				}
 			} catch (err) {
 				console.error(`\n[error] ${err instanceof Error ? err.message : String(err)}\n`);
 				messages.pop();

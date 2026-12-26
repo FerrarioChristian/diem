@@ -1,39 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { assertSafeEvalDbUrl, parseEnvFile, resolveEvalDbUrl } from '../src/env-file.js';
 
 const evalDir = path.resolve(import.meta.dir, '..');
 const rootDir = path.resolve(evalDir, '..');
 const envPath = path.join(evalDir, '.env.eval');
-
-const DEFAULT_DB_URL = 'postgres://timetrack_eval:timetrack_eval@127.0.0.1:5439/timetrack_eval';
-
-function parseEnvFile(filePath: string): Map<string, string> {
-	const map = new Map<string, string>();
-	if (!existsSync(filePath)) return map;
-	for (const rawLine of readFileSync(filePath, 'utf8').split(/\r?\n/)) {
-		const line = rawLine.trim();
-		if (!line || line.startsWith('#')) continue;
-		const eqIdx = line.indexOf('=');
-		if (eqIdx === -1) continue;
-		const key = line.slice(0, eqIdx).trim();
-		let val = line.slice(eqIdx + 1).trim();
-		if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-			val = val.slice(1, -1);
-		}
-		map.set(key, val);
-	}
-	return map;
-}
-
-function assertSafeEvalDbUrl(dbUrl: string): void {
-	const parsed = new URL(dbUrl);
-	const dbName = parsed.pathname.replace(/^\//, '');
-	if (!dbName.endsWith('_eval')) {
-		throw new Error(
-			`Refusing to reset database "${dbName}": EVAL_DATABASE_URL must target a database whose name ends with "_eval".`
-		);
-	}
-}
 
 async function runRootBun(args: string[], dbUrl: string, captureStdout = false): Promise<string> {
 	const proc = Bun.spawn(['bun', ...args], {
@@ -55,9 +26,8 @@ async function runRootBun(args: string[], dbUrl: string, captureStdout = false):
 }
 
 async function main(): Promise<void> {
-	const existing = parseEnvFile(envPath);
-	const dbUrl =
-		process.env.EVAL_DATABASE_URL || existing.get('EVAL_DATABASE_URL') || DEFAULT_DB_URL;
+	const existing = new Map(Object.entries(parseEnvFile(envPath)));
+	const dbUrl = resolveEvalDbUrl(evalDir);
 	assertSafeEvalDbUrl(dbUrl);
 
 	console.log(`[eval:db] Resetting isolated database (${dbUrl.replace(/:[^:@]+@/, ':***@')})...`);

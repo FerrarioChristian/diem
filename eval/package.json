@@ -12,16 +12,17 @@
 		"eval:decision": "bun run src/run.ts --suite decision-model",
 		"viewer": "bun run src/viewer.ts",
 		"report": "bun run src/rehtml.ts",
-		"chat": "bun run src/chat.ts"
+		"chat": "bun run src/chat.ts",
+		"check": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@ai-sdk/mcp": "latest",
-		"@ai-sdk/openai-compatible": "latest",
+		"@ai-sdk/mcp": "^2.0.114",
+		"@ai-sdk/openai-compatible": "^3.0.104",
 		"@google/genai": "^3.11.1",
-		"ai": "latest",
+		"ai": "^7.1.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@types/bun": "latest"
+		"@types/bun": "^1.4.5"
 	}
 }

@@ -1,8 +1,10 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText, stepCountIs } from 'ai';
-import type { EvalEnv } from '../env.js';
+import { DEFAULT_CONTEXT_LIMIT, type EvalEnv } from '../env.js';
 import type { AgentProfile } from '../profiles.js';
 import { caseCompatibleWithScope } from '../cases.js';
+import { classifyRuntimeError, makeRecordKey } from '../checkpoint.js';
+import { resetEvalWorkspaceData } from '../db-reset.js';
 import {
 	assertMcpHealthy,
 	cleanupActiveTimers,
@@ -12,49 +14,54 @@ import {
 	fetchDemoWorldSnapshot,
 	filterToolSet,
 	loadToolsWithWriteSet,
-	parseMcpToolOutput
+	parseMcpToolOutput,
+	validateDemoWorld
 } from '../mcp-helpers.js';
+import {
+	assertLlmReachable,
+	buildRunnerAuthHeaders,
+	tryUnloadModel,
+	tryWarmupModel
+} from './warmup.js';
 import type {
 	CaseRunRecord,
 	ContextBreakdown,
 	DemoWorldSnapshot,
 	EvalCase,
+	EvalCaseSetupOutput,
+	EvalTargetSpec,
+	RuntimeErrorKind,
 	ThinkingModeLabel,
 	ToolCallTrace
 } from '../types.js';
 
+export { assertLlmReachable, fetchRunnerModelIds } from './warmup.js';
+
 export interface McpAgentSuiteOptions {
 	env: EvalEnv;
-	llmBaseUrl: string;
-	models: string[];
+	targets: EvalTargetSpec[];
 	profiles: AgentProfile[];
 	cases: EvalCase[];
 	lang: 'it' | 'en';
 	timeoutMs: number;
+	cooldownMs?: number;
+	retries?: number;
+	repeat?: number;
+	warmup?: boolean;
+	warmupTimeoutMs?: number;
 	maxStepsOverride?: number;
 	temperatureOverride?: number;
 	thinkingOverride?: boolean;
+	completedKeys?: ReadonlySet<string>;
+	onRecord?: (record: CaseRunRecord) => void;
+	shouldStop?: () => boolean;
 }
 
 const staticTokenCache = new Map<string, { systemTokens: number; toolsTokens: number }>();
 
-export async function assertLlmReachable(baseUrl: string, apiKey: string): Promise<void> {
-	const modelsUrl = `${baseUrl.replace(/\/+$/, '')}/models`;
-	try {
-		const res = await fetch(modelsUrl, {
-			headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
-			signal: AbortSignal.timeout(5000)
-		});
-		if (!res.ok) {
-			throw new Error(`HTTP ${res.status}`);
-		}
-	} catch (err) {
-		throw new Error(
-			`LLM server is not reachable at ${modelsUrl} (${err instanceof Error ? err.message : String(err)}).\n` +
-				`Check that llama-server is running on your Windows PC and LLM_BASE_URL in eval/.env.eval matches its LAN IP.`,
-			{ cause: err }
-		);
-	}
+async function sleep(ms: number): Promise<void> {
+	if (ms <= 0) return;
+	await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function tokenizeText(
@@ -69,7 +76,7 @@ async function tokenizeText(
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
-				...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+				...(buildRunnerAuthHeaders(apiKey) ?? {})
 			},
 			body: JSON.stringify({ model, content }),
 			signal: AbortSignal.timeout(15000)
@@ -85,6 +92,7 @@ async function tokenizeText(
 }
 
 async function getStaticTokenCounts(params: {
+	runner: string;
 	baseUrl: string;
 	apiKey: string;
 	modelId: string;
@@ -92,7 +100,7 @@ async function getStaticTokenCounts(params: {
 	system: string;
 	tools: Record<string, unknown>;
 }): Promise<{ systemTokens: number; toolsTokens: number }> {
-	const cacheKey = `${params.modelId}|||${params.profileId}`;
+	const cacheKey = `${params.runner}|||${params.modelId}|||${params.profileId}`;
 	const cached = staticTokenCache.get(cacheKey);
 	if (cached) return cached;
 
@@ -120,12 +128,13 @@ async function getStaticTokenCounts(params: {
 }
 
 function createLlmProvider(
+	runnerId: string,
 	baseURL: string,
 	apiKey: string,
 	enableThinking?: boolean
 ): ReturnType<typeof createOpenAICompatible> {
 	return createOpenAICompatible({
-		name: 'local-llm',
+		name: runnerId,
 		baseURL,
 		apiKey,
 		...(enableThinking !== undefined
@@ -146,9 +155,7 @@ function createLlmProvider(
 
 async function runSingleMcpCase(params: {
 	provider: ReturnType<typeof createOpenAICompatible>;
-	baseUrl: string;
-	apiKey: string;
-	modelId: string;
+	target: EvalTargetSpec;
 	profile: AgentProfile;
 	evalCase: EvalCase;
 	mcpUrl: string;
@@ -163,9 +170,7 @@ async function runSingleMcpCase(params: {
 }): Promise<CaseRunRecord> {
 	const {
 		provider,
-		baseUrl,
-		apiKey,
-		modelId,
+		target,
 		profile,
 		evalCase,
 		mcpUrl,
@@ -181,10 +186,21 @@ async function runSingleMcpCase(params: {
 
 	await cleanupActiveTimers(mcpUrl, fullToken);
 
+	let setupOutput: EvalCaseSetupOutput | undefined;
 	if (evalCase.setup) {
-		const setupAction = evalCase.setup(world);
-		if (setupAction) {
-			await executeDirectMcpTool(mcpUrl, fullToken, setupAction.toolName, setupAction.input);
+		const rawSetup = evalCase.setup(world);
+		const setupActions = rawSetup ? (Array.isArray(rawSetup) ? rawSetup : [rawSetup]) : [];
+		for (const setupAction of setupActions) {
+			const res = await executeDirectMcpTool(
+				mcpUrl,
+				fullToken,
+				setupAction.toolName,
+				setupAction.input
+			);
+			setupOutput = {
+				outputText: res.outputText,
+				structuredOutput: res.structuredOutput
+			};
 		}
 	}
 
@@ -199,6 +215,7 @@ async function runSingleMcpCase(params: {
 	let outputTokens = 0;
 	let contextBreakdown: ContextBreakdown | undefined;
 	let runtimeError: string | undefined;
+	let errorKind: RuntimeErrorKind | undefined;
 
 	let writeTools = new Set<string>();
 
@@ -212,7 +229,7 @@ async function runSingleMcpCase(params: {
 		const system = `${profile.systemPrompt}\n\nToday is ${world.activeDateStr} (tomorrow is ${world.tomorrowDateStr}).`;
 
 		const result = await generateText({
-			model: provider.chatModel(modelId),
+			model: provider.chatModel(target.model),
 			system,
 			prompt: casePrompt,
 			tools,
@@ -241,9 +258,10 @@ async function runSingleMcpCase(params: {
 		const peakContextTokens = peakInput + peakOutput;
 		if (peakContextTokens > 0) {
 			const { systemTokens, toolsTokens } = await getStaticTokenCounts({
-				baseUrl,
-				apiKey,
-				modelId,
+				runner: target.runner,
+				baseUrl: target.baseUrl,
+				apiKey: target.apiKey,
+				modelId: target.model,
 				profileId: profile.id,
 				system,
 				tools
@@ -254,7 +272,7 @@ async function runSingleMcpCase(params: {
 				toolsTokens,
 				chatTokens,
 				peakContextTokens,
-				contextLimit: 16384
+				contextLimit: target.contextLimit ?? DEFAULT_CONTEXT_LIMIT
 			};
 		}
 
@@ -277,15 +295,22 @@ async function runSingleMcpCase(params: {
 			}
 		});
 	} catch (err) {
-		runtimeError = err instanceof Error ? err.message : String(err);
+		const classified = classifyRuntimeError(err);
+		runtimeError = classified.message;
+		errorKind = classified.errorKind;
 	} finally {
 		await client.close();
 		if (evalCase.cleanupTimers) {
 			await cleanupActiveTimers(mcpUrl, fullToken).catch(() => {});
 		}
 		if (evalCase.cleanup) {
-			const cleanupAction = evalCase.cleanup(world);
-			if (cleanupAction) {
+			const rawCleanup = evalCase.cleanup(world);
+			const cleanupActions = rawCleanup
+				? Array.isArray(rawCleanup)
+					? rawCleanup
+					: [rawCleanup]
+				: [];
+			for (const cleanupAction of cleanupActions) {
 				await executeDirectMcpTool(
 					mcpUrl,
 					fullToken,
@@ -301,14 +326,22 @@ async function runSingleMcpCase(params: {
 	const mcpErrorCount = toolCalls.filter((tc) => tc.isError).length;
 
 	const checks = runtimeError
-		? [{ name: 'no runtime error', passed: false, detail: runtimeError }]
-		: evalCase.grade({ world, toolCalls, finalText, hallucinatedUuids, writeTools });
+		? [
+				{
+					name: errorKind === 'timeout' ? 'no timeout error' : 'no runtime error',
+					passed: false,
+					detail: runtimeError
+				}
+			]
+		: evalCase.grade({ world, toolCalls, finalText, hallucinatedUuids, writeTools, setupOutput });
 
 	const passed = !runtimeError && checks.every((c) => c.passed);
 
 	return {
 		kind: 'mcp-agent',
-		model: modelId,
+		runner: target.runner,
+		llmBaseUrl: target.baseUrl,
+		model: target.model,
 		profileId: profile.id,
 		promptFile: profile.promptFile,
 		tokenScope: profile.tokenScope,
@@ -328,23 +361,32 @@ async function runSingleMcpCase(params: {
 		contextBreakdown,
 		finalText,
 		reasoningText,
-		runtimeError
+		runtimeError,
+		errorKind
 	};
 }
 
 export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<CaseRunRecord[]> {
 	const {
 		env,
-		llmBaseUrl,
-		models,
+		targets,
 		profiles,
 		cases,
 		lang,
 		timeoutMs,
+		cooldownMs = 1500,
+		retries = 1,
+		repeat = 1,
+		warmup = true,
+		warmupTimeoutMs = 180_000,
 		maxStepsOverride,
 		temperatureOverride,
-		thinkingOverride
+		thinkingOverride,
+		completedKeys,
+		onRecord,
+		shouldStop
 	} = options;
+	const repeatCount = Math.max(1, Math.floor(repeat));
 
 	if (!env.tokens.full) {
 		throw new Error(
@@ -352,66 +394,216 @@ export async function runMcpAgentSuite(options: McpAgentSuiteOptions): Promise<C
 		);
 	}
 
-	await assertMcpHealthy(env.mcpUrl);
-	await assertLlmReachable(llmBaseUrl, env.llmApiKey);
-	const world = await fetchDemoWorldSnapshot(env.mcpUrl, env.tokens.full);
+	// Validate all tokens required by selected profiles up front so runs never fail mid-matrix.
+	const missingScopes = [...new Set(profiles.map((p) => p.tokenScope))].filter(
+		(scope) => !env.tokens[scope]
+	);
+	if (missingScopes.length > 0) {
+		throw new Error(
+			`Missing token(s) in eval/.env.eval for profile scope(s): ${missingScopes.join(', ')}. Run \`cd eval && bun run db:reset\` first.`
+		);
+	}
 
-	console.log(`[eval] Suite:    mcp-agent`);
-	console.log(`[eval] MCP:      ${env.mcpUrl} (activeDate=${world.activeDateStr})`);
-	console.log(`[eval] LLM:      ${llmBaseUrl}`);
-	console.log(`[eval] Models:   ${models.join(', ')}`);
+	if (targets.length === 0) {
+		throw new Error('No eval targets specified.');
+	}
+
+	await assertMcpHealthy(env.mcpUrl);
+
+	// Check every distinct runner endpoint up front before starting
+	const checkedRunners = new Set<string>();
+	for (const target of targets) {
+		const key = `${target.runner}|||${target.baseUrl}`;
+		if (checkedRunners.has(key)) continue;
+		checkedRunners.add(key);
+		await assertLlmReachable(target.runner, target.baseUrl, target.apiKey);
+	}
+
+	console.log(`[eval] Suite:    mcp-agent (strictly sequential — 1 model in VRAM at a time)`);
+	console.log(`[eval] MCP:      ${env.mcpUrl} (workspace auto-reset before each target)`);
+	console.log(
+		`[eval] Targets:  ${targets.map((t) => `${t.runner}:${t.model} (${t.baseUrl})`).join(' | ')}`
+	);
 	console.log(`[eval] Profiles: ${profiles.map((p) => p.id).join(', ')}`);
-	console.log(`[eval] Cases:    ${cases.length} (lang=${lang})\n`);
+	console.log(
+		`[eval] Cases:    ${cases.length} (lang=${lang}, repeat=${repeatCount}, retries=${retries}, warmup=${warmup ? 'on' : 'off'})`
+	);
+	if (completedKeys && completedKeys.size > 0) {
+		console.log(`[eval] Resuming: skipping ${completedKeys.size} already-completed case record(s)`);
+	}
+	console.log('');
 
 	const records: CaseRunRecord[] = [];
+	const maxAttempts = Math.max(1, 1 + Math.max(0, retries));
+	const iterations = Array.from({ length: repeatCount }, (_, i) => i + 1);
 
-	for (const modelId of models) {
+	for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+		if (shouldStop?.()) break;
+		const target = targets[tIdx];
+
+		// Skip reset, warm-up, and execution if all cases/iterations for this target are already completed.
+		const hasPendingForTarget = profiles.some((profile) =>
+			cases
+				.filter((c) => caseCompatibleWithScope(c, profile.tokenScope))
+				.some((evalCase) =>
+					iterations.some(
+						(iteration) =>
+							!completedKeys?.has(
+								makeRecordKey({
+									runner: target.runner,
+									model: target.model,
+									profileId: profile.id,
+									caseId: evalCase.id,
+									iteration: repeatCount > 1 ? iteration : undefined
+								})
+							)
+					)
+				)
+		);
+		if (!hasPendingForTarget) {
+			console.log(
+				`[eval] Skipping [${target.runner}] ${target.model} (all selected cases already completed)`
+			);
+			continue;
+		}
+
+		// Reset @demo productivity tables before every target so plan/todo/session writes never drift across targets.
+		console.log(
+			`[eval] Resetting @demo eval workspace before [${target.runner}] ${target.model}...`
+		);
+		await resetEvalWorkspaceData(env.evalDir);
+		const world = await fetchDemoWorldSnapshot(env.mcpUrl, env.tokens.full);
+		validateDemoWorld(world, cases);
+
+		if (warmup) {
+			console.log(
+				`[eval] Warming up [${target.runner}] ${target.model} (timeout=${warmupTimeoutMs}ms)...`
+			);
+			const warm = await tryWarmupModel(target, warmupTimeoutMs);
+			if (warm.ok) {
+				console.log(
+					`[eval] Warmed up [${target.runner}] ${target.model} in ${warm.durationMs}ms via ${warm.method}`
+				);
+			} else {
+				console.warn(
+					`[eval] Warm-up warning for [${target.runner}] ${target.model} (${warm.method}, ${warm.durationMs}ms): ${warm.error ?? 'unknown error'}`
+				);
+			}
+		}
+
 		for (const profile of profiles) {
+			if (shouldStop?.()) break;
 			const token = env.tokens[profile.tokenScope];
 			if (!token) {
 				throw new Error(`Missing token for scope "${profile.tokenScope}" in eval/.env.eval`);
 			}
 
 			const enableThinking = thinkingOverride ?? profile.enableThinking;
-			const provider = createLlmProvider(llmBaseUrl, env.llmApiKey, enableThinking);
-
-			const runnableCases = cases.filter((c) => caseCompatibleWithScope(c, profile.tokenScope));
-			const thinkingLabel: ThinkingModeLabel =
-				enableThinking === undefined ? 'default' : enableThinking ? 'on' : 'off';
-			console.log(
-				`--- Running ${modelId} / ${profile.id} (thinking=${thinkingLabel}, ${runnableCases.length} cases) ---`
+			const provider = createLlmProvider(
+				target.runner,
+				target.baseUrl,
+				target.apiKey,
+				enableThinking
 			);
 
-			for (const evalCase of runnableCases) {
-				const rec = await runSingleMcpCase({
-					provider,
-					baseUrl: llmBaseUrl,
-					apiKey: env.llmApiKey,
-					modelId,
-					profile,
-					evalCase,
-					mcpUrl: env.mcpUrl,
-					profileToken: token,
-					fullToken: env.tokens.full,
-					world,
-					thinkingMode: thinkingLabel,
-					lang,
-					timeoutMs,
-					maxStepsOverride,
-					temperatureOverride
-				});
-				records.push(rec);
+			const runnableCases = cases.filter((c) => caseCompatibleWithScope(c, profile.tokenScope));
+			const pendingWork: Array<{ evalCase: EvalCase; iteration?: number }> = [];
+			for (const iteration of iterations) {
+				for (const evalCase of runnableCases) {
+					const iterField = repeatCount > 1 ? iteration : undefined;
+					if (
+						!completedKeys?.has(
+							makeRecordKey({
+								runner: target.runner,
+								model: target.model,
+								profileId: profile.id,
+								caseId: evalCase.id,
+								iteration: iterField
+							})
+						)
+					) {
+						pendingWork.push({ evalCase, iteration: iterField });
+					}
+				}
+			}
+			const totalScheduled = runnableCases.length * repeatCount;
+			const thinkingLabel: ThinkingModeLabel =
+				enableThinking === undefined ? 'default' : enableThinking ? 'on' : 'off';
 
-				const icon = rec.passed ? 'PASS' : 'FAIL';
-				const toolsUsed = rec.toolCalls.map((t) => t.toolName).join(' -> ') || '(none)';
+			if (pendingWork.length === 0) {
 				console.log(
-					`  [${icon}] ${rec.caseId.padEnd(28)} ${String(rec.latencyMs).padStart(5)}ms | steps=${rec.steps} | tools=${toolsUsed}`
+					`--- Skipping [${target.runner}] ${target.model} / ${profile.id} (${totalScheduled} runs already completed) ---`
+				);
+				continue;
+			}
+
+			const skippedCount = totalScheduled - pendingWork.length;
+			console.log(
+				`--- Running [${target.runner}] ${target.model} / ${profile.id} (thinking=${thinkingLabel}, ${pendingWork.length} pending${skippedCount > 0 ? `, ${skippedCount} resumed` : ''}) ---`
+			);
+
+			for (const { evalCase, iteration } of pendingWork) {
+				if (shouldStop?.()) break;
+
+				let rec!: CaseRunRecord;
+				let attempt = 0;
+				while (attempt < maxAttempts) {
+					attempt++;
+					rec = await runSingleMcpCase({
+						provider,
+						target,
+						profile,
+						evalCase,
+						mcpUrl: env.mcpUrl,
+						profileToken: token,
+						fullToken: env.tokens.full,
+						world,
+						thinkingMode: thinkingLabel,
+						lang,
+						timeoutMs,
+						maxStepsOverride,
+						temperatureOverride
+					});
+					rec.attempts = attempt;
+					if (iteration !== undefined) rec.iteration = iteration;
+
+					// Retry ONLY on transient runtime/timeout errors, never on failed grading checks.
+					if (!rec.runtimeError || attempt >= maxAttempts || shouldStop?.()) {
+						break;
+					}
+					console.log(
+						`  [RETRY ${attempt}/${maxAttempts - 1}] ${evalCase.id} (${rec.errorKind ?? 'runtime'}: ${rec.runtimeError.slice(0, 80)})`
+					);
+					await sleep(1000);
+				}
+
+				records.push(rec);
+				onRecord?.(rec);
+
+				const icon = rec.passed ? 'PASS' : rec.errorKind === 'timeout' ? 'TIME' : 'FAIL';
+				const toolsUsed = rec.toolCalls.map((t) => t.toolName).join(' -> ') || '(none)';
+				const iterTag = iteration !== undefined ? ` #${iteration}` : '';
+				const retryTag = attempt > 1 ? ` (attempt ${attempt})` : '';
+				console.log(
+					`  [${icon}] ${(rec.caseId + iterTag).padEnd(34)} ${String(rec.latencyMs).padStart(5)}ms | steps=${rec.steps} | tools=${toolsUsed}${retryTag}`
 				);
 				if (!rec.passed) {
 					for (const chk of rec.checks.filter((c) => !c.passed)) {
 						console.log(`         x ${chk.name}: ${chk.detail}`);
 					}
 				}
+			}
+		}
+
+		// Before switching to the next target (or exiting on interrupt), free VRAM
+		const nextTarget = targets[tIdx + 1];
+		if (nextTarget || shouldStop?.()) {
+			await tryUnloadModel(target);
+			if (nextTarget && !shouldStop?.() && nextTarget.runner !== target.runner && cooldownMs > 0) {
+				console.log(
+					`[eval] Switching runner ${target.runner} -> ${nextTarget.runner} (waiting ${cooldownMs}ms for VRAM release)...\n`
+				);
+				await sleep(cooldownMs);
 			}
 		}
 	}

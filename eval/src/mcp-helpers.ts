@@ -1,6 +1,7 @@
 import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import type { ToolSet } from 'ai';
-import type { DemoWorldSnapshot, ToolCallTrace } from './cases.js';
+import { todayLocalIso } from './env-file.js';
+import type { DemoWorldSnapshot, EvalCase, ToolCallTrace } from './types.js';
 
 const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
@@ -94,9 +95,8 @@ export async function fetchDemoWorldSnapshot(
 		const backlogRes = parseMcpToolOutput(await tools.get_backlog.execute({}));
 		const tomorrowRes = parseMcpToolOutput(await tools.get_tomorrow_plan.execute({}));
 
-		const activeDateStr = String(
-			agendaRes.structuredOutput?.activeDateStr ?? new Date().toISOString().slice(0, 10)
-		);
+		const activeDateStr = String(agendaRes.structuredOutput?.activeDateStr ?? todayLocalIso());
+		const tomorrowDateStr = addDaysIso(activeDateStr, 1);
 
 		const activitiesByName: Record<string, string> = {};
 		const rawActivities = activitiesRes.structuredOutput?.activities;
@@ -109,13 +109,15 @@ export async function fetchDemoWorldSnapshot(
 		}
 
 		const todosByTitle: Record<string, string> = {};
+		const todoOriginalDateByTitle: Record<string, string | null> = {};
 		const routinesByName: Record<string, string> = {};
 		const planItemsByTitle: Record<string, string> = {};
 
 		const registerAgendaOrPlanItems = (
 			items: unknown,
 			idField: 'id' | 'entityId' = 'id',
-			defaultBucket: 'todo' | 'plan' = 'todo'
+			defaultBucket: 'todo' | 'plan' = 'todo',
+			sourceDate: string | null = null
 		): void => {
 			if (!Array.isArray(items)) return;
 			for (const item of items) {
@@ -134,23 +136,42 @@ export async function fetchDemoWorldSnapshot(
 					planItemsByTitle[rec.title] = cleanId;
 				} else if (!('kind' in rec) || rec.kind === 'TODO') {
 					todosByTitle[rec.title] = cleanId;
+					todoOriginalDateByTitle[rec.title] = sourceDate;
 				}
 			}
 		};
 
-		registerAgendaOrPlanItems(backlogRes.structuredOutput?.backlogTodos, 'id', 'todo');
-		registerAgendaOrPlanItems(backlogRes.structuredOutput?.unfinishedToday, 'entityId', 'todo');
-		registerAgendaOrPlanItems(tomorrowRes.structuredOutput?.scheduledItems, 'id', 'plan');
-		registerAgendaOrPlanItems(tomorrowRes.structuredOutput?.flexibleItems, 'id', 'plan');
-		registerAgendaOrPlanItems(agendaRes.structuredOutput?.scheduled, 'id', 'todo');
-		registerAgendaOrPlanItems(agendaRes.structuredOutput?.flexible, 'id', 'todo');
+		registerAgendaOrPlanItems(backlogRes.structuredOutput?.backlogTodos, 'id', 'todo', null);
+		registerAgendaOrPlanItems(
+			backlogRes.structuredOutput?.unfinishedToday,
+			'entityId',
+			'todo',
+			activeDateStr
+		);
+		registerAgendaOrPlanItems(
+			tomorrowRes.structuredOutput?.scheduledItems,
+			'id',
+			'plan',
+			tomorrowDateStr
+		);
+		registerAgendaOrPlanItems(
+			tomorrowRes.structuredOutput?.flexibleItems,
+			'id',
+			'plan',
+			tomorrowDateStr
+		);
+		registerAgendaOrPlanItems(agendaRes.structuredOutput?.scheduled, 'id', 'todo', activeDateStr);
+		registerAgendaOrPlanItems(agendaRes.structuredOutput?.flexible, 'id', 'todo', activeDateStr);
 
 		return {
+			yesterdayDateStr: addDaysIso(activeDateStr, -1),
 			activeDateStr,
-			tomorrowDateStr: addDaysIso(activeDateStr, 1),
+			tomorrowDateStr,
 			dayAfterTomorrowDateStr: addDaysIso(activeDateStr, 2),
+			inThreeDaysDateStr: addDaysIso(activeDateStr, 3),
 			activitiesByName,
 			todosByTitle,
+			todoOriginalDateByTitle,
 			routinesByName,
 			planItemsByTitle
 		};
@@ -202,7 +223,7 @@ export async function executeDirectMcpTool(
 	fullToken: string,
 	toolName: string,
 	input: Record<string, unknown>
-): Promise<void> {
+): Promise<ParsedToolOutput> {
 	const client = await connectEvalMcp(mcpUrl, fullToken);
 	try {
 		const tools = await client.tools();
@@ -214,13 +235,48 @@ export async function executeDirectMcpTool(
 		if (res.isError) {
 			throw new Error(`Setup tool "${toolName}" returned error: ${res.outputText}`);
 		}
+		return res;
 	} finally {
 		await client.close();
 	}
 }
 
+export function validateDemoWorld(world: DemoWorldSnapshot, cases: EvalCase[]): void {
+	const missing: string[] = [];
+	for (const evalCase of cases) {
+		const req = evalCase.requires;
+		if (!req) continue;
+		for (const name of req.activities ?? []) {
+			if (!world.activitiesByName[name]) missing.push(`${evalCase.id}: activity "${name}"`);
+		}
+		for (const title of req.todos ?? []) {
+			if (!world.todosByTitle[title]) missing.push(`${evalCase.id}: todo "${title}"`);
+		}
+		for (const name of req.routines ?? []) {
+			if (!world.routinesByName[name]) missing.push(`${evalCase.id}: routine "${name}"`);
+		}
+		for (const title of req.planItems ?? []) {
+			if (!world.planItemsByTitle[title]) missing.push(`${evalCase.id}: plan item "${title}"`);
+		}
+	}
+	if (missing.length > 0) {
+		throw new Error(
+			`Demo world snapshot is missing seeded entities required by selected eval cases:\n  - ${missing.join('\n  - ')}\n` +
+				`Run \`cd eval && bun run db:reset\` or update eval/src/cases.ts if the @demo seed changed.`
+		);
+	}
+}
+
 export function filterToolSet(tools: ToolSet, allowedTools?: string[]): ToolSet {
 	if (!allowedTools || allowedTools.length === 0) return tools;
+	const available = Object.keys(tools);
+	const availableSet = new Set(available);
+	const unknown = allowedTools.filter((name) => !availableSet.has(name));
+	if (unknown.length > 0) {
+		console.warn(
+			`[eval] Warning: allowedTools references tool(s) not exposed by MCP server: [${unknown.join(', ')}]. Exposed: [${available.join(', ')}]`
+		);
+	}
 	const allowed = new Set(allowedTools);
 	const filtered: ToolSet = {};
 	for (const [name, def] of Object.entries(tools)) {
@@ -245,19 +301,33 @@ export function detectHallucinatedUuids(
 	const hallucinated = new Set<string>();
 
 	for (const tc of toolCalls) {
-		if (writeTools.has(tc.toolName)) {
-			for (const uuid of extractUuids(tc.input)) {
+		const isWrite = writeTools.has(tc.toolName);
+		const inputUuids = isWrite ? extractUuids(tc.input) : [];
+		if (isWrite) {
+			for (const uuid of inputUuids) {
 				if (!seenFromReads.has(uuid)) {
 					hallucinated.add(uuid);
 				}
 			}
 		}
-		for (const uuid of extractUuids(tc.outputText)) {
+
+		// Never trust UUIDs echoed inside MCP error responses.
+		if (tc.isError) continue;
+
+		const inputUuidSet = isWrite ? new Set(inputUuids) : null;
+		const collectOutputUuid = (uuid: string) => {
+			// For successful write tools, allow newly generated IDs (e.g. created item/session ID)
+			// but never legitimize an input UUID that was merely echoed back.
+			if (inputUuidSet && inputUuidSet.has(uuid)) return;
 			seenFromReads.add(uuid);
+		};
+
+		for (const uuid of extractUuids(tc.outputText)) {
+			collectOutputUuid(uuid);
 		}
 		if (tc.structuredOutput) {
 			for (const uuid of extractUuids(tc.structuredOutput)) {
-				seenFromReads.add(uuid);
+				collectOutputUuid(uuid);
 			}
 		}
 	}
