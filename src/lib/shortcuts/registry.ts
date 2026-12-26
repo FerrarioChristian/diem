@@ -1,4 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
+import { fuzzyMatchFields } from '#lib/utils/fuzzy.js';
 import { formatHotkeyInline, formatHotkeyTokens, type HotkeySpec } from './format.js';
 
 export type ShortcutScope = 'modal' | 'selection' | 'page' | 'global';
@@ -590,8 +591,7 @@ export function getAllShortcutHotkeys(def: ShortcutDef): HotkeySpec[] {
  * label/group and its key representations (raw specs, macOS symbols, and Ctrl/Cmd aliases).
  */
 export function matchesShortcutSearch(def: ShortcutDef, rawQuery: string): boolean {
-	const query = rawQuery.trim().toLowerCase();
-	if (!query) return true;
+	if (!rawQuery.trim()) return true;
 
 	const parts: string[] = [def.label(), getShortcutGroupLabel(def.group), def.group];
 	for (const spec of getAllShortcutHotkeys(def)) {
@@ -617,11 +617,7 @@ export function matchesShortcutSearch(def: ShortcutDef, rawQuery: string): boole
 		);
 	}
 
-	const haystack = parts.join(' ').toLowerCase();
-	if (haystack.includes(query)) return true;
-
-	const tokens = query.split(/\s+/).filter(Boolean);
-	return tokens.length > 1 && tokens.every((token) => haystack.includes(token));
+	return fuzzyMatchFields(parts, rawQuery);
 }
 
 export function getScopePriorityIndex(scope: ShortcutScope): number {

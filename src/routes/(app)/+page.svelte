@@ -26,6 +26,7 @@
 	import { computeDailyBudget } from '#lib/domain/budget.js';
 	import { getDayCycleOffsetMinutes } from '#lib/domain/day-cycle.js';
 	import { addDays, formatLocalTimeHm } from '#lib/utils/date.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, postJson, toastWithUndo } from '#lib/client/toast.js';
@@ -87,7 +88,16 @@
 		})
 	);
 
-	function matchesAgendaFilters(item: TodayAgendaItem): boolean {
+	const TODAY_AGENDA_FUZZY_KEYS: FuzzyKey<TodayAgendaItem>[] = [
+		{ name: 'title', weight: 3, get: (item) => item.title },
+		{ name: 'activity', weight: 1.5, get: (item) => item.activityName },
+		{ name: 'category', weight: 1.5, get: (item) => item.categoryName },
+		{ name: 'groups', weight: 1.2, get: (item) => item.groups.map((g) => g.name) },
+		{ name: 'tags', weight: 1.2, get: (item) => item.tags.map((t) => t.name) },
+		{ name: 'subtitle', weight: 1, get: (item) => item.subtitle }
+	];
+
+	function matchesAgendaFacetFilters(item: TodayAgendaItem): boolean {
 		if (pendingAgendaIds.has(item.id)) return false;
 		if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(item.focusLevel)) {
 			return false;
@@ -99,25 +109,21 @@
 				return false;
 			}
 		}
-		const q = searchQuery.trim().toLowerCase();
-		if (q) {
-			const hay = [
-				item.title,
-				item.subtitle ?? '',
-				item.categoryName ?? '',
-				item.activityName ?? '',
-				...item.groups.map((g) => g.name),
-				...item.tags.map((t) => t.name)
-			]
-				.join(' ')
-				.toLowerCase();
-			if (!hay.includes(q)) return false;
-		}
 		return true;
 	}
 
-	let filteredScheduled = $derived(data.today.agendaScheduled.filter(matchesAgendaFilters));
-	let filteredFlexible = $derived(data.today.agendaFlexible.filter(matchesAgendaFilters));
+	let filteredScheduled = $derived(
+		fuzzyFilter(data.today.agendaScheduled.filter(matchesAgendaFacetFilters), searchQuery, {
+			keys: TODAY_AGENDA_FUZZY_KEYS,
+			preserveOrder: true
+		})
+	);
+	let filteredFlexible = $derived(
+		fuzzyFilter(data.today.agendaFlexible.filter(matchesAgendaFacetFilters), searchQuery, {
+			keys: TODAY_AGENDA_FUZZY_KEYS,
+			preserveOrder: true
+		})
+	);
 	let selectableAgendaItems = $derived([...filteredScheduled, ...filteredFlexible]);
 
 	function getAgendaDetailHref(item: TodayAgendaItem): string | null {
@@ -403,37 +409,42 @@
 		selectedGroupFilterId = null;
 	}
 
+	const QUICK_ACTIVITY_FUZZY_KEYS: FuzzyKey<(typeof data.today.quickActivities)[number]>[] = [
+		{ name: 'name', weight: 3, get: (a) => a.name },
+		{ name: 'category', weight: 1.5, get: (a) => a.categoryName },
+		{ name: 'tags', weight: 1.5, get: (a) => a.tags.map((t) => t.name) }
+	];
+
+	const ROUTINE_GROUP_FUZZY_KEYS: FuzzyKey<(typeof data.today.dueSessionGroups)[number]>[] = [
+		{ name: 'group', weight: 2.5, get: (g) => g.sessionGroup },
+		{ name: 'category', weight: 1.5, get: (g) => g.categoryName },
+		{ name: 'routines', weight: 1.5, get: (g) => g.dueRoutines.map((r) => r.name) }
+	];
+
 	// Quick Start: show favorites if user has starred any, otherwise top 5 activities
 	let displayedQuickActivities = $derived.by(() => {
-		const base = data.today.hasFavoriteActivities
-			? data.today.quickActivities.filter((a) => a.isFavorite)
-			: data.today.quickActivities.slice(0, 5);
-		const q = searchQuery.trim().toLowerCase();
-		return base.filter((a) => {
+		const base = (
+			data.today.hasFavoriteActivities
+				? data.today.quickActivities.filter((a) => a.isFavorite)
+				: data.today.quickActivities.slice(0, 5)
+		).filter((a) => {
 			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(a.focusLevel)) {
 				return false;
 			}
 			if (selectedCategoryId !== 'all' && a.categoryId !== selectedCategoryId) return false;
 			if (selectedTagId !== 'all' && !a.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay =
-					`${a.name} ${a.categoryName ?? ''} ${a.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
 			return true;
 		});
+		return fuzzyFilter(base, searchQuery, { keys: QUICK_ACTIVITY_FUZZY_KEYS });
 	});
 
 	let filteredRoutineGroups = $derived.by(() => {
-		const q = searchQuery.trim().toLowerCase();
-		return data.today.dueSessionGroups.filter((g) => {
-			if (selectedCategoryId !== 'all' && g.categoryId !== selectedCategoryId) return false;
-			if (q) {
-				const hay =
-					`${g.sessionGroup} ${g.categoryName ?? ''} ${g.dueRoutines.map((r) => r.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
+		const base = data.today.dueSessionGroups.filter(
+			(g) => selectedCategoryId === 'all' || g.categoryId === selectedCategoryId
+		);
+		return fuzzyFilter(base, searchQuery, {
+			keys: ROUTINE_GROUP_FUZZY_KEYS,
+			preserveOrder: true
 		});
 	});
 

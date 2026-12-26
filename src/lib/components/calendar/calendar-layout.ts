@@ -6,6 +6,7 @@ export {
 	snapMinutes
 } from '#lib/domain/calendar-grid.js';
 import { parseHmToMinutes as parseHmOrNull } from '#lib/utils/date.js';
+import { fuzzyMatchFields } from '#lib/utils/fuzzy.js';
 import type {
 	CalendarDayView,
 	CalendarPlanEventView,
@@ -232,7 +233,7 @@ export function buildFilteredDayItems(
 	day: CalendarDayView,
 	filters: CalendarFilters
 ): { scheduled: UnifiedCalendarItem[]; anytime: UnifiedCalendarItem[] } {
-	const q = filters.searchQuery.trim().toLowerCase();
+	const hasSearch = filters.searchQuery.trim() !== '';
 
 	const matches = (item: UnifiedCalendarItem): boolean => {
 		if (!filters.showRoutines && item.kind === 'ROUTINE') return false;
@@ -240,16 +241,14 @@ export function buildFilteredDayItems(
 		if (filters.selectedCategoryId !== 'all' && item.categoryId !== filters.selectedCategoryId) {
 			return false;
 		}
-		if (q) {
-			const hay = [
-				item.title,
-				item.activityName ?? '',
-				item.categoryName ?? '',
-				item.rawRoutine?.sessionGroup ?? ''
-			]
-				.join(' ')
-				.toLowerCase();
-			if (!hay.includes(q)) return false;
+		if (
+			hasSearch &&
+			!fuzzyMatchFields(
+				[item.title, item.activityName, item.categoryName, item.rawRoutine?.sessionGroup],
+				filters.searchQuery
+			)
+		) {
+			return false;
 		}
 		return true;
 	};

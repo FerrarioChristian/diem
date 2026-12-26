@@ -33,6 +33,7 @@
 	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { FOCUS_LEVELS, FOCUS_LEVEL_META, getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
@@ -97,10 +98,17 @@
 		selectedFocus === 'all' ? m.common_all_focus_levels() : FOCUS_LEVEL_META[selectedFocus].label
 	);
 
+	const ROUTINE_TABLE_FUZZY_KEYS: FuzzyKey<RoutineView>[] = [
+		{ name: 'name', weight: 3, get: (r) => r.name },
+		{ name: 'sessionGroup', weight: 1.5, get: (r) => r.sessionGroup },
+		{ name: 'category', weight: 1.5, get: (r) => r.categoryName },
+		{ name: 'tags', weight: 1.5, get: (r) => r.tags.map((t) => t.name) },
+		{ name: 'description', weight: 1, get: (r) => r.description }
+	];
+
 	let filtered = $derived.by(() => {
-		const q = search.trim().toLowerCase();
 		const source = showArchived ? [...routines, ...archivedRoutines] : routines;
-		return source.filter((r) => {
+		const base = source.filter((r) => {
 			if (selectedGroupId === '__standalone__') {
 				if (r.groupIds.length > 0) return false;
 			} else if (selectedGroupId !== 'all') {
@@ -108,13 +116,9 @@
 			}
 			if (selectedFocus !== 'all' && r.focusLevel !== selectedFocus) return false;
 			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const haystack =
-					`${r.name} ${r.sessionGroup} ${r.categoryName ?? ''} ${r.tags.map((t) => t.name).join(' ')} ${r.description ?? ''}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
 			return true;
 		});
+		return fuzzyFilter(base, search, { keys: ROUTINE_TABLE_FUZZY_KEYS });
 	});
 
 	const pendingRoutineIds = new SvelteSet<string>();

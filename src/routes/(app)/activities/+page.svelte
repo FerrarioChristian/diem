@@ -16,6 +16,7 @@
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { toggleActivityFavorite as toggleFavoriteApi } from '#lib/client/schedule-actions.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
@@ -54,9 +55,16 @@
 		selectedTagId = 'all';
 	}
 
+	const ACTIVITY_FUZZY_KEYS: FuzzyKey<ActivitySummaryItem>[] = [
+		{ name: 'name', weight: 3, get: (a) => a.name },
+		{ name: 'category', weight: 1.5, get: (a) => a.categoryName },
+		{ name: 'tags', weight: 1.5, get: (a) => a.tags.map((t) => t.name) },
+		{ name: 'todos', weight: 1.2, get: (a) => a.openTodos.map((t) => t.title) },
+		{ name: 'description', weight: 1, get: (a) => a.description }
+	];
+
 	let filteredActivities = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		return data.activities.filter((a) => {
+		const base = data.activities.filter((a) => {
 			if (!showArchived && a.archivedAt !== null) return false;
 			if (selectedCategory !== 'all') {
 				if (selectedCategory === 'uncategorized' && a.categoryId !== null) return false;
@@ -66,13 +74,9 @@
 				return false;
 			}
 			if (selectedTagId !== 'all' && !a.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const haystack =
-					`${a.name} ${a.description ?? ''} ${a.categoryName ?? ''} ${a.tags.map((t) => t.name).join(' ')} ${a.openTodos.map((t) => t.title).join(' ')}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
 			return true;
 		});
+		return fuzzyFilter(base, search, { keys: ACTIVITY_FUZZY_KEYS });
 	});
 
 	let groupedActivities = $derived.by<ActivityCategoryGroup[]>(() => {

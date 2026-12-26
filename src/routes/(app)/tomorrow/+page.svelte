@@ -25,6 +25,7 @@
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import { addDays, addMinutesToHm } from '#lib/utils/date.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
@@ -82,7 +83,16 @@
 		{ value: 'EVENT', label: m.calendar_filter_events() }
 	]);
 
-	function matchesFilters(item: TomorrowPlanItem): boolean {
+	const TOMORROW_FUZZY_KEYS: FuzzyKey<TomorrowPlanItem>[] = [
+		{ name: 'title', weight: 3, get: (item) => item.title },
+		{ name: 'activity', weight: 1.5, get: (item) => item.activityName },
+		{ name: 'category', weight: 1.5, get: (item) => item.categoryName },
+		{ name: 'groups', weight: 1.2, get: (item) => item.groups.map((g) => g.name) },
+		{ name: 'tags', weight: 1.2, get: (item) => item.tags.map((t) => t.name) },
+		{ name: 'subtitle', weight: 1, get: (item) => item.subtitle }
+	];
+
+	function matchesFacetFilters(item: TomorrowPlanItem): boolean {
 		if (selectedType !== 'all' && item.planCategory !== selectedType) return false;
 		if (selectedCategoryId !== 'all' && item.categoryId !== selectedCategoryId) return false;
 		if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(item.focusLevel)) {
@@ -93,25 +103,21 @@
 				return false;
 			}
 		}
-		const q = searchQuery.trim().toLowerCase();
-		if (q) {
-			const hay = [
-				item.title,
-				item.subtitle ?? '',
-				item.categoryName ?? '',
-				item.activityName ?? '',
-				...item.groups.map((g) => g.name),
-				...item.tags.map((t) => t.name)
-			]
-				.join(' ')
-				.toLowerCase();
-			if (!hay.includes(q)) return false;
-		}
 		return true;
 	}
 
-	let filteredScheduled = $derived(data.tomorrow.scheduledItems.filter(matchesFilters));
-	let filteredFlexible = $derived(data.tomorrow.flexibleItems.filter(matchesFilters));
+	let filteredScheduled = $derived(
+		fuzzyFilter(data.tomorrow.scheduledItems.filter(matchesFacetFilters), searchQuery, {
+			keys: TOMORROW_FUZZY_KEYS,
+			preserveOrder: true
+		})
+	);
+	let filteredFlexible = $derived(
+		fuzzyFilter(data.tomorrow.flexibleItems.filter(matchesFacetFilters), searchQuery, {
+			keys: TOMORROW_FUZZY_KEYS,
+			preserveOrder: true
+		})
+	);
 
 	// Reorderable flexible subset (Todos & Plan items — routines have fixed recurrence ordering)
 	let reorderableFlexible = $derived(

@@ -5,6 +5,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
+	import { fuzzyCommandFilter } from '#lib/utils/fuzzy.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	export interface ComboboxOption {
@@ -98,7 +99,7 @@
 			popoverClass
 		)}
 	>
-		<Command.Root class="rounded-2xl">
+		<Command.Root class="rounded-2xl" filter={fuzzyCommandFilter}>
 			<Command.Input placeholder={searchPlaceholder} />
 			<Command.List>
 				<Command.Empty>{emptyText}</Command.Empty>

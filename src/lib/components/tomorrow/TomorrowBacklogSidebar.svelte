@@ -6,6 +6,7 @@
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -33,16 +34,18 @@
 		}))
 	]);
 
+	const BACKLOG_FUZZY_KEYS: FuzzyKey<ActivityTodoView>[] = [
+		{ name: 'title', weight: 3, get: (t) => t.title },
+		{ name: 'activity', weight: 1.5, get: (t) => t.activityName },
+		{ name: 'category', weight: 1, get: (t) => t.categoryName }
+	];
+
 	let filteredBacklog = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		return backlogTodos.filter((t) => {
-			if (selectedActivityId !== 'all' && t.activityId !== selectedActivityId) return false;
-			if (q) {
-				const hay = `${t.title} ${t.activityName} ${t.categoryName ?? ''}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
+		const base =
+			selectedActivityId === 'all'
+				? backlogTodos
+				: backlogTodos.filter((t) => t.activityId === selectedActivityId);
+		return fuzzyFilter(base, search, { keys: BACKLOG_FUZZY_KEYS });
 	});
 </script>
 
