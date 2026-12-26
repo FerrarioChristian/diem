@@ -3,6 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { todoSchema } from '#lib/schemas/todo.js';
 import { deleteTodo, getTodoDetails, updateTodo } from '#lib/server/services/todo.service.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const detail = await getTodoDetails(locals.user!.id, params.todoId);
@@ -37,17 +38,17 @@ export const actions: Actions = {
 		});
 
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid todo data' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 
 		const res = await updateTodo(locals.user!.id, params.todoId, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_todo_not_found() });
 		return { ok: true };
 	},
 
 	delete: async ({ locals, params }) => {
 		const res = await deleteTodo(locals.user!.id, params.todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_todo_not_found() });
 		throw redirect(303, `/activities/${params.id}`);
 	}
 };

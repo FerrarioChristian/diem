@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto, invalidateAll } from '$app/navigation';
+	import { invalidateAll } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import ListRestart from '@lucide/svelte/icons/list-restart';
@@ -23,20 +23,13 @@
 	import ScheduleSettingsDialog from '#lib/components/sleep/ScheduleSettingsDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
+	import { createDayScheduleController } from '#lib/stores/day-schedule.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
 	import { addDays, addMinutesToHm } from '#lib/utils/date.js';
 	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { formatLocalizedDate } from '#lib/utils/i18n.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
-	import { deleteJson, patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
-	import {
-		applyScheduleChanges,
-		moveScheduledItem,
-		rescheduleItemTime,
-		swapScheduledItems,
-		toggleItemAllowOverlap
-	} from '#lib/client/schedule-actions.js';
-	import type { SchedulableItem, ScheduleTimeChange } from '#lib/domain/schedule-reorder.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type {
 		TomorrowPlanItem,
 		TomorrowUnfinishedTodayItem
@@ -59,14 +52,8 @@
 	let quickAddMode = $state<QuickAddMode>('TODO');
 	let scheduleDialogOpen = $state(false);
 
-	let changeTimeTarget = $state<TomorrowPlanItem | null>(null);
-	let changeTimeValue = $state('');
-
 	let editEstimateTarget = $state<TomorrowPlanItem | null>(null);
 	let editEstimateMinutes = $state(30);
-
-	let postponeTarget = $state<TomorrowPlanItem | null>(null);
-	let postponeDateValue = $state('');
 
 	let formattedTomorrow = $derived(
 		formatLocalizedDate(data.tomorrow.tomorrowStr, {
@@ -126,15 +113,6 @@
 
 	let selectableItems = $derived([...filteredScheduled, ...filteredFlexible]);
 
-	function getTomorrowDetailHref(item: TomorrowPlanItem): string | null {
-		if (item.kind === 'ROUTINE' && item.routineId) return `/routines/${item.routineId}`;
-		if (item.kind === 'TODO' && item.todoId && item.activityId) {
-			return `/activities/${item.activityId}/todos/${item.todoId}`;
-		}
-		if (item.kind === 'PLAN' && item.activityId) return `/activities/${item.activityId}`;
-		return null;
-	}
-
 	function getEffectiveEndTime(item: TomorrowPlanItem): string | null {
 		const minutes =
 			item.estimatedMinutes !== null && item.estimatedMinutes > 0 ? item.estimatedMinutes : 30;
@@ -153,80 +131,22 @@
 		return null;
 	}
 
-	let swapSource = $state<TomorrowPlanItem | null>(null);
-	let reflowDialogOpen = $state(false);
-
-	function toSchedulable(item: TomorrowPlanItem): SchedulableItem | null {
-		const entityId =
-			item.kind === 'ROUTINE'
-				? item.routineId
-				: item.kind === 'TODO'
-					? item.todoId
-					: item.planItemId;
-		if (!entityId) return null;
-		return {
-			rowId: item.id,
-			kind: item.kind,
-			entityId,
-			title: item.title,
-			time: item.time,
-			estimatedMinutes: item.estimatedMinutes,
-			isFixedByDefault: item.kind === 'PLAN' && item.planType === 'EVENT',
-			allowOverlap: item.allowOverlap
-		};
-	}
-
-	let allSchedulableTomorrow = $derived(
-		[...data.tomorrow.scheduledItems, ...data.tomorrow.flexibleItems]
-			.map(toSchedulable)
-			.filter((x): x is SchedulableItem => x !== null)
-	);
-
-	let scheduledSchedulablesTomorrow = $derived(
-		filteredScheduled.map(toSchedulable).filter((x): x is SchedulableItem => x !== null)
-	);
-
-	async function handleMoveScheduled(item: TomorrowPlanItem, direction: -1 | 1) {
-		await moveScheduledItem(
-			scheduledSchedulablesTomorrow,
-			item.id,
-			item.title,
-			direction,
-			data.tomorrow.dayCycle.rolloverMinutes
-		);
-	}
-
-	async function handleCompleteSwap(target: TomorrowPlanItem) {
-		const source = swapSource;
-		swapSource = null;
-		if (!source || source.id === target.id) return;
-		const a = toSchedulable(source);
-		const b = toSchedulable(target);
-		if (!a || !b) return;
-		await swapScheduledItems(a, b, data.tomorrow.dayCycle.rolloverMinutes);
-	}
-
-	async function handleSubmitCascade(changes: ScheduleTimeChange[]) {
-		changeTimeTarget = null;
-		await applyScheduleChanges(
-			changes,
-			m.schedule_cascaded_toast({ count: String(changes.length) })
-		);
-	}
-
-	async function handleSubmitReflow(changes: ScheduleTimeChange[]) {
-		reflowDialogOpen = false;
-		await applyScheduleChanges(
-			changes,
-			m.schedule_cascaded_toast({ count: String(changes.length) })
-		);
-	}
-
-	async function handleToggleAllowOverlap(item: TomorrowPlanItem) {
-		const s = toSchedulable(item);
-		if (!s) return;
-		await toggleItemAllowOverlap(s.kind, s.entityId, !item.allowOverlap);
-	}
+	const schedule = createDayScheduleController<TomorrowPlanItem>({
+		getAllItems: () => [...data.tomorrow.scheduledItems, ...data.tomorrow.flexibleItems],
+		getFilteredScheduled: () => filteredScheduled,
+		getRolloverMinutes: () => data.tomorrow.dayCycle.rolloverMinutes,
+		getDefaultDateStr: () => data.tomorrow.tomorrowStr,
+		getTomorrowDateStr: () => data.tomorrow.tomorrowStr,
+		messages: {
+			timeSet: (title, time) => m.tomorrow_scheduled_at_toast({ title, time }),
+			timeCleared: (title) => m.tomorrow_moved_anytime_toast({ title }),
+			timeRestored: (title) => m.today_restored_time_toast({ title }),
+			routinePostponedTomorrow: (title) => m.common_moved_tomorrow_toast({ title }),
+			routinePostponedDate: (title, date) => m.common_moved_date_toast({ title, date }),
+			routineRestored: (name) => m.routines_restored_schedule_toast({ name }),
+			itemRestored: (title) => m.tomorrow_restored_toast({ title })
+		}
+	});
 
 	function canReorderSelected(direction: -1 | 1): boolean {
 		const item = planNav.selectedItem;
@@ -246,28 +166,8 @@
 	const planNav = createListNavigation({
 		getItems: () => selectableItems,
 		getId: (item) => item.id,
-		onOpen: (item) => {
-			if (swapSource) {
-				if (swapSource.id !== item.id) {
-					void handleCompleteSwap(item);
-				} else {
-					swapSource = null;
-				}
-				return;
-			}
-			const href = getTomorrowDetailHref(item);
-			if (href) void goto(href);
-		}
+		onOpen: (item) => schedule.handleOpenOrSwap(item)
 	});
-
-	useShortcuts(
-		{
-			'list.clear': () => {
-				swapSource = null;
-			}
-		},
-		{ when: () => swapSource !== null }
-	);
 
 	useShortcuts({
 		'page.create': {
@@ -282,12 +182,12 @@
 				run: () => {
 					const item = planNav.selectedItem;
 					const nextTime = item ? getSnapAfterTimeForItem(item) : null;
-					if (item && nextTime) void updateItemTime(item, nextTime);
+					if (item && nextTime) void schedule.updateTime(item, nextTime);
 				},
 				when: () => Boolean(planNav.selectedItem && getSnapAfterTimeForItem(planNav.selectedItem))
 			},
 			'tomorrow.changeTime': () => {
-				if (planNav.selectedItem) handleOpenChangeTime(planNav.selectedItem);
+				if (planNav.selectedItem) schedule.openChangeTime(planNav.selectedItem);
 			},
 			'tomorrow.editDuration': () => {
 				if (planNav.selectedItem) handleOpenEditEstimate(planNav.selectedItem);
@@ -302,7 +202,7 @@
 				run: () => {
 					const item = planNav.selectedItem;
 					if (!item) return;
-					if (item.time) void handleMoveScheduled(item, 1);
+					if (item.time) void schedule.moveScheduled(item, 1);
 					else void reorderFlexible(item, 1);
 				},
 				when: () => canReorderSelected(1)
@@ -311,33 +211,23 @@
 				run: () => {
 					const item = planNav.selectedItem;
 					if (!item) return;
-					if (item.time) void handleMoveScheduled(item, -1);
+					if (item.time) void schedule.moveScheduled(item, -1);
 					else void reorderFlexible(item, -1);
 				},
 				when: () => canReorderSelected(-1)
 			},
 			'tomorrow.swap': () => {
-				const item = planNav.selectedItem;
-				if (!item) return;
-				if (swapSource) {
-					if (swapSource.id === item.id) {
-						swapSource = null;
-					} else {
-						void handleCompleteSwap(item);
-					}
-				} else {
-					swapSource = item;
-				}
+				if (planNav.selectedItem) schedule.toggleSwap(planNav.selectedItem);
 			},
 			'tomorrow.removeOrUnplan': () => {
 				const item = planNav.selectedItem;
 				if (!item) return;
 				if (item.kind === 'PLAN') {
-					handleDeletePlanItem(item);
+					void schedule.deletePlanItem(item);
 				} else if (item.kind === 'TODO') {
 					void handleUnplanTodo(item);
 				} else if (item.kind === 'ROUTINE') {
-					handleSkipRoutineTomorrow(item);
+					void handleSkipRoutineTomorrow(item);
 				}
 			}
 		},
@@ -376,33 +266,6 @@
 	}
 
 	// Row Actions
-	function handleOpenChangeTime(item: TomorrowPlanItem) {
-		changeTimeTarget = item;
-		changeTimeValue = item.time ?? '';
-	}
-
-	async function updateItemTime(target: TomorrowPlanItem, nextTime: string | null) {
-		const sched = toSchedulable(target);
-		if (!sched) return;
-		const ok = await rescheduleItemTime({
-			kind: sched.kind,
-			entityId: sched.entityId,
-			prevTime: sched.time,
-			nextTime,
-			setMessage: m.tomorrow_scheduled_at_toast({ title: sched.title, time: nextTime ?? '' }),
-			clearedMessage: m.tomorrow_moved_anytime_toast({ title: sched.title }),
-			restoredMessage: m.today_restored_time_toast({ title: sched.title })
-		});
-		if (ok && changeTimeTarget?.id === target.id) {
-			changeTimeTarget = null;
-		}
-	}
-
-	async function submitChangeTime() {
-		if (!changeTimeTarget) return;
-		await updateItemTime(changeTimeTarget, changeTimeValue.trim() || null);
-	}
-
 	function handleOpenEditEstimate(item: TomorrowPlanItem) {
 		editEstimateTarget = item;
 		editEstimateMinutes = item.estimatedMinutes ?? 30;
@@ -438,70 +301,13 @@
 		}
 	}
 
-	async function moveItemToDate(item: TomorrowPlanItem, targetDate: string) {
-		if (item.kind === 'ROUTINE' && item.routineId) {
-			const routineId = item.routineId;
-			postponeTarget = null;
-			const ok = await postJson(`/api/routines/${routineId}/postpone`, {
-				untilDate: targetDate
-			});
-			if (ok) {
-				await invalidateAll();
-				toastWithUndo(
-					targetDate === data.tomorrow.tomorrowStr
-						? m.common_moved_tomorrow_toast({ title: item.title })
-						: m.common_moved_date_toast({ title: item.title, date: targetDate }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: item.title }) }
-				);
-			}
-			return;
-		}
-		if (item.kind === 'TODO' && item.todoId) {
-			const prevDate = item.plannedDate;
-			const ok = await postJson(`/api/todos/${item.todoId}/reschedule`, {
-				plannedDate: targetDate
-			});
-			if (ok) {
-				postponeTarget = null;
-				await invalidateAll();
-				toastWithUndo(
-					m.common_moved_date_toast({ title: item.title, date: targetDate }),
-					() => postJson(`/api/todos/${item.todoId}/reschedule`, { plannedDate: prevDate }),
-					{ undoSuccessMessage: m.tomorrow_restored_toast({ title: item.title }) }
-				);
-			} else {
-				toast.error(m.todos_reschedule_error());
-			}
-			return;
-		}
-		if (item.kind === 'PLAN' && item.planItemId) {
-			const prevDate = item.plannedDate;
-			const ok = await postJson(`/api/plan-items/${item.planItemId}/reschedule`, {
-				date: targetDate
-			});
-			if (ok) {
-				postponeTarget = null;
-				await invalidateAll();
-				toastWithUndo(
-					m.common_moved_date_toast({ title: item.title, date: targetDate }),
-					() => postJson(`/api/plan-items/${item.planItemId}/reschedule`, { date: prevDate }),
-					{ undoSuccessMessage: m.tomorrow_restored_toast({ title: item.title }) }
-				);
-			} else {
-				toast.error(m.common_reschedule_item_error());
-			}
-		}
-	}
-
 	function handlePostponePlusOne(item: TomorrowPlanItem) {
 		const dayAfter = addDays(data.tomorrow.tomorrowStr, 1);
-		moveItemToDate(item, dayAfter);
+		void schedule.rescheduleToDate(item, dayAfter, false);
 	}
 
 	function handleOpenPostponeDate(item: TomorrowPlanItem) {
-		postponeTarget = item;
-		postponeDateValue = addDays(data.tomorrow.tomorrowStr, 1);
+		schedule.openPostponeDate(item, addDays(data.tomorrow.tomorrowStr, 1));
 	}
 
 	async function handleUnplanTodo(item: TomorrowPlanItem) {
@@ -535,15 +341,6 @@
 				() => postJson(`/api/routines/${routineId}/clear-schedule`),
 				{ undoSuccessMessage: m.common_restored_toast({ title: item.title }) }
 			);
-		}
-	}
-
-	async function handleDeletePlanItem(item: TomorrowPlanItem) {
-		if (!item.planItemId) return;
-		const ok = await deleteJson(`/api/plan-items/${item.planItemId}`);
-		if (ok) {
-			toast(m.common_removed_toast({ title: item.title }));
-			await invalidateAll();
 		}
 	}
 
@@ -699,17 +496,17 @@
 	<div class="grid gap-8 lg:grid-cols-3">
 		<!-- Main Column: Tomorrow's Plan Builder -->
 		<div class="space-y-6 lg:col-span-2">
-			{#if swapSource}
+			{#if schedule.swapSource}
 				<div
 					class="flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs"
 				>
 					<div class="flex min-w-0 items-center gap-2">
 						<ArrowLeftRight class="size-3.5 shrink-0 text-primary" />
 						<span class="truncate font-medium">
-							{m.schedule_swap_banner({ title: swapSource.title })}
+							{m.schedule_swap_banner({ title: schedule.swapSource.title })}
 						</span>
 					</div>
-					<Button variant="ghost" size="xs" onclick={() => (swapSource = null)}>
+					<Button variant="ghost" size="xs" onclick={schedule.cancelSwap}>
 						{m.schedule_swap_cancel()}
 					</Button>
 				</div>
@@ -748,7 +545,7 @@
 										variant="ghost"
 										size="xs"
 										class="text-muted-foreground"
-										onclick={() => (reflowDialogOpen = true)}
+										onclick={() => (schedule.reflowDialogOpen = true)}
 									>
 										<ListRestart class="size-3.5" />
 										{m.schedule_reflow_btn()}
@@ -765,24 +562,24 @@
 									showTimeColumn={true}
 									selected={planNav.isSelected(item.id)}
 									onSelect={() => planNav.select(item.id)}
-									isSwapSource={swapSource?.id === item.id}
-									swapModeActive={swapSource !== null}
-									onStartSwap={(target) => (swapSource = target)}
-									onSwapWith={handleCompleteSwap}
-									onToggleAllowOverlap={handleToggleAllowOverlap}
+									isSwapSource={schedule.swapSource?.id === item.id}
+									swapModeActive={schedule.swapSource !== null}
+									onStartSwap={schedule.startSwap}
+									onSwapWith={schedule.completeSwap}
+									onToggleAllowOverlap={schedule.toggleAllowOverlap}
 									canMoveUp={schedIdx > 0}
 									canMoveDown={schedIdx < filteredScheduled.length - 1}
-									onMoveUp={(i) => handleMoveScheduled(i, -1)}
-									onMoveDown={(i) => handleMoveScheduled(i, 1)}
+									onMoveUp={(i) => void schedule.moveScheduled(i, -1)}
+									onMoveDown={(i) => void schedule.moveScheduled(i, 1)}
 									snapAfterTime={getSnapAfterTimeForItem(item)}
-									onChangeTime={handleOpenChangeTime}
-									onSnapToTime={(target, nextTime) => updateItemTime(target, nextTime)}
+									onChangeTime={schedule.openChangeTime}
+									onSnapToTime={(target, nextTime) => void schedule.updateTime(target, nextTime)}
 									onEditEstimate={handleOpenEditEstimate}
 									onPostponePlusOne={handlePostponePlusOne}
 									onPostponeDate={handleOpenPostponeDate}
 									onUnplanTodo={handleUnplanTodo}
 									onSkipRoutine={handleSkipRoutineTomorrow}
-									onDeletePlanItem={handleDeletePlanItem}
+									onDeletePlanItem={(target) => void schedule.deletePlanItem(target)}
 									onFilterGroup={(gid) =>
 										(selectedGroupFilterId = selectedGroupFilterId === gid ? null : gid)}
 								/>
@@ -811,24 +608,24 @@
 									showTimeColumn={false}
 									selected={planNav.isSelected(item.id)}
 									onSelect={() => planNav.select(item.id)}
-									isSwapSource={swapSource?.id === item.id}
-									swapModeActive={swapSource !== null}
-									onStartSwap={(target) => (swapSource = target)}
-									onSwapWith={handleCompleteSwap}
-									onToggleAllowOverlap={handleToggleAllowOverlap}
+									isSwapSource={schedule.swapSource?.id === item.id}
+									swapModeActive={schedule.swapSource !== null}
+									onStartSwap={schedule.startSwap}
+									onSwapWith={schedule.completeSwap}
+									onToggleAllowOverlap={schedule.toggleAllowOverlap}
 									snapAfterTime={getSnapAfterTimeForItem(item)}
 									canMoveUp={reorderIdx > 0}
 									canMoveDown={reorderIdx >= 0 && reorderIdx < reorderableFlexible.length - 1}
 									onMoveUp={(i) => reorderFlexible(i, -1)}
 									onMoveDown={(i) => reorderFlexible(i, 1)}
-									onChangeTime={handleOpenChangeTime}
-									onSnapToTime={(target, nextTime) => updateItemTime(target, nextTime)}
+									onChangeTime={schedule.openChangeTime}
+									onSnapToTime={(target, nextTime) => void schedule.updateTime(target, nextTime)}
 									onEditEstimate={handleOpenEditEstimate}
 									onPostponePlusOne={handlePostponePlusOne}
 									onPostponeDate={handleOpenPostponeDate}
 									onUnplanTodo={handleUnplanTodo}
 									onSkipRoutine={handleSkipRoutineTomorrow}
-									onDeletePlanItem={handleDeletePlanItem}
+									onDeletePlanItem={(target) => void schedule.deletePlanItem(target)}
 									onFilterGroup={(gid) =>
 										(selectedGroupFilterId = selectedGroupFilterId === gid ? null : gid)}
 								/>
@@ -881,28 +678,28 @@
 />
 
 <TimePromptDialog
-	open={changeTimeTarget !== null}
-	title={m.calendar_set_time_title({ title: changeTimeTarget?.title ?? '' })}
+	open={schedule.changeTimeTarget !== null}
+	title={m.calendar_set_time_title({ title: schedule.changeTimeTarget?.title ?? '' })}
 	description={m.tomorrow_set_time_desc()}
 	label={m.calendar_start_time_label()}
 	submitLabel={m.calendar_save_start_time()}
-	bind:value={changeTimeValue}
-	cascadeItems={allSchedulableTomorrow}
-	cascadeTargetRowId={changeTimeTarget?.id ?? null}
+	bind:value={schedule.changeTimeValue}
+	cascadeItems={schedule.allSchedulables}
+	cascadeTargetRowId={schedule.changeTimeTarget?.id ?? null}
 	rolloverMinutes={data.tomorrow.dayCycle.rolloverMinutes}
-	onSubmit={submitChangeTime}
-	onSubmitCascade={handleSubmitCascade}
-	onClose={() => (changeTimeTarget = null)}
+	onSubmit={schedule.submitChangeTime}
+	onSubmitCascade={schedule.submitCascade}
+	onClose={schedule.closeChangeTime}
 />
 
 <ReflowDayDialog
-	open={reflowDialogOpen}
+	open={schedule.reflowDialogOpen}
 	description={m.schedule_reflow_desc_tomorrow()}
-	items={allSchedulableTomorrow}
+	items={schedule.allSchedulables}
 	defaultStartTime={data.tomorrow.scheduledItems[0]?.time ?? data.tomorrow.schedule.wakeTime}
 	rolloverMinutes={data.tomorrow.dayCycle.rolloverMinutes}
-	onSubmit={handleSubmitReflow}
-	onClose={() => (reflowDialogOpen = false)}
+	onSubmit={schedule.submitReflow}
+	onClose={() => (schedule.reflowDialogOpen = false)}
 />
 
 <DurationPromptDialog
@@ -916,16 +713,16 @@
 />
 
 <DatePromptDialog
-	open={postponeTarget !== null}
-	title={m.calendar_move_title({ title: postponeTarget?.title ?? '' })}
+	open={schedule.postponeTarget !== null}
+	title={m.calendar_move_title({ title: schedule.postponeTarget?.title ?? '' })}
 	description={m.calendar_move_desc()}
-	bind:value={postponeDateValue}
+	bind:value={schedule.postponeDateValue}
 	onSubmit={() => {
-		if (postponeTarget && postponeDateValue) {
-			return moveItemToDate(postponeTarget, postponeDateValue);
+		if (schedule.postponeTarget && schedule.postponeDateValue) {
+			return schedule.rescheduleToDate(schedule.postponeTarget, schedule.postponeDateValue, false);
 		}
 	}}
-	onClose={() => (postponeTarget = null)}
+	onClose={schedule.closePostponeDate}
 />
 
 <ScheduleSettingsDialog

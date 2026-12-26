@@ -18,6 +18,7 @@ import {
 } from '#lib/server/services/routine.service.js';
 import { parseFormJsonArray } from '#lib/server/http/api.js';
 import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = locals.user!;
@@ -71,7 +72,7 @@ export const actions: Actions = {
 		});
 
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 
 		await createRoutine(locals.user!.id, parsed.data);
@@ -101,11 +102,11 @@ export const actions: Actions = {
 		});
 
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 
 		const res = await updateRoutine(locals.user!.id, id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_routine_not_found() });
 		return { ok: true };
 	},
 
@@ -113,7 +114,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
 		const res = await deleteRoutine(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Routine not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_routine_not_found() });
 		return { ok: true };
 	},
 
@@ -127,10 +128,10 @@ export const actions: Actions = {
 			preferredTime: fd.get('preferredTime') || null
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await createRoutineGroup(locals.user!.id, parsed.data);
-		if (!res.ok) return fail(409, { error: 'A routine group with this name already exists' });
+		if (!res.ok) return fail(409, { error: m.form_error_routine_group_duplicate() });
 		return { ok: true };
 	},
 
@@ -145,15 +146,15 @@ export const actions: Actions = {
 			preferredTime: fd.get('preferredTime') || null
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateRoutineGroup(locals.user!.id, id, parsed.data);
 		if (!res.ok) {
 			return fail(res.error === 'DUPLICATE_NAME' ? 409 : 404, {
 				error:
 					res.error === 'DUPLICATE_NAME'
-						? 'A routine group with this name already exists'
-						: 'Routine group not found'
+						? m.form_error_routine_group_duplicate()
+						: m.form_error_routine_group_not_found()
 			});
 		}
 		return { ok: true };
@@ -164,7 +165,7 @@ export const actions: Actions = {
 		const id = String(fd.get('id') ?? '');
 		const reassignToGroupId = String(fd.get('reassignToGroupId') ?? '').trim() || null;
 		const res = await deleteRoutineGroup(locals.user!.id, id, reassignToGroupId);
-		if (!res.ok) return fail(400, { error: 'Could not delete routine group' });
+		if (!res.ok) return fail(400, { error: m.form_error_routine_group_delete() });
 		return { ok: true };
 	}
 };

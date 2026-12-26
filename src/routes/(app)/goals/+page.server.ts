@@ -10,6 +10,7 @@ import {
 	listGoalsWithProgress,
 	updateGoal
 } from '#lib/server/services/goal.service.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = locals.user!;
@@ -47,7 +48,7 @@ export const actions: Actions = {
 			minutes: fd.get('minutes') || 0
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await createGoal(locals.user!.id, {
 			period: parsed.data.period,
@@ -57,7 +58,7 @@ export const actions: Actions = {
 			activityId: parsed.data.activityId,
 			targetMinutes: parsed.data.hours * 60 + parsed.data.minutes
 		});
-		if (!res.ok) return fail(400, { error: 'Invalid category or activity scope' });
+		if (!res.ok) return fail(400, { error: m.form_error_goal_scope_invalid() });
 		return { ok: true };
 	},
 
@@ -74,7 +75,7 @@ export const actions: Actions = {
 			minutes: fd.get('minutes') || 0
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateGoal(locals.user!.id, id, {
 			period: parsed.data.period,
@@ -84,7 +85,7 @@ export const actions: Actions = {
 			activityId: parsed.data.activityId,
 			targetMinutes: parsed.data.hours * 60 + parsed.data.minutes
 		});
-		if (!res.ok) return fail(404, { error: 'Goal not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_goal_not_found() });
 		return { ok: true };
 	},
 
@@ -92,7 +93,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
 		const res = await deleteGoal(locals.user!.id, id);
-		if (!res.ok) return fail(404, { error: 'Goal not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_goal_not_found() });
 		return { ok: true };
 	}
 };

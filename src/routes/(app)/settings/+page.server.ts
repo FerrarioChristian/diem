@@ -9,19 +9,28 @@ import {
 	revokeApiToken,
 	type ApiTokenScope
 } from '#lib/server/services/api-token.service.js';
+import * as m from '#lib/paraglide/messages.js';
 
-const createTokenSchema = z.object({
-	name: z.string().trim().min(1, 'Token name is required').max(80, 'Token name is too long'),
-	scopes: z
-		.array(z.enum(API_TOKEN_SCOPES))
-		.min(1, 'Select at least one scope')
-		.transform((arr) => [...new Set(arr)] as ApiTokenScope[]),
-	expiresInDays: z.coerce.number().int().min(0).max(3650).optional()
-});
+function getCreateTokenSchema() {
+	return z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, m.form_error_token_name_required())
+			.max(80, m.form_error_token_name_too_long()),
+		scopes: z
+			.array(z.enum(API_TOKEN_SCOPES))
+			.min(1, m.form_error_token_scope_required())
+			.transform((arr) => [...new Set(arr)] as ApiTokenScope[]),
+		expiresInDays: z.coerce.number().int().min(0).max(3650).optional()
+	});
+}
 
-const revokeTokenSchema = z.object({
-	tokenId: z.string().uuid('Invalid token ID')
-});
+function getRevokeTokenSchema() {
+	return z.object({
+		tokenId: z.string().uuid(m.form_error_token_invalid_id())
+	});
+}
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = locals.user!;
@@ -46,7 +55,7 @@ export const actions: Actions = {
 		const user = locals.user!;
 		const fd = await request.formData();
 
-		const parsed = createTokenSchema.safeParse({
+		const parsed = getCreateTokenSchema().safeParse({
 			name: fd.get('name'),
 			scopes: fd.getAll('scopes'),
 			expiresInDays: fd.get('expiresInDays') || 0
@@ -55,7 +64,7 @@ export const actions: Actions = {
 		if (!parsed.success) {
 			return fail(400, {
 				action: 'createToken' as const,
-				error: parsed.error.issues[0]?.message ?? 'Invalid token parameters'
+				error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input()
 			});
 		}
 
@@ -86,14 +95,14 @@ export const actions: Actions = {
 		const user = locals.user!;
 		const fd = await request.formData();
 
-		const parsed = revokeTokenSchema.safeParse({
+		const parsed = getRevokeTokenSchema().safeParse({
 			tokenId: fd.get('tokenId')
 		});
 
 		if (!parsed.success) {
 			return fail(400, {
 				action: 'revokeToken' as const,
-				error: parsed.error.issues[0]?.message ?? 'Invalid token ID'
+				error: parsed.error.issues[0]?.message ?? m.form_error_token_invalid_id()
 			});
 		}
 
@@ -101,7 +110,7 @@ export const actions: Actions = {
 		if (!revoked) {
 			return fail(404, {
 				action: 'revokeToken' as const,
-				error: 'Token not found or already revoked'
+				error: m.form_error_token_not_found_or_revoked()
 			});
 		}
 
@@ -115,14 +124,14 @@ export const actions: Actions = {
 		const user = locals.user!;
 		const fd = await request.formData();
 
-		const parsed = revokeTokenSchema.safeParse({
+		const parsed = getRevokeTokenSchema().safeParse({
 			tokenId: fd.get('tokenId')
 		});
 
 		if (!parsed.success) {
 			return fail(400, {
 				action: 'deleteToken' as const,
-				error: parsed.error.issues[0]?.message ?? 'Invalid token ID'
+				error: parsed.error.issues[0]?.message ?? m.form_error_token_invalid_id()
 			});
 		}
 
@@ -130,7 +139,7 @@ export const actions: Actions = {
 		if (!deleted) {
 			return fail(404, {
 				action: 'deleteToken' as const,
-				error: 'Token not found'
+				error: m.form_error_token_not_found()
 			});
 		}
 
