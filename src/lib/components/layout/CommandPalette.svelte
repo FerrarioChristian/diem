@@ -21,8 +21,15 @@
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { fuzzyCommandFilter } from '#lib/utils/fuzzy.js';
 
 	const aiAssistant = useAiAssistant();
+	const AI_FALLBACK_VALUE = '__ai_fallback__';
+
+	function paletteFilter(value: string, query: string, keywords?: string[]): number {
+		if (value === AI_FALLBACK_VALUE) return 0.01;
+		return fuzzyCommandFilter(value, query, keywords);
+	}
 	import type { ShortcutId } from '#lib/shortcuts/registry.js';
 	import type { FocusLevel } from '#lib/domain/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -98,6 +105,7 @@
 	bind:open={commandRegistry.paletteOpen}
 	title={m.palette_title()}
 	description={m.palette_description()}
+	filter={paletteFilter}
 >
 	<Command.Input
 		bind:value={search}
@@ -229,7 +237,7 @@
 			<Command.Separator forceMount />
 			<Command.Group heading={m.ai_assistant_title()} forceMount>
 				<Command.Item
-					value={search}
+					value={AI_FALLBACK_VALUE}
 					forceMount
 					onSelect={() => {
 						const prompt = trimmedSearch;

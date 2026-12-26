@@ -22,6 +22,7 @@
 	import ConsistencyHeatmap from '#lib/components/routines/ConsistencyHeatmap.svelte';
 	import RoutineSessionChart from '#lib/components/routines/RoutineSessionChart.svelte';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
@@ -82,22 +83,30 @@
 		groupDialogOpen = true;
 	}
 
-	let dueSessionGroups = $derived.by(() => {
-		if (selectedGroupId === '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		const matches = (r: RoutineView) => {
-			if (pendingRoutineIds.has(r.id)) return false;
+	const ROUTINE_TODAY_FUZZY_KEYS: FuzzyKey<RoutineView>[] = [
+		{ name: 'name', weight: 3, get: (r) => r.name },
+		{ name: 'sessionGroup', weight: 1.5, get: (r) => r.sessionGroup },
+		{ name: 'tags', weight: 1.5, get: (r) => r.tags.map((t) => t.name) }
+	];
+
+	function filterRoutines(items: RoutineView[], excludePending: boolean): RoutineView[] {
+		const base = items.filter((r) => {
+			if (excludePending && pendingRoutineIds.has(r.id)) return false;
 			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
 				return false;
 			}
 			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay =
-					`${r.name} ${r.sessionGroup} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
 			return true;
-		};
+		});
+		return fuzzyFilter(base, searchQuery, {
+			keys: ROUTINE_TODAY_FUZZY_KEYS,
+			preserveOrder: true
+		});
+	}
+
+	let dueSessionGroups = $derived.by(() => {
+		if (selectedGroupId === '__standalone__') return [];
+		const hasQuery = searchQuery.trim() !== '';
 		return data.sessionSummaries
 			.filter((s) => selectedGroupId === 'all' || s.groupId === selectedGroupId)
 			.map((s) => {
@@ -105,12 +114,12 @@
 					pendingRoutineIds.size === 0 &&
 					selectedFocusLevels.length === 0 &&
 					selectedTagId === 'all' &&
-					!q
+					!hasQuery
 				) {
 					return s;
 				}
-				const filteredDue = s.dueRoutines.filter(matches);
-				const filteredUpcoming = s.upcomingSoonRoutines.filter(matches);
+				const filteredDue = filterRoutines(s.dueRoutines, true);
+				const filteredUpcoming = filterRoutines(s.upcomingSoonRoutines, true);
 				return {
 					...s,
 					dueTasks: filteredDue.length,
@@ -124,35 +133,12 @@
 
 	let filteredStandaloneDue = $derived.by(() => {
 		if (selectedGroupId !== 'all' && selectedGroupId !== '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		return data.standaloneDueRoutines.filter((r) => {
-			if (pendingRoutineIds.has(r.id)) return false;
-			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
-				return false;
-			}
-			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay = `${r.name} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
+		return filterRoutines(data.standaloneDueRoutines, true);
 	});
 
 	let filteredStandaloneUpcoming = $derived.by(() => {
 		if (selectedGroupId !== 'all' && selectedGroupId !== '__standalone__') return [];
-		const q = searchQuery.trim().toLowerCase();
-		return data.standaloneUpcomingSoonRoutines.filter((r) => {
-			if (selectedFocusLevels.length > 0 && !selectedFocusLevels.includes(r.focusLevel)) {
-				return false;
-			}
-			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const hay = `${r.name} ${r.tags.map((t) => t.name).join(' ')}`.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
+		return filterRoutines(data.standaloneUpcomingSoonRoutines, false);
 	});
 
 	let selectableDueRoutines = $derived.by(() => {
