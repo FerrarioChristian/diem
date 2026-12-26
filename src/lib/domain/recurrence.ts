@@ -1,12 +1,13 @@
-import { addDays, diffDays, getIsoWeekday } from '#lib/utils/date.js';
+import { addDays, diffDays, endOfMonth, getIsoWeekday, getMonthYear } from '#lib/utils/date.js';
 
-export type RoutineRecurrenceType = 'DAYS_INTERVAL' | 'WEEKLY_DAYS';
+export type RoutineRecurrenceType = 'DAYS_INTERVAL' | 'WEEKLY_DAYS' | 'MONTHLY_DATE';
 export type RoutineStatus = 'OVERDUE' | 'DUE_TODAY' | 'COMPLETED_TODAY' | 'POSTPONED' | 'UPCOMING';
 
 export interface RecurrenceInput {
 	recurrenceType: RoutineRecurrenceType;
 	frequencyDays: number | null;
 	targetDaysOfWeek: number[] | null;
+	targetDayOfMonth?: number | null;
 	lastCompletedDate: string | null;
 	postponedUntil?: string | null;
 	skippedUntil?: string | null;
@@ -40,6 +41,39 @@ export function normalizeTargetWeekdays(days: number[] | null | undefined): numb
 	return valid.length > 0 ? valid : [1];
 }
 
+export function normalizeTargetDayOfMonth(day: number | null | undefined): number {
+	if (typeof day !== 'number' || !Number.isInteger(day)) return 1;
+	return Math.max(1, Math.min(31, day));
+}
+
+/**
+ * Resolves a calendar date for `(year, month, targetDay)`, clamping days 29–31
+ * to the last valid day of shorter months (e.g. day 31 in Feb -> Feb 28/29).
+ */
+export function resolveMonthlyOccurrenceDate(
+	year: number,
+	month: number,
+	targetDay: number
+): string {
+	const safeDay = normalizeTargetDayOfMonth(targetDay);
+	const lastDateOfMonth = endOfMonth(year, month);
+	const maxDay = Number(lastDateOfMonth.slice(8, 10));
+	const clampedDay = Math.min(safeDay, maxDay);
+	return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function nextMonthYear(year: number, month: number): { year: number; month: number } {
+	return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+}
+
+function findNextMonthlyOccurrence(fromDateStr: string, targetDay: number): string {
+	const { year, month } = getMonthYear(fromDateStr);
+	const thisMonth = resolveMonthlyOccurrenceDate(year, month, targetDay);
+	if (thisMonth >= fromDateStr) return thisMonth;
+	const next = nextMonthYear(year, month);
+	return resolveMonthlyOccurrenceDate(next.year, next.month, targetDay);
+}
+
 function findNextMatchingWeekday(fromDateStr: string, weekdays: Set<number>): string {
 	for (let i = 0; i < 7; i++) {
 		const candidate = addDays(fromDateStr, i);
@@ -56,10 +90,33 @@ function findNextMatchingWeekday(fromDateStr: string, weekdays: Set<number>): st
 export function computeBaseNextDueDate(
 	input: Pick<
 		RecurrenceInput,
-		'recurrenceType' | 'frequencyDays' | 'targetDaysOfWeek' | 'lastCompletedDate'
+		| 'recurrenceType'
+		| 'frequencyDays'
+		| 'targetDaysOfWeek'
+		| 'targetDayOfMonth'
+		| 'lastCompletedDate'
 	>,
 	todayStr: string
 ): string {
+	if (input.recurrenceType === 'MONTHLY_DATE') {
+		const targetDay = normalizeTargetDayOfMonth(input.targetDayOfMonth);
+
+		if (!input.lastCompletedDate) {
+			return findNextMonthlyOccurrence(todayStr, targetDay);
+		}
+
+		if (input.lastCompletedDate >= todayStr) {
+			return findNextMonthlyOccurrence(addDays(todayStr, 1), targetDay);
+		}
+
+		// Find the earliest monthly occurrence strictly after lastCompletedDate
+		const firstAfterLast = findNextMonthlyOccurrence(
+			addDays(input.lastCompletedDate, 1),
+			targetDay
+		);
+		return firstAfterLast;
+	}
+
 	if (input.recurrenceType === 'WEEKLY_DAYS') {
 		const weekdaySet = new Set(normalizeTargetWeekdays(input.targetDaysOfWeek));
 
@@ -131,9 +188,17 @@ export function computeNextDueDate(input: RecurrenceInput, todayStr: string): st
  * "Skip this occurrence" on `todayStr`.
  */
 export function computeSkipUntilDate(
-	input: Pick<RecurrenceInput, 'recurrenceType' | 'frequencyDays' | 'targetDaysOfWeek'>,
+	input: Pick<
+		RecurrenceInput,
+		'recurrenceType' | 'frequencyDays' | 'targetDaysOfWeek' | 'targetDayOfMonth'
+	>,
 	todayStr: string
 ): string {
+	if (input.recurrenceType === 'MONTHLY_DATE') {
+		const targetDay = normalizeTargetDayOfMonth(input.targetDayOfMonth);
+		return findNextMonthlyOccurrence(addDays(todayStr, 1), targetDay);
+	}
+
 	if (input.recurrenceType === 'WEEKLY_DAYS') {
 		const weekdaySet = new Set(normalizeTargetWeekdays(input.targetDaysOfWeek));
 		return findNextMatchingWeekday(addDays(todayStr, 1), weekdaySet);
@@ -251,8 +316,16 @@ export function evaluateRoutine(input: RecurrenceInput, todayStr: string): Routi
 }
 
 export function describeRecurrence(
-	input: Pick<RecurrenceInput, 'recurrenceType' | 'frequencyDays' | 'targetDaysOfWeek'>
+	input: Pick<
+		RecurrenceInput,
+		'recurrenceType' | 'frequencyDays' | 'targetDaysOfWeek' | 'targetDayOfMonth'
+	>
 ): string {
+	if (input.recurrenceType === 'MONTHLY_DATE') {
+		const day = normalizeTargetDayOfMonth(input.targetDayOfMonth);
+		return `Monthly on day ${day}`;
+	}
+
 	if (input.recurrenceType === 'WEEKLY_DAYS') {
 		const days = normalizeTargetWeekdays(input.targetDaysOfWeek);
 		if (days.length === 7) return 'Every day';

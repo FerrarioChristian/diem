@@ -21,12 +21,13 @@
 	import ActivityTodosPanel from '#lib/components/activities/ActivityTodosPanel.svelte';
 	import SessionHistoryTable from '#lib/components/activities/SessionHistoryTable.svelte';
 	import ManualSessionDialog from '#lib/components/activities/ManualSessionDialog.svelte';
+	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
-	import { postJson } from '#lib/client/toast.js';
+	import { patchJson, postJson } from '#lib/client/toast.js';
 	import { toggleActivityFavorite } from '#lib/client/schedule-actions.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
@@ -44,6 +45,23 @@
 	let deletingSession = $state<ActivitySessionRow | null>(null);
 	let togglingFav = $state(false);
 	let archiving = $state(false);
+	let calibrating = $state(false);
+
+	async function handleCalibrateEstimate(minutes: number) {
+		if (calibrating) return;
+		calibrating = true;
+		try {
+			const ok = await patchJson(`/api/activities/${data.activity.id}/estimate`, {
+				defaultEstimatedMinutes: minutes
+			});
+			if (ok) {
+				await invalidateAll();
+				toast.success(m.routines_calibrated_toast({ minutes: String(minutes) }));
+			}
+		} finally {
+			calibrating = false;
+		}
+	}
 
 	async function handleToggleArchive() {
 		if (archiving) return;
@@ -330,6 +348,16 @@
 					<p class="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
 						{formatDuration(data.activity.stats.last30Days.sessionAverageSeconds)}
 					</p>
+					{#if data.activity.calibration?.shouldSuggest}
+						<div class="mt-1.5">
+							<DurationCalibrationHint
+								calibration={data.activity.calibration}
+								variant="button"
+								disabled={calibrating}
+								onApply={(mins) => void handleCalibrateEstimate(mins)}
+							/>
+						</div>
+					{/if}
 				</div>
 				<div>
 					<p class="text-xs text-muted-foreground">{m.activity_details_daily_avg()}</p>

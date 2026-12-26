@@ -1239,5 +1239,18 @@
 	"calendar_resize_hint": "Drag bottom edge to resize",
 	"routines_archived_toast": "Archived \"{name}\"",
 	"routines_restored_archive_toast": "Restored \"{name}\"",
-	"routines_archived_badge": "Archived"
+	"routines_archived_badge": "Archived",
+	"calibration_historical_avg": "Historical avg ~{minutes}m ({count} sessions)",
+	"calibration_use_minutes": "Use {minutes}m",
+	"routines_recurrence_monthly": "Monthly",
+	"routines_recurrence_monthly_day": "Monthly on day {day}",
+	"routines_day_of_month_label": "Day of month (1–31)",
+	"routines_day_of_month_hint": "Days 29–31 automatically clamp to the last day of shorter months.",
+	"todos_priority_label": "Priority",
+	"todos_priority_low": "Low",
+	"todos_priority_normal": "Normal",
+	"todos_priority_high": "High",
+	"todos_due_date_label": "Due date",
+	"todos_due_short": "Due {date}",
+	"todos_checklist_placeholder": "Add a step..."
 }

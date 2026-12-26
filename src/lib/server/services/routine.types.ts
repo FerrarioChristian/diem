@@ -1,4 +1,5 @@
 import type { FocusLevel, RecurrenceType, TimeSlot } from '#lib/server/db/schema.js';
+import type { DurationCalibration } from '#lib/domain/calibration.js';
 import type { RoutineStatus } from '#lib/domain/recurrence.js';
 import type { HeatmapCompletionInput, HeatmapResult } from '#lib/domain/heatmap.js';
 import type { RoutineGroupView } from './routine-group.service.js';
@@ -32,6 +33,7 @@ export interface RoutineView {
 	recurrenceType: RecurrenceType;
 	frequencyDays: number | null;
 	targetDaysOfWeek: number[] | null;
+	targetDayOfMonth: number | null;
 	recurrenceLabel: string;
 	activityId: string | null;
 	activityName: string | null;
@@ -122,6 +124,7 @@ export interface RoutineUpsertInput {
 	recurrenceType: RecurrenceType;
 	frequencyDays?: number | null;
 	targetDaysOfWeek?: number[] | null;
+	targetDayOfMonth?: number | null;
 	activityId?: string | null;
 	checklistItems: string[];
 	tagNames?: string[];
@@ -144,6 +147,7 @@ export interface RoutineDetailView {
 		totalCompletions: number;
 		onTimeRatePercent: number;
 		averageDurationMinutes: number | null;
+		calibration: DurationCalibration | null;
 		currentStreak: number;
 		longestStreak: number;
 		lastCompletedDaysAgo: number | null;

@@ -1,8 +1,10 @@
-import { addDays, getIsoWeekday } from '#lib/utils/date.js';
+import { addDays, getIsoWeekday, getMonthYear } from '#lib/utils/date.js';
 import type { FocusLevel } from '#lib/domain/focus.js';
 import {
 	evaluateRoutine,
+	normalizeTargetDayOfMonth,
 	normalizeTargetWeekdays,
+	resolveMonthlyOccurrenceDate,
 	type RoutineRecurrenceType
 } from './recurrence.js';
 
@@ -21,6 +23,7 @@ export interface ProjectableRoutine {
 	recurrenceType: RoutineRecurrenceType;
 	frequencyDays: number | null;
 	targetDaysOfWeek: number[] | null;
+	targetDayOfMonth?: number | null;
 	lastCompletedDate: string | null;
 	postponedUntil?: string | null;
 	skippedUntil?: string | null;
@@ -186,6 +189,73 @@ export function projectRoutinesForRange(params: {
 						);
 					}
 					cursor = addDays(cursor, interval);
+				}
+			} else if (routine.recurrenceType === 'MONTHLY_DATE') {
+				const targetDay = normalizeTargetDayOfMonth(routine.targetDayOfMonth);
+
+				if (pullEventInRange) {
+					pushEvent(
+						pullEventInRange,
+						toProjectedEvent(routine, {
+							status: 'PROJECTED_FUTURE',
+							actualDurationSeconds: null,
+							onTime: true,
+							isPulledEarly: true
+						})
+					);
+				}
+
+				const minFutureDate = futurePullDate
+					? futurePullDate < evaluation.nextDueDate
+						? addDays(evaluation.nextDueDate, 1)
+						: addDays(futurePullDate, 1)
+					: evaluation.status === 'POSTPONED' ||
+						  (routine.skippedUntil && routine.skippedUntil > todayStr)
+						? evaluation.nextDueDate
+						: projectionStart;
+
+				const effectiveStart = minFutureDate > projectionStart ? minFutureDate : projectionStart;
+
+				// If postponed to a non-target day, still show that postponed date once
+				if (
+					!futurePullDate &&
+					evaluation.status === 'POSTPONED' &&
+					evaluation.nextDueDate >= projectionStart &&
+					evaluation.nextDueDate <= rangeEnd
+				) {
+					const { year: py, month: pm } = getMonthYear(evaluation.nextDueDate);
+					if (resolveMonthlyOccurrenceDate(py, pm, targetDay) !== evaluation.nextDueDate) {
+						pushEvent(
+							evaluation.nextDueDate,
+							toProjectedEvent(routine, {
+								status: 'PROJECTED_FUTURE',
+								actualDurationSeconds: null,
+								onTime: true
+							})
+						);
+					}
+				}
+
+				let { year, month } = getMonthYear(effectiveStart);
+				const endYm = getMonthYear(rangeEnd);
+				while (year < endYm.year || (year === endYm.year && month <= endYm.month)) {
+					const occ = resolveMonthlyOccurrenceDate(year, month, targetDay);
+					if (occ >= effectiveStart && occ <= rangeEnd) {
+						pushEvent(
+							occ,
+							toProjectedEvent(routine, {
+								status: 'PROJECTED_FUTURE',
+								actualDurationSeconds: null,
+								onTime: true
+							})
+						);
+					}
+					if (month === 12) {
+						year += 1;
+						month = 1;
+					} else {
+						month += 1;
+					}
 				}
 			} else {
 				const weekdaySet = new Set(normalizeTargetWeekdays(routine.targetDaysOfWeek));

@@ -190,4 +190,30 @@ describe('Calendar routine projection', () => {
 		expect(uids).toHaveLength(2);
 		expect(new Set(uids).size).toBe(2);
 	});
+
+	test('projects MONTHLY_DATE routines across month boundaries with end-of-month clamping', () => {
+		const projected = projectRoutinesForRange({
+			routines: [
+				{
+					id: 'rt-monthly',
+					name: 'Pay Rent',
+					sessionGroup: 'Admin',
+					estimatedMinutes: 10,
+					recurrenceType: 'MONTHLY_DATE',
+					frequencyDays: null,
+					targetDaysOfWeek: null,
+					targetDayOfMonth: 31,
+					lastCompletedDate: '2026-01-31'
+				}
+			],
+			completions: [],
+			rangeStart: '2026-02-01',
+			rangeEnd: '2026-04-30',
+			todayStr: '2026-02-10'
+		});
+
+		expect(projected['2026-02-28']?.map((e) => e.routineId)).toEqual(['rt-monthly']);
+		expect(projected['2026-03-31']?.map((e) => e.routineId)).toEqual(['rt-monthly']);
+		expect(projected['2026-04-30']?.map((e) => e.routineId)).toEqual(['rt-monthly']);
+	});
 });

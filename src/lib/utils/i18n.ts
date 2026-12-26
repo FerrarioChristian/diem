@@ -96,10 +96,22 @@ const WEEKDAY_MSG: Record<number, () => string> = {
  * Formats a routine recurrence pattern using the active Paraglide locale.
  */
 export function formatRecurrenceLabel(input: {
-	recurrenceType: 'DAYS_INTERVAL' | 'WEEKLY_DAYS';
+	recurrenceType: 'DAYS_INTERVAL' | 'WEEKLY_DAYS' | 'MONTHLY_DATE';
 	frequencyDays: number | null;
 	targetDaysOfWeek: number[] | null;
+	targetDayOfMonth?: number | null;
 }): string {
+	if (input.recurrenceType === 'MONTHLY_DATE') {
+		const day =
+			typeof input.targetDayOfMonth === 'number' &&
+			Number.isInteger(input.targetDayOfMonth) &&
+			input.targetDayOfMonth >= 1 &&
+			input.targetDayOfMonth <= 31
+				? input.targetDayOfMonth
+				: 1;
+		return m.routines_recurrence_monthly_day({ day: String(day) });
+	}
+
 	if (input.recurrenceType === 'WEEKLY_DAYS') {
 		const raw = input.targetDaysOfWeek ?? [];
 		const valid = Array.from(new Set(raw.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)));

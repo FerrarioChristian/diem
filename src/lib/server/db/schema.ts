@@ -19,11 +19,16 @@ import {
 
 export const goalPeriodEnum = pgEnum('goal_period', ['WEEKLY', 'MONTHLY']);
 export const goalTypeEnum = pgEnum('goal_type', ['TARGET', 'LIMIT']);
-export const recurrenceTypeEnum = pgEnum('recurrence_type', ['DAYS_INTERVAL', 'WEEKLY_DAYS']);
+export const recurrenceTypeEnum = pgEnum('recurrence_type', [
+	'DAYS_INTERVAL',
+	'WEEKLY_DAYS',
+	'MONTHLY_DATE'
+]);
 export const dailyPlanTypeEnum = pgEnum('daily_plan_type', ['WORK_TARGET', 'EVENT', 'PERSONAL']);
 export const focusLevelEnum = pgEnum('focus_level', ['LOW', 'MEDIUM', 'HIGH']);
 export const timeSlotEnum = pgEnum('time_slot', ['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE']);
 export const todoStatusEnum = pgEnum('todo_status', ['OPEN', 'IN_PROGRESS', 'DONE']);
+export const todoPriorityEnum = pgEnum('todo_priority', ['LOW', 'NORMAL', 'HIGH']);
 export const timerModeEnum = pgEnum('timer_mode', ['stopwatch', 'countdown']);
 export const timerTargetTypeEnum = pgEnum('timer_target_type', [
 	'ACTIVITY',
@@ -175,8 +180,10 @@ export const activityTodos = pgTable(
 		title: text('title').notNull(),
 		notes: text('notes'),
 		status: todoStatusEnum('status').notNull().default('OPEN'),
+		priority: todoPriorityEnum('priority').notNull().default('NORMAL'),
 		estimatedMinutes: integer('estimated_minutes'),
 		plannedDate: date('planned_date', { mode: 'string' }),
+		dueDate: date('due_date', { mode: 'string' }),
 		timeSlot: timeSlotEnum('time_slot').notNull().default('FLEXIBLE'),
 		preferredTime: text('preferred_time'),
 		allowOverlap: boolean('allow_overlap').notNull().default(false),
@@ -191,10 +198,25 @@ export const activityTodos = pgTable(
 			sql`${t.estimatedMinutes} IS NULL OR ${t.estimatedMinutes} > 0`
 		),
 		index('activity_todos_user_planned_idx').on(t.userId, t.plannedDate),
+		index('activity_todos_user_due_idx').on(t.userId, t.dueDate),
 		index('activity_todos_user_status_idx').on(t.userId, t.status),
 		index('activity_todos_user_completed_at_idx').on(t.userId, t.completedAt),
 		index('activity_todos_activity_status_idx').on(t.activityId, t.status, t.sortOrder)
 	]
+);
+
+export const activityTodoChecklistItems = pgTable(
+	'activity_todo_checklist_items',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		todoId: uuid('todo_id')
+			.notNull()
+			.references(() => activityTodos.id, { onDelete: 'cascade' }),
+		label: text('label').notNull(),
+		completed: boolean('completed').notNull().default(false),
+		sortOrder: integer('sort_order').notNull().default(0)
+	},
+	(t) => [index('activity_todo_checklist_todo_order_idx').on(t.todoId, t.sortOrder)]
 );
 
 export const activitySessions = pgTable(
@@ -306,6 +328,7 @@ export const routines = pgTable(
 		recurrenceType: recurrenceTypeEnum('recurrence_type').notNull().default('DAYS_INTERVAL'),
 		frequencyDays: integer('frequency_days'),
 		targetDaysOfWeek: smallint('target_days_of_week').array(),
+		targetDayOfMonth: smallint('target_day_of_month'),
 		lastCompletedAt: timestamp('last_completed_at', { withTimezone: true }),
 		lastCompletedDate: date('last_completed_date', { mode: 'string' }),
 		postponedUntil: date('postponed_until', { mode: 'string' }),
@@ -321,8 +344,12 @@ export const routines = pgTable(
 			sql`${t.frequencyDays} IS NULL OR ${t.frequencyDays} > 0`
 		),
 		check(
+			'routines_target_day_of_month_chk',
+			sql`${t.targetDayOfMonth} IS NULL OR (${t.targetDayOfMonth} >= 1 AND ${t.targetDayOfMonth} <= 31)`
+		),
+		check(
 			'routines_recurrence_consistency_chk',
-			sql`(${t.recurrenceType} = 'DAYS_INTERVAL' AND ${t.frequencyDays} IS NOT NULL) OR (${t.recurrenceType} = 'WEEKLY_DAYS' AND ${t.targetDaysOfWeek} IS NOT NULL AND cardinality(${t.targetDaysOfWeek}) > 0)`
+			sql`(${t.recurrenceType}::text = 'DAYS_INTERVAL' AND ${t.frequencyDays} IS NOT NULL) OR (${t.recurrenceType}::text = 'WEEKLY_DAYS' AND ${t.targetDaysOfWeek} IS NOT NULL AND cardinality(${t.targetDaysOfWeek}) > 0) OR (${t.recurrenceType}::text = 'MONTHLY_DATE' AND ${t.targetDayOfMonth} IS NOT NULL AND ${t.targetDayOfMonth} >= 1 AND ${t.targetDayOfMonth} <= 31)`
 		),
 		index('routines_user_archived_idx').on(t.userId, t.archivedAt),
 		index('routines_category_id_idx').on(t.categoryId),
@@ -716,6 +743,8 @@ export type GoalType = (typeof goalTypeEnum.enumValues)[number];
 export type FocusLevel = (typeof focusLevelEnum.enumValues)[number];
 export type TimeSlot = (typeof timeSlotEnum.enumValues)[number];
 export type TodoStatus = (typeof todoStatusEnum.enumValues)[number];
+export type TodoPriority = (typeof todoPriorityEnum.enumValues)[number];
+export type ActivityTodoChecklistItem = typeof activityTodoChecklistItems.$inferSelect;
 export type RoutineGroup = typeof routineGroups.$inferSelect;
 export type NewRoutineGroup = typeof routineGroups.$inferInsert;
 export type Routine = typeof routines.$inferSelect;

@@ -12,11 +12,13 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import DatePicker from '#lib/components/shared/DatePicker.svelte';
+	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
+	import { computeDurationCalibrationFromSummary } from '#lib/domain/calibration.js';
 	import { handleRovingRadioKeydown, submitFormOnModEnter } from '#lib/shortcuts/dialog.js';
 	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { TIME_SLOTS, TIME_SLOT_META, type TimeSlot } from '#lib/ui/focus.js';
-	import type { DailyPlanType } from '#lib/server/db/schema.js';
+	import type { DailyPlanType, TodoPriority } from '#lib/server/db/schema.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	export interface PlanItemFormData {
@@ -55,6 +57,8 @@
 			categoryName?: string | null;
 			categoryColor?: string;
 			defaultEstimatedMinutes?: number | null;
+			historicalAvgMinutes?: number | null;
+			historicalSampleCount?: number;
 		}>;
 		categories: Array<{
 			id: string;
@@ -90,7 +94,15 @@
 	let categoryId = $state('__none__');
 	let startTime = $state('');
 	let timeSlot = $state<TimeSlot>('FLEXIBLE');
+	let priority = $state<TodoPriority>('NORMAL');
+	let dueDate = $state('');
 	let notes = $state('');
+
+	const PRIORITY_LABELS = $derived<Record<TodoPriority, string>>({
+		LOW: m.todos_priority_low(),
+		NORMAL: m.todos_priority_normal(),
+		HIGH: m.todos_priority_high()
+	});
 	let submitting = $state(false);
 	let formEl = $state<HTMLFormElement | undefined>(undefined);
 	let titleInputEl = $state<HTMLInputElement | null>(null);
@@ -143,6 +155,22 @@
 		return found?.defaultEstimatedMinutes ? String(found.defaultEstimatedMinutes) : fallback;
 	}
 
+	let activeCalibration = $derived.by(() => {
+		if (mode === 'EVENT' || !activityId) return null;
+		const act = activities.find((a) => a.id === activityId);
+		if (!act || !act.historicalSampleCount || !act.historicalAvgMinutes) return null;
+		const rawCur = String(durationMinutes ?? '').trim();
+		const curNum = rawCur ? Math.round(Number(rawCur)) : null;
+		return computeDurationCalibrationFromSummary({
+			sampleCount: act.historicalSampleCount,
+			averageMinutes: act.historicalAvgMinutes,
+			estimatedMinutes: curNum && Number.isFinite(curNum) && curNum > 0 ? curNum : null,
+			minSamples: 3,
+			minDeltaMinutes: 5,
+			maxMinutes: 720
+		});
+	});
+
 	let wasOpen = false;
 	$effect(() => {
 		if (open && !wasOpen) {
@@ -169,6 +197,8 @@
 						: defaultDurationForActivity(firstId, defaultMode === 'TODO' ? '45' : '60');
 				startTime = defaultStartTime;
 				timeSlot = 'FLEXIBLE';
+				priority = 'NORMAL';
+				dueDate = '';
 				notes = '';
 			}
 		}
@@ -209,8 +239,10 @@
 					activityId,
 					title: title.trim(),
 					notes: notes.trim() || null,
+					priority,
 					estimatedMinutes: safeMinutes,
 					plannedDate: date || null,
+					dueDate: dueDate || null,
 					timeSlot,
 					preferredTime: startTime.trim() || null
 				};
@@ -442,21 +474,56 @@
 				</div>
 			</div>
 
+			{#if activeCalibration}
+				<DurationCalibrationHint
+					calibration={activeCalibration}
+					onApply={(mins) => (durationMinutes = String(mins))}
+				/>
+			{/if}
+
 			{#if mode === 'TODO'}
-				<div class="space-y-1.5">
-					<Label for="plan-slot">{m.time_slot()}</Label>
-					<Select.Root type="single" bind:value={timeSlot}>
-						<Select.Trigger id="plan-slot" class="w-full">
-							<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								{#each TIME_SLOTS as slot (slot)}
-									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-								{/each}
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
+				<div class="grid grid-cols-3 gap-3">
+					<div class="space-y-1.5">
+						<Label for="plan-slot">{m.time_slot()}</Label>
+						<Select.Root type="single" bind:value={timeSlot}>
+							<Select.Trigger id="plan-slot" class="w-full">
+								<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Group>
+									{#each TIME_SLOTS as slot (slot)}
+										<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+									{/each}
+								</Select.Group>
+							</Select.Content>
+						</Select.Root>
+					</div>
+
+					<div class="space-y-1.5">
+						<Label for="plan-priority">{m.todos_priority_label()}</Label>
+						<Select.Root type="single" bind:value={priority}>
+							<Select.Trigger id="plan-priority" class="w-full">
+								<span data-slot="select-value">{PRIORITY_LABELS[priority]}</span>
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Group>
+									<Select.Item value="HIGH" label={m.todos_priority_high()} />
+									<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+									<Select.Item value="LOW" label={m.todos_priority_low()} />
+								</Select.Group>
+							</Select.Content>
+						</Select.Root>
+					</div>
+
+					<div class="space-y-1.5">
+						<Label for="plan-due">{m.todos_due_date_label()}</Label>
+						<DatePicker
+							id="plan-due"
+							bind:value={dueDate}
+							placeholder={m.common_optional()}
+							class="w-full"
+						/>
+					</div>
 				</div>
 			{/if}
 

@@ -13,7 +13,6 @@
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
 	import Link2 from '@lucide/svelte/icons/link-2';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Hash from '@lucide/svelte/icons/hash';
 	import { toast } from 'svelte-sonner';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -22,6 +21,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
+	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
 	import RoutineFormDialog from '#lib/components/routines/RoutineFormDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
@@ -188,12 +188,6 @@
 	let color = $derived(getCategoryColor(routine.categoryColor));
 	let focus = $derived(getFocusMeta(routine.focusLevel));
 	let slotMeta = $derived(getTimeSlotMeta(routine.timeSlot));
-
-	let suggestedCalibrationMin = $derived(
-		stats.averageDurationMinutes !== null
-			? Math.max(1, Math.round(stats.averageDurationMinutes))
-			: null
-	);
 
 	function formatDateTime(iso: string): string {
 		return formatLocalizedDateTime(iso, true);
@@ -429,17 +423,13 @@
 			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
 				{stats.averageDurationMinutes !== null ? `${stats.averageDurationMinutes}m` : '—'}
 			</p>
-			{#if suggestedCalibrationMin !== null && suggestedCalibrationMin !== routine.estimatedMinutes}
+			{#if stats.calibration?.shouldSuggest}
 				<div class="mt-1.5">
-					<Button
-						type="button"
-						variant="outline"
-						size="xs"
-						onclick={() => void handleCalibrate(suggestedCalibrationMin)}
-					>
-						<SlidersHorizontal class="size-3" />
-						{m.routines_detail_set_minutes({ minutes: String(suggestedCalibrationMin) })}
-					</Button>
+					<DurationCalibrationHint
+						calibration={stats.calibration}
+						variant="button"
+						onApply={(mins) => void handleCalibrate(mins)}
+					/>
 				</div>
 			{:else}
 				<p class="mt-0.5 text-xs text-muted-foreground">

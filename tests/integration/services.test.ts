@@ -27,9 +27,11 @@ import {
 	createActivity,
 	deleteActivity,
 	getActivityDetails,
+	getActivitySessionCalibrations,
 	setActivityArchived,
 	toggleActivityFavorite,
-	updateActivity
+	updateActivity,
+	updateActivityEstimate
 } from '#lib/server/services/activity.service.js';
 import {
 	createPlanItem,
@@ -69,6 +71,8 @@ import {
 	createTodo,
 	deleteTodo,
 	getTodoDetails,
+	listTodosForActivity,
+	mutateTodoChecklist,
 	toggleTodoStatus,
 	updateTodo
 } from '#lib/server/services/todo.service.js';
@@ -637,5 +641,134 @@ describe('unified timer segments, archive stop, and routine checklist UUID prese
 		});
 		expect(restoredData.routines.some((r) => r.id === routine.id)).toBe(true);
 		expect(restoredData.archivedRoutines.some((r) => r.id === routine.id)).toBe(false);
+	});
+
+	test('B.7: updateActivityEstimate and getActivitySessionCalibrations compute historical averages cleanly', async () => {
+		const act = await createActivity(userAId, {
+			name: 'Calibrated Activity',
+			defaultEstimatedMinutes: 30
+		});
+
+		// Insert 3 completed 60m sessions + 1 tiny 15s click (must be ignored)
+		const now = Date.now();
+		await db.insert(activitySessions).values([
+			{
+				userId: userAId,
+				activityId: act.id,
+				startAt: new Date(now - 5 * 3600 * 1000),
+				endAt: new Date(now - 4 * 3600 * 1000)
+			},
+			{
+				userId: userAId,
+				activityId: act.id,
+				startAt: new Date(now - 3 * 3600 * 1000),
+				endAt: new Date(now - 2 * 3600 * 1000)
+			},
+			{
+				userId: userAId,
+				activityId: act.id,
+				startAt: new Date(now - 90 * 60 * 1000),
+				endAt: new Date(now - 30 * 60 * 1000)
+			},
+			{
+				userId: userAId,
+				activityId: act.id,
+				startAt: new Date(now - 20 * 1000),
+				endAt: new Date(now - 5 * 1000)
+			}
+		]);
+
+		const cals = await getActivitySessionCalibrations(userAId);
+		const cal = cals.get(act.id);
+		expect(cal).toBeDefined();
+		expect(cal!.sampleCount).toBe(3);
+		expect(cal!.averageMinutes).toBe(60);
+
+		const details = await getActivityDetails(userAId, act.id, 'Europe/Rome');
+		expect(details?.calibration?.shouldSuggest).toBe(true);
+		expect(details?.calibration?.suggestedMinutes).toBe(60);
+
+		// Cross-tenant estimate update rejected; owner update succeeds
+		expect(await updateActivityEstimate(userBId, act.id, 60)).toEqual({
+			ok: false,
+			error: 'NOT_FOUND'
+		});
+		expect(await updateActivityEstimate(userAId, act.id, 60)).toEqual({ ok: true });
+		const afterDetails = await getActivityDetails(userAId, act.id, 'Europe/Rome');
+		expect(afterDetails?.defaultEstimatedMinutes).toBe(60);
+		expect(afterDetails?.calibration?.shouldSuggest).toBe(false);
+	});
+
+	test('B.9: first-class Todos (priority ordering, dueDate, checklist + anti-IDOR) and MONTHLY_DATE routines', async () => {
+		const act = await createActivity(userAId, { name: 'First-Class Todo Activity' });
+
+		const lowTodo = await createTodo(userAId, act.id, {
+			title: 'Low Priority Task',
+			priority: 'LOW'
+		});
+		const highTodo = await createTodo(userAId, act.id, {
+			title: 'High Priority Task',
+			priority: 'HIGH',
+			dueDate: '2026-12-30',
+			checklistItems: ['Step A', 'Step B']
+		});
+		expect(lowTodo.ok && highTodo.ok).toBe(true);
+		if (!highTodo.ok || !lowTodo.ok) return;
+
+		// HIGH priority sorts ahead of LOW
+		const list = await listTodosForActivity(userAId, act.id);
+		expect(list[0].id).toBe(highTodo.id);
+		expect(list[0].priority).toBe('HIGH');
+		expect(list[0].dueDate).toBe('2026-12-30');
+		expect(list[0].checklistItems.map((c) => c.label)).toEqual(['Step A', 'Step B']);
+
+		// Checklist toggle + add + remove + cross-tenant protection
+		const stepAId = list[0].checklistItems[0].id;
+		expect(
+			await mutateTodoChecklist(userBId, highTodo.id, {
+				action: 'toggle',
+				itemId: stepAId,
+				completed: true
+			})
+		).toEqual({ ok: false, error: 'NOT_FOUND' });
+
+		expect(
+			await mutateTodoChecklist(userAId, highTodo.id, {
+				action: 'toggle',
+				itemId: stepAId,
+				completed: true
+			})
+		).toEqual({ ok: true });
+		const added = await mutateTodoChecklist(userAId, highTodo.id, {
+			action: 'add',
+			label: 'Step C'
+		});
+		expect(added.ok).toBe(true);
+
+		const detail = await getTodoDetails(userAId, highTodo.id);
+		expect(detail?.todo.checklistItems).toHaveLength(3);
+		expect(detail?.todo.checklistItems[0].completed).toBe(true);
+
+		if (added.ok && added.item) {
+			expect(
+				await mutateTodoChecklist(userAId, highTodo.id, {
+					action: 'remove',
+					itemId: added.item.id
+				})
+			).toEqual({ ok: true });
+		}
+
+		// MONTHLY_DATE routine persists and loads with targetDayOfMonth
+		const monthly = await createRoutine(userAId, {
+			name: 'Monthly Invoice Check',
+			estimatedMinutes: 15,
+			recurrenceType: 'MONTHLY_DATE',
+			targetDayOfMonth: 28,
+			checklistItems: []
+		});
+		const pageData = await getRoutinesPageData(userAId, 'Europe/Rome');
+		const found = pageData.routines.find((r) => r.id === monthly.id);
+		expect(found?.recurrenceType).toBe('MONTHLY_DATE');
+		expect(found?.targetDayOfMonth).toBe(28);
 	});
 });

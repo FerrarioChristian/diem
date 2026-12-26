@@ -1239,5 +1239,18 @@
 	"calendar_resize_hint": "Glisser le bord inférieur pour redimensionner",
 	"routines_archived_toast": "« {name} » archivée",
 	"routines_restored_archive_toast": "« {name} » restaurée",
-	"routines_archived_badge": "Archivée"
+	"routines_archived_badge": "Archivée",
+	"calibration_historical_avg": "Moyenne historique ~{minutes}m ({count} sessions)",
+	"calibration_use_minutes": "Utiliser {minutes}m",
+	"routines_recurrence_monthly": "Mensuelle",
+	"routines_recurrence_monthly_day": "Le {day} de chaque mois",
+	"routines_day_of_month_label": "Jour du mois (1–31)",
+	"routines_day_of_month_hint": "Les jours 29–31 s'ajustent automatiquement au dernier jour des mois plus courts.",
+	"todos_priority_label": "Priorité",
+	"todos_priority_low": "Basse",
+	"todos_priority_normal": "Normale",
+	"todos_priority_high": "Haute",
+	"todos_due_date_label": "Échéance",
+	"todos_due_short": "Éch. {date}",
+	"todos_checklist_placeholder": "Ajouter une étape..."
 }
