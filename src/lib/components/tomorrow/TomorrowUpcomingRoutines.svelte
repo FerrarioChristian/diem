@@ -40,7 +40,11 @@
 							</a>
 						</div>
 						<div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-							<span>+{up.daysAfterTomorrow}d ({up.projectedDate.slice(5)})</span>
+							<span>
+								{m.tomorrow_upcoming_in_days({ days: String(up.daysAfterTomorrow) })} ({up.projectedDate.slice(
+									5
+								)})
+							</span>
 							<span class="tabular-nums">· ~{up.estimatedMinutes}m</span>
 						</div>
 					</div>

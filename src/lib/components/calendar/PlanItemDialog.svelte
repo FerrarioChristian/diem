@@ -457,7 +457,7 @@
 						min={1}
 						max={720}
 						required={mode === 'WORK_BLOCK'}
-						placeholder="e.g. 60"
+						placeholder={m.calendar_duration_placeholder()}
 						bind:value={durationMinutes}
 					/>
 				</div>

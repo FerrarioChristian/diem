@@ -14,7 +14,7 @@
 
 	let chartData = $derived(
 		breakdown.map((item) => ({
-			category: item.categoryName,
+			category: item.categoryId === null ? m.common_uncategorized() : item.categoryName,
 			hours: item.hours,
 			seconds: item.seconds,
 			colorHex: getCategoryColor(item.color).hex
@@ -67,13 +67,15 @@
 		</Chart.Container>
 
 		<div class="flex flex-wrap gap-2 pt-1">
-			{#each breakdown as item (item.categoryName)}
+			{#each breakdown as item (item.categoryId ?? '__uncategorized__')}
 				{@const token = getCategoryColor(item.color)}
 				<div
 					class="flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1 text-xs"
 				>
 					<span class="size-2 rounded-full {token.dotClass}"></span>
-					<span class="font-medium">{item.categoryName}</span>
+					<span class="font-medium">
+						{item.categoryId === null ? m.common_uncategorized() : item.categoryName}
+					</span>
 					<span class="font-mono text-muted-foreground tabular-nums">
 						{formatDuration(item.seconds)}
 					</span>
