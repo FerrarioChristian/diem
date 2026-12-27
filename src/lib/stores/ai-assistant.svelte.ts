@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 import { invalidateAll } from '$app/navigation';
 import { executeRoutedCommand } from '#lib/client/ai/execute-command.js';
 import { requestCommandRoute } from '#lib/client/ai/intent-router.js';
+import * as m from '#lib/paraglide/messages.js';
 import type { AiSettingsPatchInput, AiStreamEvent, UserAiSettingsView } from '#lib/schemas/ai.js';
 
 const LEGACY_STORAGE_KEY = 'timetrack.ai.settings.v1';
@@ -115,7 +116,7 @@ class AiAssistantStore {
 			throw new Error(data?.error ?? `HTTP ${res.status}`);
 		}
 		if (!data || !('llm' in data)) {
-			throw new Error('Unexpected response from AI settings endpoint');
+			throw new Error(m.ai_settings_unexpected_response());
 		}
 		this.settings = data;
 		return data;
@@ -264,7 +265,7 @@ class AiAssistantStore {
 			if (!res.body) {
 				const target = getAssistant();
 				if (target) {
-					target.error = 'Empty response stream from server';
+					target.error = m.ai_empty_stream_error();
 					target.pending = false;
 				}
 				return;

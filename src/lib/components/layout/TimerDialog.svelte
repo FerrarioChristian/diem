@@ -590,7 +590,7 @@
 										variant="ghost"
 										size="icon-xs"
 										onclick={() => timerDialog.adjustPomodoroCycles(-1)}
-										aria-label="-1"
+										aria-label={m.timer_pomodoro_cycles_decrease()}
 									>
 										<Minus class="size-3" />
 									</Button>
@@ -606,7 +606,7 @@
 										variant="ghost"
 										size="icon-xs"
 										onclick={() => timerDialog.adjustPomodoroCycles(1)}
-										aria-label="+1"
+										aria-label={m.timer_pomodoro_cycles_increase()}
 									>
 										<Plus class="size-3" />
 									</Button>
