@@ -151,6 +151,7 @@ export interface RoutineDetailView {
 	routine: RoutineView;
 	completions: RoutineCompletionDetailRow[];
 	hasMoreCompletions: boolean;
+	heatmapCompletions: HeatmapCompletionInput[];
 	stats: {
 		totalCompletions: number;
 		onTimeRatePercent: number;

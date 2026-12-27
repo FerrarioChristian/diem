@@ -7,9 +7,8 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import RoutineRow from './RoutineRow.svelte';
-	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta } from '#lib/ui/focus.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
@@ -55,14 +54,13 @@
 			);
 		}
 	}
-	let color = $derived(getCategoryColor(summary.categoryColor));
 </script>
 
-<section class="space-y-2">
+<section class="flex flex-col gap-2">
 	<Collapsible.Root bind:open={groupOpen}>
 		<div class="group/grp flex flex-wrap items-center justify-between gap-2 py-1">
 			<Collapsible.Trigger
-				class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left transition-opacity hover:opacity-80"
+				class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-left transition-opacity hover:opacity-80"
 			>
 				<ChevronDown
 					class="size-3.5 shrink-0 text-muted-foreground transition-transform {groupOpen
@@ -71,26 +69,21 @@
 				/>
 				<h2 class="truncate text-sm font-semibold tracking-tight">{summary.sessionGroup}</h2>
 				{#if summary.categoryName}
-					<Badge
-						variant="outline"
-						class="h-5 gap-1.5 px-1.5 text-xs font-normal {color.badgeClass}"
-					>
-						<span class="size-1.5 rounded-full {color.dotClass}"></span>
+					<span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
+						<CategoryIcon icon={summary.categoryIcon} class="size-3 opacity-75" />
 						{summary.categoryName}
-					</Badge>
+					</span>
 				{/if}
-				<span class="font-mono text-xs text-muted-foreground tabular-nums">
+				<span class="text-xs text-muted-foreground tabular-nums">
 					{m.today_due_count({ count: String(summary.dueTasks) })}
 				</span>
 				{#if summary.preferredTime}
-					<span class="font-mono text-xs text-muted-foreground tabular-nums">
+					<span class="text-xs text-muted-foreground tabular-nums">
 						· {summary.preferredTime}
 					</span>
 				{/if}
-				<span
-					class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground tabular-nums"
-				>
-					<Clock class="size-3" />
+				<span class="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+					<Clock class="size-3 opacity-75" />
 					~{summary.totalEstimatedMinutesDue}m
 				</span>
 			</Collapsible.Trigger>
@@ -107,11 +100,7 @@
 						<Pencil class="size-3.5" />
 					</Button>
 				{/if}
-				<Button
-					size="sm"
-					class="bg-emerald-600 text-white hover:bg-emerald-700"
-					onclick={() => onStartSession(summary)}
-				>
+				<Button size="sm" onclick={() => onStartSession(summary)}>
 					<Play class="size-3.5 fill-current" />
 					{m.routines_start_session()}
 				</Button>
@@ -138,7 +127,7 @@
 						<Collapsible.Trigger
 							class="flex w-full items-center justify-between py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 						>
-							<span>
+							<span class="tabular-nums">
 								{m.routines_upcoming_soon()} ({summary.upcomingSoonRoutines.length})
 							</span>
 							<ChevronDown
@@ -150,31 +139,30 @@
 							{#each summary.upcomingSoonRoutines as up (up.id)}
 								{@const focus = getFocusMeta(up.focusLevel)}
 								<div class="flex flex-wrap items-center justify-between gap-2 py-2">
-									<div class="flex min-w-0 items-center gap-2">
-										<span class="size-2 shrink-0 rounded-full {focus.dotClass}"></span>
+									<div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+										<span class="size-2 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
+										></span>
 										<a
 											href="/routines/{up.id}"
 											class="truncate text-sm font-medium hover:underline"
 										>
 											{up.name}
 										</a>
-										<Badge
-											variant="outline"
-											class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-										>
+										<span class="text-xs text-muted-foreground tabular-nums">
 											{up.daysUntilDue === 1
 												? m.nav_tomorrow()
 												: m.routines_status_upcoming({ days: String(up.daysUntilDue) })}
-										</Badge>
-										<span class="font-mono text-xs text-muted-foreground tabular-nums">
+										</span>
+										<span class="text-xs text-muted-foreground tabular-nums">
 											~{up.estimatedMinutes}m
 										</span>
 									</div>
 
 									<Button
 										type="button"
-										variant="outline"
+										variant="ghost"
 										size="xs"
+										class="text-muted-foreground hover:text-foreground"
 										onclick={() => void handlePullUpcoming(up.id, up.name)}
 									>
 										<CalendarPlus class="size-3.5" />

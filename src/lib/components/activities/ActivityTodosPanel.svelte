@@ -11,6 +11,7 @@
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Calendar from '@lucide/svelte/icons/calendar';
@@ -22,6 +23,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -53,7 +55,8 @@
 
 	let { activityId, activityName, activityFocusLevel, activeTodoId, todos }: Props = $props();
 
-	let showDone = $state(false);
+	let activeTodoTab = $state<'open' | 'done'>('open');
+	let optionsOpen = $state(false);
 	let newTitleInputEl = $state<HTMLInputElement | null>(null);
 	let newTitle = $state('');
 	let newEstimate = $state('');
@@ -62,6 +65,10 @@
 	let newPriority = $state<TodoPriority>('NORMAL');
 	let newTimeSlot = $state<TimeSlot>('FLEXIBLE');
 	let adding = $state(false);
+
+	let hasExtraFields = $derived(
+		newEstimate !== '' || newPlannedDate !== '' || newDueDate !== '' || newPriority !== 'NORMAL'
+	);
 
 	const PRIORITY_LABELS = $derived<Record<TodoPriority, string>>({
 		LOW: m.todos_priority_low(),
@@ -79,7 +86,7 @@
 
 	let openTodos = $derived(todos.filter((t) => t.status !== 'DONE' && !pendingTodoIds.has(t.id)));
 	let doneTodos = $derived(todos.filter((t) => t.status === 'DONE' && !pendingTodoIds.has(t.id)));
-	let displayedTodos = $derived(showDone ? doneTodos : openTodos);
+	let displayedTodos = $derived(activeTodoTab === 'done' ? doneTodos : openTodos);
 
 	let deletingTodo = $state<ActivityTodoView | null>(null);
 
@@ -208,6 +215,7 @@
 		},
 		{ when: () => todoNav.selectedItem !== null }
 	);
+
 	function buildTodoMenuEntries(
 		todo: ActivityTodoView,
 		isTrackingThis: boolean,
@@ -264,30 +272,30 @@
 	}
 </script>
 
-<section id="todos" class="space-y-4">
+<section id="todos" class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-2">
 			<h2 class="text-base font-semibold tracking-tight">{m.todos_title()}</h2>
-			<Badge variant="secondary" class="font-mono tabular-nums">
+			<span class="text-xs text-muted-foreground tabular-nums">
 				{m.todos_open_badge({ count: String(openTodos.length) })}
-			</Badge>
+			</span>
 		</div>
-		<div class="flex items-center gap-1.5">
-			<Button
-				size="xs"
-				variant={!showDone ? 'default' : 'outline'}
-				onclick={() => (showDone = false)}
-			>
-				{m.todos_tab_open({ count: String(openTodos.length) })}
-			</Button>
-			<Button
-				size="xs"
-				variant={showDone ? 'default' : 'outline'}
-				onclick={() => (showDone = true)}
-			>
-				{m.todos_tab_done({ count: String(doneTodos.length) })}
-			</Button>
-		</div>
+
+		<Tabs.Root
+			value={activeTodoTab}
+			onValueChange={(v) => {
+				if (v === 'open' || v === 'done') activeTodoTab = v;
+			}}
+		>
+			<Tabs.List class="h-8">
+				<Tabs.Trigger value="open" class="text-xs tabular-nums">
+					{m.todos_tab_open({ count: String(openTodos.length) })}
+				</Tabs.Trigger>
+				<Tabs.Trigger value="done" class="text-xs tabular-nums">
+					{m.todos_tab_done({ count: String(doneTodos.length) })}
+				</Tabs.Trigger>
+			</Tabs.List>
+		</Tabs.Root>
 	</div>
 
 	<form
@@ -304,6 +312,7 @@
 					newDueDate = '';
 					newPriority = 'NORMAL';
 					newTimeSlot = 'FLEXIBLE';
+					optionsOpen = false;
 					toast(m.todos_added_toast());
 				} else if (result.type === 'failure') {
 					toast.error(String(result.data?.error ?? m.todos_add_error()));
@@ -311,11 +320,17 @@
 				await update();
 			};
 		}}
-		class="space-y-2"
+		class="flex flex-col gap-2"
 	>
 		<input type="hidden" name="timeSlot" value={newTimeSlot} />
 		<input type="hidden" name="priority" value={newPriority} />
-		<div class="flex flex-wrap items-center gap-2">
+		{#if !optionsOpen}
+			<input type="hidden" name="estimatedMinutes" value={newEstimate} />
+			<input type="hidden" name="plannedDate" value={newPlannedDate} />
+			<input type="hidden" name="dueDate" value={newDueDate} />
+		{/if}
+
+		<div class="flex items-center gap-2">
 			<Input
 				bind:ref={newTitleInputEl}
 				name="title"
@@ -323,57 +338,72 @@
 				maxlength={180}
 				bind:value={newTitle}
 				placeholder={m.todos_add_placeholder()}
-				class="min-w-52 flex-1"
+				class="h-8 min-w-0 flex-1 text-sm"
 			/>
-			<Input
-				name="estimatedMinutes"
-				type="number"
-				min={1}
-				max={720}
-				bind:value={newEstimate}
-				placeholder={m.todos_min_placeholder()}
-				class="w-20"
-				aria-label={m.todos_estimated_minutes_aria()}
-			/>
-			<Select.Root type="single" bind:value={newPriority}>
-				<Select.Trigger class="w-28" aria-label={m.todos_priority_label()}>
-					<span data-slot="select-value">{PRIORITY_LABELS[newPriority]}</span>
-				</Select.Trigger>
-				<Select.Content>
-					<Select.Group>
-						<Select.Item value="HIGH" label={m.todos_priority_high()} />
-						<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
-						<Select.Item value="LOW" label={m.todos_priority_low()} />
-					</Select.Group>
-				</Select.Content>
-			</Select.Root>
-			<DatePicker
-				name="plannedDate"
-				bind:value={newPlannedDate}
-				placeholder={m.session_wrap_planned_date()}
-				class="w-36"
-				ariaLabel={m.todos_planned_date_aria()}
-			/>
-			<DatePicker
-				name="dueDate"
-				bind:value={newDueDate}
-				placeholder={m.todos_due_date_label()}
-				class="w-36"
-				ariaLabel={m.todos_due_date_label()}
-			/>
+			<Button
+				type="button"
+				variant={optionsOpen || hasExtraFields ? 'secondary' : 'outline'}
+				size="sm"
+				onclick={() => (optionsOpen = !optionsOpen)}
+				aria-expanded={optionsOpen}
+			>
+				<SlidersHorizontal class="size-3.5" />
+				<span class="hidden sm:inline">{m.todos_options_toggle()}</span>
+			</Button>
 			<Button type="submit" size="sm" disabled={adding}>
-				<Plus class="size-4" />
+				<Plus class="size-3.5" />
 				{m.common_add()}
 			</Button>
 		</div>
+
+		{#if optionsOpen}
+			<div class="grid grid-cols-2 gap-2 rounded-xl border bg-muted/20 p-2.5 sm:grid-cols-4">
+				<Input
+					name="estimatedMinutes"
+					type="number"
+					min={1}
+					max={720}
+					bind:value={newEstimate}
+					placeholder={m.todos_min_placeholder()}
+					class="h-8 text-sm"
+					aria-label={m.todos_estimated_minutes_aria()}
+				/>
+				<Select.Root type="single" bind:value={newPriority}>
+					<Select.Trigger class="h-8 w-full" aria-label={m.todos_priority_label()}>
+						<span data-slot="select-value">{PRIORITY_LABELS[newPriority]}</span>
+					</Select.Trigger>
+					<Select.Content>
+						<Select.Group>
+							<Select.Item value="HIGH" label={m.todos_priority_high()} />
+							<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+							<Select.Item value="LOW" label={m.todos_priority_low()} />
+						</Select.Group>
+					</Select.Content>
+				</Select.Root>
+				<DatePicker
+					name="plannedDate"
+					bind:value={newPlannedDate}
+					placeholder={m.session_wrap_planned_date()}
+					class="h-8 w-full"
+					ariaLabel={m.todos_planned_date_aria()}
+				/>
+				<DatePicker
+					name="dueDate"
+					bind:value={newDueDate}
+					placeholder={m.todos_due_date_label()}
+					class="h-8 w-full"
+					ariaLabel={m.todos_due_date_label()}
+				/>
+			</div>
+		{/if}
 	</form>
 
 	{#if displayedTodos.length === 0}
-		<p class="py-6 text-center text-sm text-muted-foreground">
-			{showDone ? m.todos_empty_done() : m.todos_empty()}
-		</p>
+		<div class="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">
+			{activeTodoTab === 'done' ? m.todos_empty_done() : m.todos_empty()}
+		</div>
 	{:else}
-		<div>
+		<div class="divide-y divide-border/50 border-t">
 			{#each displayedTodos as todo (todo.id)}
 				{@const isTrackingThis = activeTodoId === todo.id}
 				<ContextMenu.Root>
@@ -384,7 +414,7 @@
 								data-shortcut-row={todo.id}
 								data-selected={todoNav.isSelected(todo.id) ? 'true' : undefined}
 								onclick={() => todoNav.select(todo.id)}
-								class="-mx-2 flex flex-wrap items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-accent/20 {SHORTCUT_ROW_CLASS}"
+								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {SHORTCUT_ROW_CLASS}"
 							>
 								<div class="flex min-w-0 flex-1 items-start gap-2.5">
 									<Checkbox
@@ -392,11 +422,11 @@
 										onCheckedChange={() => triggerToggle(todo)}
 										class="mt-0.5"
 									/>
-									<div class="min-w-0 flex-1 space-y-1">
+									<div class="flex min-w-0 flex-1 flex-col gap-1">
 										<div class="flex flex-wrap items-center gap-1.5">
 											{#if todo.priority === 'HIGH'}
 												<Flag
-													class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+													class="size-3.5 shrink-0 text-amber-500"
 													aria-label={m.todos_priority_high()}
 												/>
 											{:else if todo.priority === 'LOW'}
@@ -416,32 +446,33 @@
 											{#if isTrackingThis}
 												<Badge
 													variant="outline"
-													class="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+													class="h-5 gap-1 border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs text-emerald-700 dark:text-emerald-300"
 												>
+													<span class="size-1.5 animate-pulse rounded-full bg-emerald-500"></span>
 													{m.todos_tracking_now()}
 												</Badge>
 											{/if}
 										</div>
 
-										<div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+										<div
+											class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums"
+										>
 											{#if todo.estimatedMinutes}
-												<span class="inline-flex items-center gap-1 font-mono tabular-nums">
-													<Clock class="size-3" />
-													{m.todos_est_minutes({ minutes: String(todo.estimatedMinutes) })}
+												<span class="inline-flex items-center gap-1">
+													<Clock class="size-3 opacity-75" />
+													~{todo.estimatedMinutes}m
 												</span>
 											{/if}
 											{#if todo.trackedSeconds > 0}
-												<span
-													class="inline-flex items-center gap-1 font-mono font-medium text-foreground tabular-nums"
-												>
+												<span class="font-medium text-foreground/85">
 													{m.todos_tracked_duration({
 														duration: formatDuration(todo.trackedSeconds)
 													})}
 												</span>
 											{/if}
 											{#if todo.plannedDate}
-												<span class="inline-flex items-center gap-1 font-mono tabular-nums">
-													<Calendar class="size-3" />
+												<span class="inline-flex items-center gap-1">
+													<Calendar class="size-3 opacity-75" />
 													{todo.plannedDate}
 													{#if todo.preferredTime}
 														· {todo.preferredTime}
@@ -454,7 +485,7 @@
 												{@const isOverdueDue =
 													todo.status !== 'DONE' && todo.dueDate < todayLocalStr}
 												<span
-													class="inline-flex items-center gap-1 font-mono tabular-nums {isOverdueDue
+													class="inline-flex items-center gap-1 {isOverdueDue
 														? 'font-medium text-destructive'
 														: ''}"
 												>
@@ -463,8 +494,8 @@
 											{/if}
 											{#if todo.checklistItems.length > 0}
 												{@const doneCount = todo.checklistItems.filter((c) => c.completed).length}
-												<span class="inline-flex items-center gap-1 font-mono tabular-nums">
-													<ListChecks class="size-3" />
+												<span class="inline-flex items-center gap-1">
+													<ListChecks class="size-3 opacity-75" />
 													{doneCount}/{todo.checklistItems.length}
 												</span>
 											{/if}
@@ -491,8 +522,8 @@
 												<Button
 													{...props}
 													variant="ghost"
-													size="icon-sm"
-													class="text-muted-foreground"
+													size="icon"
+													class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100 lg:data-[state=open]:opacity-100"
 													aria-label={m.common_actions()}
 												>
 													<MoreHorizontal class="size-4" />

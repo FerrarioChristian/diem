@@ -1235,5 +1235,10 @@
 	"timer_pomodoro_cycles_decrease": "Diminuer le nombre de cycles",
 	"timer_pomodoro_cycles_increase": "Augmenter le nombre de cycles",
 	"ai_settings_unexpected_response": "Réponse inattendue du point de terminaison des paramètres IA",
-	"ai_empty_stream_error": "Flux de réponse vide du serveur"
+	"ai_empty_stream_error": "Flux de réponse vide du serveur",
+	"activity_details_all_time": "Depuis le début",
+	"activity_details_sessions_count": "{count} sessions",
+	"activity_details_col_session": "Session",
+	"todos_options_toggle": "Détails",
+	"routines_steps_count": "{count} étapes"
 }

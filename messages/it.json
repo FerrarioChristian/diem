@@ -1235,5 +1235,10 @@
 	"timer_pomodoro_cycles_decrease": "Diminuisci cicli",
 	"timer_pomodoro_cycles_increase": "Aumenta cicli",
 	"ai_settings_unexpected_response": "Risposta imprevista dall'endpoint delle impostazioni AI",
-	"ai_empty_stream_error": "Flusso di risposta vuoto dal server"
+	"ai_empty_stream_error": "Flusso di risposta vuoto dal server",
+	"activity_details_all_time": "Totale storico",
+	"activity_details_sessions_count": "{count} sessioni",
+	"activity_details_col_session": "Sessione",
+	"todos_options_toggle": "Dettagli",
+	"routines_steps_count": "{count} passaggi"
 }

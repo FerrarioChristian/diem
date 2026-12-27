@@ -1235,5 +1235,10 @@
 	"timer_pomodoro_cycles_decrease": "Zyklen verringern",
 	"timer_pomodoro_cycles_increase": "Zyklen erhöhen",
 	"ai_settings_unexpected_response": "Unerwartete Antwort vom KI-Einstellungen-Endpunkt",
-	"ai_empty_stream_error": "Leerer Antwort-Stream vom Server"
+	"ai_empty_stream_error": "Leerer Antwort-Stream vom Server",
+	"activity_details_all_time": "Gesamtzeit",
+	"activity_details_sessions_count": "{count} Sitzungen",
+	"activity_details_col_session": "Sitzung",
+	"todos_options_toggle": "Details",
+	"routines_steps_count": "{count} Schritte"
 }

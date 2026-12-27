@@ -1235,5 +1235,10 @@
 	"timer_pomodoro_cycles_decrease": "Decrease cycles",
 	"timer_pomodoro_cycles_increase": "Increase cycles",
 	"ai_settings_unexpected_response": "Unexpected response from AI settings endpoint",
-	"ai_empty_stream_error": "Empty response stream from server"
+	"ai_empty_stream_error": "Empty response stream from server",
+	"activity_details_all_time": "All Time",
+	"activity_details_sessions_count": "{count} sessions",
+	"activity_details_col_session": "Session",
+	"todos_options_toggle": "Details",
+	"routines_steps_count": "{count} steps"
 }
