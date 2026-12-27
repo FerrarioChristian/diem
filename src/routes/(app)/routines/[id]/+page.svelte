@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Check from '@lucide/svelte/icons/check';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Layers from '@lucide/svelte/icons/layers';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -15,17 +18,21 @@
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Hash from '@lucide/svelte/icons/hash';
 	import { toast } from 'svelte-sonner';
+	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
+	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
+	import ConsistencyHeatmap from '#lib/components/routines/ConsistencyHeatmap.svelte';
 	import RoutineFormDialog from '#lib/components/routines/RoutineFormDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatDeltaSeconds, formatDuration } from '#lib/utils/duration.js';
 	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
@@ -259,7 +266,6 @@
 		}
 	}
 
-	let color = $derived(getCategoryColor(routine.categoryColor));
 	let focus = $derived(getFocusMeta(routine.focusLevel));
 	let slotMeta = $derived(getTimeSlotMeta(routine.timeSlot));
 
@@ -273,232 +279,243 @@
 		if (stats.lastCompletedDaysAgo === 1) return m.routines_last_yesterday();
 		return m.routines_last_days_ago({ days: String(stats.lastCompletedDaysAgo) });
 	});
+
+	let nextDueStatusLabel = $derived.by(() => {
+		if (routine.status === 'OVERDUE') {
+			return m.routines_status_overdue({ days: String(routine.daysOverdue) });
+		}
+		if (routine.status === 'DUE_TODAY') return m.routines_status_due_today();
+		if (routine.status === 'COMPLETED_TODAY') return m.routines_status_completed_today();
+		if (routine.status === 'POSTPONED') return m.routines_postponed();
+		return m.routines_status_upcoming({ days: String(routine.daysUntilDue) });
+	});
+
+	const headerMenuEntries = $derived.by<ActionMenuInput[]>(() => [
+		...(!isArchived
+			? [
+					routine.isDueOrOverdue && {
+						label: m.routines_postpone_tomorrow(),
+						icon: CalendarArrowUp,
+						shortcut: 'routines.postpone' as const,
+						onSelect: () => void submitPostpone('')
+					},
+					routine.isDueOrOverdue && {
+						label: m.todos_postpone_date(),
+						icon: CalendarDays,
+						onSelect: () => {
+							postponeUntilDate = '';
+							postponeDialogOpen = true;
+						}
+					},
+					routine.isDueOrOverdue && {
+						label: m.routines_skip_occurrence(),
+						icon: FastForward,
+						onSelect: () => void handleSkip()
+					},
+					!routine.isDueOrOverdue &&
+						routine.status !== 'COMPLETED_TODAY' && {
+							label: m.routines_pull_today(),
+							icon: CalendarPlus,
+							onSelect: () => void handlePullToToday()
+						},
+					routine.lastCompletedDate && {
+						label: m.routines_undo_last(),
+						icon: Undo2,
+						onSelect: () => void handleUndoLast(false)
+					},
+					{ type: 'separator' as const }
+				]
+			: []),
+		{
+			label: m.common_edit(),
+			icon: Pencil,
+			shortcut: 'workspace.edit',
+			onSelect: () => (editOpen = true)
+		},
+		isArchived
+			? {
+					label: m.common_restore(),
+					icon: ArchiveRestore,
+					onSelect: () => void handleToggleArchive(false)
+				}
+			: {
+					label: m.common_archive(),
+					icon: Archive,
+					onSelect: () => void handleToggleArchive(true)
+				},
+		{ type: 'separator' },
+		{
+			label: m.common_delete(),
+			icon: Trash2,
+			variant: 'destructive',
+			onSelect: () => (deleteOpen = true)
+		}
+	]);
 </script>
 
 <svelte:head>
 	<title>{routine.name} · {m.routines_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<div class="space-y-8">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div class="space-y-2">
-			<div class="flex flex-wrap items-center gap-2">
-				<h1 class="text-2xl font-semibold tracking-tight">{routine.name}</h1>
-				{#if isArchived}
-					<Badge variant="secondary">{m.routines_archived_badge()}</Badge>
-				{/if}
-				{#if routine.groups.length > 0}
-					{#each routine.groups as grp (grp.id)}
-						<Badge variant="secondary">{grp.name}</Badge>
-					{/each}
-				{:else}
-					<Badge variant="outline" class="font-normal text-muted-foreground">
-						{m.routines_standalone_badge()}
-					</Badge>
-				{/if}
-				{#if routine.categoryName}
-					<Badge variant="outline" class="gap-1.5 font-normal {color.badgeClass}">
-						<span class="size-1.5 rounded-full {color.dotClass}"></span>
-						{routine.categoryName}
-					</Badge>
-				{/if}
-				<Badge variant="outline" class="gap-1.5 font-normal {focus.badgeClass}">
-					<span class="size-1.5 rounded-full {focus.dotClass}"></span>
-					{focus.label}
-				</Badge>
-				{#each routine.tags as tag (tag.id)}
-					<Badge
-						variant="outline"
-						class="gap-1 font-normal {getCategoryColor(tag.color).badgeClass}"
-					>
-						<Hash class="size-3 opacity-70" />
-						{tag.name}
-					</Badge>
-				{/each}
-			</div>
+<div class="flex flex-col gap-6">
+	<header class="flex flex-col gap-3">
+		<a
+			href="/routines"
+			class="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+		>
+			<ArrowLeft class="size-3.5" />
+			{m.nav_routines()}
+		</a>
 
-			{#if routine.description}
-				<p class="max-w-2xl text-sm text-muted-foreground">{routine.description}</p>
-			{/if}
+		<div class="flex flex-wrap items-start justify-between gap-4">
+			<div class="flex min-w-0 flex-1 flex-col gap-1.5">
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="size-2.5 shrink-0 rounded-full {focus.dotClass}" title={focus.label}></span>
+					<h1 class="text-2xl font-semibold tracking-tight">{routine.name}</h1>
 
-			<div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-				<span>{formatRecurrenceLabel(routine)}</span>
-				<span>·</span>
-				<span class="font-mono tabular-nums">
-					{m.routines_est_short({ minutes: String(routine.estimatedMinutes) })}
-				</span>
-				{#if routine.preferredTime}
-					<span>·</span>
-					<span class="font-mono tabular-nums">{routine.preferredTime}</span>
-				{:else if routine.timeSlot !== 'FLEXIBLE'}
-					<span>·</span>
-					<span>{slotMeta.label}</span>
-				{/if}
-				{#if routine.activityId && routine.activityName}
-					<span>·</span>
-					<a
-						href="/activities/{routine.activityId}"
-						class="inline-flex items-center gap-1 text-blue-600 hover:underline dark:text-blue-400"
-					>
-						<Link2 class="size-3.5" />
-						{routine.activityName}
-					</a>
-				{/if}
-			</div>
-		</div>
-
-		<div class="flex shrink-0 items-center gap-2">
-			{#if isArchived}
-				<Button type="button" size="sm" onclick={() => void handleToggleArchive(false)}>
-					<ArchiveRestore class="size-4" />
-					{m.common_restore()}
-				</Button>
-			{:else}
-				<Button
-					type="button"
-					size="sm"
-					disabled={completing}
-					onclick={() => void handleComplete()}
-					class="bg-emerald-600 text-white hover:bg-emerald-700"
-				>
-					<Check class="size-4" />
-					{m.routines_quick_complete()}
-				</Button>
-
-				<Button
-					variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
-					size="sm"
-					class={routineTimer.isActive(routine.id)
-						? 'bg-emerald-600 text-white hover:bg-emerald-700'
-						: ''}
-					onclick={() => timerDialog.openForRoutine(routine)}
-				>
-					<Timer class="size-4" />
-					{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
-				</Button>
-			{/if}
-
-			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline" size="icon-sm" aria-label={m.common_actions()}>
-							<MoreHorizontal class="size-4" />
-						</Button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end">
-					{#if !isArchived}
-						{#if routine.isDueOrOverdue}
-							<DropdownMenu.Item onclick={() => submitPostpone('')}>
-								<CalendarArrowUp class="size-4" />
-								{m.routines_postpone_tomorrow()}
-								<DropdownMenu.Shortcut>
-									<ShortcutHint id="routines.postpone" variant="menu" />
-								</DropdownMenu.Shortcut>
-							</DropdownMenu.Item>
-							<DropdownMenu.Item
-								onclick={() => {
-									postponeUntilDate = '';
-									postponeDialogOpen = true;
-								}}
-							>
-								<CalendarDays class="size-4" />
-								{m.todos_postpone_date()}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item onclick={() => void handleSkip()}>
-								<FastForward class="size-4" />
-								{m.routines_skip_occurrence()}
-							</DropdownMenu.Item>
-						{:else if routine.status !== 'COMPLETED_TODAY'}
-							<DropdownMenu.Item onclick={() => void handlePullToToday()}>
-								<CalendarPlus class="size-4" />
-								{m.routines_pull_today()}
-							</DropdownMenu.Item>
-						{/if}
-						{#if routine.lastCompletedDate}
-							<DropdownMenu.Item onclick={() => void handleUndoLast(false)}>
-								<Undo2 class="size-4" />
-								{m.routines_undo_last()}
-							</DropdownMenu.Item>
-						{/if}
-						<DropdownMenu.Separator />
-					{/if}
-					<DropdownMenu.Item onclick={() => (editOpen = true)}>
-						<Pencil class="size-4" />
-						{m.common_edit()}
-						<DropdownMenu.Shortcut>
-							<ShortcutHint id="workspace.edit" variant="menu" />
-						</DropdownMenu.Shortcut>
-					</DropdownMenu.Item>
 					{#if isArchived}
-						<DropdownMenu.Item onclick={() => void handleToggleArchive(false)}>
-							<ArchiveRestore class="size-4" />
-							{m.common_restore()}
-						</DropdownMenu.Item>
-					{:else}
-						<DropdownMenu.Item onclick={() => void handleToggleArchive(true)}>
-							<Archive class="size-4" />
-							{m.common_archive()}
-						</DropdownMenu.Item>
+						<Badge variant="secondary" class="h-5 px-1.5 text-xs font-normal">
+							{m.routines_archived_badge()}
+						</Badge>
+					{:else if routine.status === 'OVERDUE'}
+						<Badge
+							variant="outline"
+							class="h-5 border-amber-400/50 bg-amber-500/10 px-1.5 text-xs text-amber-700 dark:text-amber-300"
+						>
+							{m.routines_status_overdue({ days: String(routine.daysOverdue) })}
+						</Badge>
+					{:else if routine.status === 'DUE_TODAY'}
+						<Badge
+							variant="outline"
+							class="h-5 border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+						>
+							{routine.isPulledEarly ? m.routines_pulled_early() : m.routines_status_due_today()}
+						</Badge>
+					{:else if routine.status === 'COMPLETED_TODAY'}
+						<Badge
+							variant="secondary"
+							class="h-5 px-1.5 text-xs text-emerald-600 dark:text-emerald-400"
+						>
+							{m.routines_status_completed_today()}
+						</Badge>
 					{/if}
-					<DropdownMenu.Item variant="destructive" onclick={() => (deleteOpen = true)}>
-						<Trash2 class="size-4" />
-						{m.common_delete()}
-					</DropdownMenu.Item>
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
+				</div>
+
+				{#if routine.description}
+					<p class="max-w-2xl text-sm text-muted-foreground">{routine.description}</p>
+				{/if}
+
+				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+					{#each routine.groups as grp (grp.id)}
+						<span class="inline-flex items-center gap-1 font-medium text-foreground/80">
+							<Layers class="size-3 opacity-75" />
+							{grp.name}
+						</span>
+					{/each}
+
+					{#if routine.categoryName}
+						<span class="inline-flex items-center gap-1">
+							<CategoryIcon icon={routine.categoryIcon} class="size-3 opacity-75" />
+							{routine.categoryName}
+						</span>
+					{/if}
+
+					<span>{focus.label}</span>
+					<span>{formatRecurrenceLabel(routine)}</span>
+
+					<span class="inline-flex items-center gap-1 tabular-nums">
+						<Clock class="size-3 opacity-75" />
+						{m.routines_est_short({ minutes: String(routine.estimatedMinutes) })}
+					</span>
+
+					{#if routine.preferredTime}
+						<span class="tabular-nums">{routine.preferredTime}</span>
+					{:else if routine.timeSlot !== 'FLEXIBLE'}
+						<span>{slotMeta.label}</span>
+					{/if}
+
+					{#if routine.activityId && routine.activityName}
+						<a
+							href="/activities/{routine.activityId}"
+							class="inline-flex items-center gap-1 font-medium text-foreground/80 hover:text-foreground hover:underline"
+						>
+							<Link2 class="size-3 opacity-75" />
+							{routine.activityName}
+						</a>
+					{/if}
+
+					{#each routine.tags as tag (tag.id)}
+						<span class="inline-flex items-center gap-0.5 opacity-85">
+							<Hash class="size-2.5 opacity-70" />{tag.name}
+						</span>
+					{/each}
+				</div>
+			</div>
+
+			<div class="flex shrink-0 items-center gap-2">
+				{#if isArchived}
+					<Button type="button" size="sm" onclick={() => void handleToggleArchive(false)}>
+						<ArchiveRestore class="size-4" />
+						{m.common_restore()}
+					</Button>
+				{:else}
+					<Button
+						type="button"
+						size="sm"
+						disabled={completing}
+						onclick={() => void handleComplete()}
+					>
+						<Check class="size-4" />
+						{m.routines_quick_complete()}
+					</Button>
+
+					<Button
+						variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
+						size="sm"
+						class={routineTimer.isActive(routine.id)
+							? 'bg-emerald-600 text-white hover:bg-emerald-700'
+							: ''}
+						onclick={() => timerDialog.openForRoutine(routine)}
+					>
+						<Timer class="size-4" />
+						{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
+					</Button>
+				{/if}
+
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="outline" size="icon-sm" aria-label={m.common_actions()}>
+								<MoreHorizontal class="size-4" />
+							</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end">
+						<ActionMenuItems variant="dropdown" entries={headerMenuEntries} />
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
+			</div>
 		</div>
-	</div>
+	</header>
 
-	<DatePromptDialog
-		open={postponeDialogOpen}
-		title={m.routines_postpone_dialog_title({ name: routine.name })}
-		description={m.routines_postpone_dialog_desc()}
-		label={m.routines_next_due_date_label()}
-		bind:value={postponeUntilDate}
-		onSubmit={() => submitPostpone(postponeUntilDate)}
-		onClose={() => (postponeDialogOpen = false)}
-	/>
-
-	<!-- Unified KPI Strip -->
-	<div
-		class="grid grid-cols-2 divide-y divide-border/60 rounded-2xl border bg-card/40 sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-y-0"
-	>
-		<div class="p-4 sm:p-5">
-			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_last_completed()}</p>
-			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
-				{lastDoneLabel}
-			</p>
-			<p class="mt-0.5 text-xs text-muted-foreground">{routine.lastCompletedDate ?? '—'}</p>
-		</div>
-
-		<div class="p-4 sm:p-5">
-			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_next_due()}</p>
-			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
+	<section class="grid grid-cols-2 gap-x-6 gap-y-3 py-1 sm:grid-cols-4">
+		<div>
+			<p class="text-xs text-muted-foreground">{m.routines_detail_next_due()}</p>
+			<p class="mt-1 text-xl font-semibold tracking-tight tabular-nums">
 				{routine.nextDueDate}
 			</p>
-			<p class="mt-0.5 text-xs text-muted-foreground">
-				{#if routine.status === 'OVERDUE'}
-					{m.routines_status_overdue({ days: String(routine.daysOverdue) })}
-				{:else if routine.status === 'DUE_TODAY'}
-					{m.routines_status_due_today()}
-				{:else if routine.status === 'COMPLETED_TODAY'}
-					{m.routines_status_completed_today()}
-				{:else if routine.status === 'POSTPONED'}
-					{m.routines_postponed()}
-				{:else}
-					{m.routines_status_upcoming({ days: String(routine.daysUntilDue) })}
-				{/if}
+			<p class="text-xs text-muted-foreground">
+				{nextDueStatusLabel} · {lastDoneLabel}
 			</p>
 		</div>
 
-		<div class="p-4 sm:p-5">
-			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_avg_actual()}</p>
-			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
+		<div>
+			<p class="text-xs text-muted-foreground">{m.routines_detail_avg_actual()}</p>
+			<p class="mt-1 text-xl font-semibold tracking-tight tabular-nums">
 				{stats.averageDurationMinutes !== null ? `${stats.averageDurationMinutes}m` : '—'}
 			</p>
 			{#if stats.calibration?.shouldSuggest}
-				<div class="mt-1.5">
+				<div class="mt-1">
 					<DurationCalibrationHint
 						calibration={stats.calibration}
 						variant="button"
@@ -506,164 +523,195 @@
 					/>
 				</div>
 			{:else}
-				<p class="mt-0.5 text-xs text-muted-foreground">
+				<p class="text-xs text-muted-foreground tabular-nums">
 					{m.routines_detail_vs_est({ minutes: String(routine.estimatedMinutes) })}
 				</p>
 			{/if}
 		</div>
 
-		<div class="p-4 sm:p-5">
-			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_on_time_rate()}</p>
+		<div>
+			<p class="text-xs text-muted-foreground">{m.routines_detail_on_time_rate()}</p>
 			<p
-				class="mt-1.5 font-mono text-xl font-semibold tracking-tight text-emerald-600 tabular-nums dark:text-emerald-400"
+				class="mt-1 text-xl font-semibold tracking-tight text-emerald-600 tabular-nums dark:text-emerald-400"
 			>
 				{stats.onTimeRatePercent}%
 			</p>
-			<p class="mt-0.5 text-xs text-muted-foreground">
+			<p class="text-xs text-muted-foreground tabular-nums">
 				{m.routines_detail_logged_count({ count: String(stats.totalCompletions) })}
 			</p>
 		</div>
 
-		<div class="col-span-2 p-4 sm:col-span-1 sm:p-5">
-			<p class="text-xs font-medium text-muted-foreground">{m.routines_detail_streak()}</p>
-			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
+		<div>
+			<p class="text-xs text-muted-foreground">{m.routines_detail_streak()}</p>
+			<p class="mt-1 text-xl font-semibold tracking-tight tabular-nums">
 				{stats.currentStreak}d
 			</p>
-			<p class="mt-0.5 text-xs text-muted-foreground">
+			<p class="text-xs text-muted-foreground tabular-nums">
 				{m.routines_detail_best_streak({ days: String(stats.longestStreak) })}
 			</p>
 		</div>
-	</div>
+	</section>
 
-	<div class="grid items-start gap-8 {routine.checklistItems.length > 0 ? 'lg:grid-cols-12' : ''}">
+	<div class="grid items-start gap-6 {routine.checklistItems.length > 0 ? 'lg:grid-cols-12' : ''}">
 		{#if routine.checklistItems.length > 0}
-			<section class="space-y-3 rounded-2xl border bg-card/30 p-5 lg:col-span-4">
-				<h2 class="text-sm font-semibold tracking-tight">{m.routines_checklist()}</h2>
-				<ol class="divide-y divide-border/50 text-sm">
-					{#each routine.checklistItems as item, idx (item.id)}
-						<li class="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0">
-							<span
-								class="mt-0.5 w-5 shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-							>
-								{idx + 1}.
-							</span>
-							<span class="min-w-0 flex-1">{item.label}</span>
-						</li>
-					{/each}
-				</ol>
-			</section>
+			<Card.Root class="lg:col-span-4">
+				<Card.Header class="flex flex-row items-center justify-between pb-3">
+					<Card.Title class="text-sm font-semibold">{m.routines_checklist()}</Card.Title>
+					<span class="text-xs text-muted-foreground tabular-nums">
+						{routine.checklistItems.length}
+					</span>
+				</Card.Header>
+				<Card.Content>
+					<ol class="divide-y divide-border/50 text-sm">
+						{#each routine.checklistItems as item, idx (item.id)}
+							<li class="flex items-baseline gap-2.5 py-2 first:pt-0 last:pb-0">
+								<span class="w-5 shrink-0 text-xs text-muted-foreground tabular-nums">
+									{idx + 1}.
+								</span>
+								<span class="min-w-0 flex-1">{item.label}</span>
+							</li>
+						{/each}
+					</ol>
+				</Card.Content>
+			</Card.Root>
 		{/if}
 
-		<section class="min-w-0 space-y-3 {routine.checklistItems.length > 0 ? 'lg:col-span-8' : ''}">
-			<div class="flex items-center justify-between gap-2">
-				<div>
-					<h2 class="text-base font-semibold tracking-tight">{m.routines_detail_recent_title()}</h2>
-					<p class="text-sm text-muted-foreground">
-						{m.routines_detail_recent_desc()}
-					</p>
-				</div>
+		<div class="min-w-0 {routine.checklistItems.length > 0 ? 'lg:col-span-8' : ''}">
+			<ConsistencyHeatmap
+				rawCompletions={data.detail.heatmapCompletions}
+				todayStr={data.detail.todayStr}
+				routineId={routine.id}
+				showRoutineFilter={false}
+				showStats={false}
+			/>
+		</div>
+	</div>
 
-				{#if data.detail.completions.length > 0}
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onclick={() => void handleUndoLast(true)}
-					>
-						<Undo2 class="size-3.5" />
-						{m.routines_undo_last()}
-					</Button>
-				{/if}
+	<section class="flex flex-col gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-col gap-0.5">
+				<div class="flex items-center gap-2">
+					<h2 class="text-base font-semibold tracking-tight">
+						{m.routines_detail_recent_title()}
+					</h2>
+					{#if totalCompletionCount > 0}
+						<span class="text-xs text-muted-foreground tabular-nums">
+							{totalCompletionCount}
+						</span>
+					{/if}
+				</div>
+				<p class="text-xs text-muted-foreground">
+					{m.routines_detail_recent_desc()}
+				</p>
 			</div>
 
-			{#if data.detail.completions.length === 0}
-				<div
-					class="rounded-2xl border border-dashed py-10 text-center text-sm text-muted-foreground"
-				>
-					{m.routines_detail_no_completions()}
-				</div>
-			{:else}
-				<div>
-					<Table.Root>
-						<Table.Header>
+			{#if data.detail.completions.length > 0}
+				<Button type="button" variant="outline" size="xs" onclick={() => void handleUndoLast(true)}>
+					<Undo2 class="size-3.5" />
+					{m.routines_undo_last()}
+				</Button>
+			{/if}
+		</div>
+
+		{#if data.detail.completions.length === 0}
+			<div class="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
+				{m.routines_detail_no_completions()}
+			</div>
+		{:else}
+			<div>
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.routines_detail_col_completed_at()}</Table.Head>
+							<Table.Head>{m.activity_details_duration()}</Table.Head>
+							<Table.Head class="text-right">{m.common_status()}</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each displayedCompletions as comp (comp.id)}
+							{@const delta =
+								comp.actualDurationSeconds !== null
+									? comp.actualDurationSeconds - routine.estimatedMinutes * 60
+									: null}
 							<Table.Row>
-								<Table.Head>{m.routines_detail_col_completed_at()}</Table.Head>
-								<Table.Head>{m.activity_details_duration()}</Table.Head>
-								<Table.Head>{m.routines_detail_col_delta()}</Table.Head>
-								<Table.Head>{m.common_status()}</Table.Head>
-								<Table.Head class="hidden md:table-cell">{m.common_notes()}</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each displayedCompletions as comp (comp.id)}
-								{@const delta =
-									comp.actualDurationSeconds !== null
-										? comp.actualDurationSeconds - routine.estimatedMinutes * 60
-										: null}
-								<Table.Row>
-									<Table.Cell class="font-mono tabular-nums">
-										{formatDateTime(comp.completedAt)}
-									</Table.Cell>
-									<Table.Cell class="font-mono tabular-nums">
-										{comp.actualDurationSeconds !== null
-											? formatDuration(comp.actualDurationSeconds, { showSeconds: true })
-											: `~${routine.estimatedMinutes}m`}
-									</Table.Cell>
-									<Table.Cell class="font-mono tabular-nums">
+								<Table.Cell class="py-3">
+									<div class="flex flex-col gap-0.5">
+										<span class="text-sm tabular-nums">
+											{formatDateTime(comp.completedAt)}
+										</span>
+										{#if comp.notes}
+											<span class="line-clamp-1 max-w-md text-xs text-muted-foreground">
+												{comp.notes}
+											</span>
+										{/if}
+									</div>
+								</Table.Cell>
+								<Table.Cell class="py-3 tabular-nums">
+									<div class="flex flex-wrap items-baseline gap-1.5">
+										<span class="text-sm font-medium">
+											{comp.actualDurationSeconds !== null
+												? formatDuration(comp.actualDurationSeconds, { showSeconds: true })
+												: `~${routine.estimatedMinutes}m`}
+										</span>
 										{#if delta !== null}
 											<span
-												class={delta <= 0
+												class="text-xs {delta <= 0
 													? 'text-emerald-600 dark:text-emerald-400'
-													: 'text-amber-600 dark:text-amber-400'}
+													: 'text-amber-600 dark:text-amber-400'}"
 											>
 												{formatDeltaSeconds(delta)}
 											</span>
-										{:else}
-											<span class="text-muted-foreground">—</span>
 										{/if}
-									</Table.Cell>
-									<Table.Cell>
-										{#if comp.onTime}
-											<Badge variant="secondary" class="text-emerald-600 dark:text-emerald-400">
-												{m.routines_detail_status_on_time()}
-											</Badge>
-										{:else}
-											<Badge
-												variant="outline"
-												class="border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-											>
-												{m.routines_detail_status_late()}
-											</Badge>
-										{/if}
-									</Table.Cell>
-									<Table.Cell class="hidden max-w-72 truncate text-muted-foreground md:table-cell">
-										{comp.notes ?? '—'}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+									</div>
+								</Table.Cell>
+								<Table.Cell class="py-3 text-right">
+									{#if comp.onTime}
+										<span class="text-xs text-muted-foreground">
+											{m.routines_detail_status_on_time()}
+										</span>
+									{:else}
+										<Badge
+											variant="outline"
+											class="h-5 border-amber-400/50 bg-amber-500/10 px-1.5 text-xs text-amber-700 dark:text-amber-300"
+										>
+											{m.routines_detail_status_late()}
+										</Badge>
+									{/if}
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
 
-					{#if hasMoreCompletions}
-						<div class="flex justify-center border-t border-border/60 py-3">
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={loadingMoreCompletions}
-								onclick={() => void loadMoreCompletions()}
-							>
-								{loadingMoreCompletions
-									? m.common_loading()
-									: m.activity_details_load_more({ count: String(remainingCompletionsCount) })}
-							</Button>
-						</div>
-					{/if}
-				</div>
-			{/if}
-		</section>
-	</div>
+				{#if hasMoreCompletions}
+					<div class="flex justify-center py-3">
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							disabled={loadingMoreCompletions}
+							onclick={() => void loadMoreCompletions()}
+						>
+							{loadingMoreCompletions
+								? m.common_loading()
+								: m.activity_details_load_more({ count: String(remainingCompletionsCount) })}
+						</Button>
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</section>
 </div>
+
+<DatePromptDialog
+	open={postponeDialogOpen}
+	title={m.routines_postpone_dialog_title({ name: routine.name })}
+	description={m.routines_postpone_dialog_desc()}
+	label={m.routines_next_due_date_label()}
+	bind:value={postponeUntilDate}
+	onSubmit={() => submitPostpone(postponeUntilDate)}
+	onClose={() => (postponeDialogOpen = false)}
+/>
 
 <RoutineFormDialog
 	bind:open={editOpen}

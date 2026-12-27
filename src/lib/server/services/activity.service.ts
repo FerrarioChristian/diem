@@ -69,6 +69,7 @@ export interface ActivityDetailView {
 	categoryId: string | null;
 	categoryName: string | null;
 	categoryColor: string;
+	categoryIcon: string;
 	focusLevel: FocusLevel;
 	defaultEstimatedMinutes: number | null;
 	isFavorite: boolean;
@@ -220,6 +221,7 @@ export async function getActivityDetails(
 			categoryId: activities.categoryId,
 			categoryName: categories.name,
 			categoryColor: categories.color,
+			categoryIcon: categories.icon,
 			focusLevel: activities.focusLevel,
 			defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
 			isFavorite: activities.isFavorite,
@@ -324,6 +326,7 @@ export async function getActivityDetails(
 		categoryId: act.categoryId,
 		categoryName: act.categoryName,
 		categoryColor: act.categoryColor ?? 'slate',
+		categoryIcon: act.categoryIcon ?? 'folder',
 		focusLevel: act.focusLevel,
 		defaultEstimatedMinutes: act.defaultEstimatedMinutes,
 		isFavorite: act.isFavorite,

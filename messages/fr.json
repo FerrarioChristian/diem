@@ -1278,5 +1278,10 @@
 	"form_error_token_not_found_or_revoked": "Jeton introuvable ou déjà révoqué",
 	"form_error_token_name_required": "Le nom du jeton est requis",
 	"form_error_token_name_too_long": "Le nom du jeton est trop long",
-	"form_error_token_scope_required": "Sélectionnez au moins une portée"
+	"form_error_token_scope_required": "Sélectionnez au moins une portée",
+	"activity_details_all_time": "Depuis le début",
+	"activity_details_sessions_count": "{count} sessions",
+	"activity_details_col_session": "Session",
+	"todos_options_toggle": "Détails",
+	"routines_steps_count": "{count} étapes"
 }

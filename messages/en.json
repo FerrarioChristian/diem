@@ -1278,5 +1278,10 @@
 	"form_error_token_not_found_or_revoked": "Token not found or already revoked",
 	"form_error_token_name_required": "Token name is required",
 	"form_error_token_name_too_long": "Token name is too long",
-	"form_error_token_scope_required": "Select at least one scope"
+	"form_error_token_scope_required": "Select at least one scope",
+	"activity_details_all_time": "All Time",
+	"activity_details_sessions_count": "{count} sessions",
+	"activity_details_col_session": "Session",
+	"todos_options_toggle": "Details",
+	"routines_steps_count": "{count} steps"
 }

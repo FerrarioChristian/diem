@@ -1278,5 +1278,10 @@
 	"form_error_token_not_found_or_revoked": "Token no encontrado o ya revocado",
 	"form_error_token_name_required": "El nombre del token es obligatorio",
 	"form_error_token_name_too_long": "El nombre del token es demasiado largo",
-	"form_error_token_scope_required": "Selecciona al menos un ámbito"
+	"form_error_token_scope_required": "Selecciona al menos un ámbito",
+	"activity_details_all_time": "Histórico",
+	"activity_details_sessions_count": "{count} sesiones",
+	"activity_details_col_session": "Sesión",
+	"todos_options_toggle": "Detalles",
+	"routines_steps_count": "{count} pasos"
 }

@@ -646,6 +646,7 @@ export async function getRoutineDetails(
 			linkedActivitySessionId: c.linkedActivitySessionId
 		})),
 		hasMoreCompletions: totalCompletions > completionRows.length,
+		heatmapCompletions: heatmapRows,
 		stats: {
 			totalCompletions,
 			onTimeRatePercent:

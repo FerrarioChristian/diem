@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
 	import Check from '@lucide/svelte/icons/check';
@@ -14,6 +15,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import { toast } from 'svelte-sonner';
+	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -25,10 +27,11 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import DatePicker from '#lib/components/shared/DatePicker.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import TimePicker from '#lib/components/shared/TimePicker.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
@@ -42,7 +45,7 @@
 	} from '#lib/ui/focus.js';
 	import { formatDuration } from '#lib/utils/duration.js';
 	import { addDays } from '#lib/utils/date.js';
-	import { formatLocalizedDateTime } from '#lib/utils/i18n.js';
+	import { formatLocalizedDateTime, getIntlLocale } from '#lib/utils/i18n.js';
 	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { TodoPriority } from '#lib/server/db/schema.js';
@@ -195,6 +198,32 @@
 		return formatLocalizedDateTime(iso);
 	}
 
+	function formatTimeOnly(iso: string): string {
+		return new Intl.DateTimeFormat(getIntlLocale(), {
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		}).format(new Date(iso));
+	}
+
+	function isSameLocalDay(aIso: string, bIso: string): boolean {
+		const a = new Date(aIso);
+		const b = new Date(bIso);
+		return (
+			a.getFullYear() === b.getFullYear() &&
+			a.getMonth() === b.getMonth() &&
+			a.getDate() === b.getDate()
+		);
+	}
+
+	function formatSessionSpan(startAt: string, endAt: string | null): string {
+		const startLabel = formatDateTime(startAt);
+		if (!endAt) return startLabel;
+		return isSameLocalDay(startAt, endAt)
+			? `${startLabel} – ${formatTimeOnly(endAt)}`
+			: `${startLabel} – ${formatDateTime(endAt)}`;
+	}
+
 	let toggling = $state(false);
 
 	async function requestToggle() {
@@ -225,6 +254,42 @@
 			toggling = false;
 		}
 	}
+
+	const headerMenuEntries = $derived.by<ActionMenuInput[]>(() => [
+		{
+			label: todo.status === 'DONE' ? m.todos_reopen_btn() : m.todos_mark_done(),
+			icon: todo.status === 'DONE' ? RotateCcw : Check,
+			iconClass: todo.status === 'DONE' ? '' : 'text-emerald-600',
+			shortcut: 'today.complete',
+			onSelect: () => void requestToggle()
+		},
+		...(todo.status !== 'DONE'
+			? [
+					{
+						label: m.routines_postpone_tomorrow(),
+						icon: CalendarArrowUp,
+						shortcut: 'today.postponeTomorrow' as const,
+						onSelect: () => void rescheduleTo(addDays(data.todayStr, 1), true)
+					},
+					{
+						label: m.todos_postpone_date(),
+						icon: CalendarDays,
+						shortcut: 'today.postponeDate' as const,
+						onSelect: () => {
+							postponeUntilDate = todo.plannedDate ?? '';
+							postponeDialogOpen = true;
+						}
+					}
+				]
+			: []),
+		{ type: 'separator' },
+		{
+			label: m.common_delete(),
+			icon: Trash2,
+			variant: 'destructive',
+			onSelect: () => (deleteOpen = true)
+		}
+	]);
 
 	useShortcuts({
 		'today.complete': requestToggle,
@@ -263,464 +328,435 @@
 	<title>{todo.title} · {todo.activityName} · {m.app_name()}</title>
 </svelte:head>
 
-<div class="space-y-8">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div class="flex min-w-0 flex-1 items-start gap-3">
-			<Checkbox
-				checked={todo.status === 'DONE'}
-				disabled={toggling}
-				onCheckedChange={requestToggle}
-				class="mt-1.5"
-			/>
-			<div class="min-w-0 space-y-1.5">
-				<div class="flex flex-wrap items-center gap-2">
-					<h1
-						class="text-2xl font-semibold tracking-tight {todo.status === 'DONE'
-							? 'text-muted-foreground line-through'
-							: ''}"
-					>
-						{todo.title}
-					</h1>
-					<Badge variant="outline" class="gap-1.5 font-normal {focus.badgeClass}">
-						<span class="size-1.5 rounded-full {focus.dotClass}"></span>
-						{focus.label}
-					</Badge>
-					{#if todo.priority === 'HIGH'}
-						<Badge
-							variant="outline"
-							class="gap-1 border-amber-500/40 bg-amber-500/10 font-normal text-amber-700 dark:text-amber-300"
-						>
-							<Flag class="size-3" />
-							{m.todos_priority_high()}
-						</Badge>
-					{:else if todo.priority === 'LOW'}
-						<Badge variant="outline" class="font-normal text-muted-foreground">
-							{m.todos_priority_low()}
-						</Badge>
-					{/if}
-					{#if todo.dueDate}
-						{@const isDueOverdue = todo.status !== 'DONE' && todo.dueDate < data.todayStr}
-						<Badge
-							variant={isDueOverdue ? 'destructive' : 'outline'}
-							class="font-mono font-normal tabular-nums"
-						>
-							{m.todos_due_short({ date: todo.dueDate })}
-						</Badge>
-					{/if}
-					{#if todo.status === 'DONE'}
-						<Badge variant="secondary">{m.todos_status_done()}</Badge>
-					{/if}
-				</div>
-				<p class="text-sm text-muted-foreground">
-					{m.todos_part_of()}
-					<a
-						href="/activities/{todo.activityId}"
-						class="font-medium text-foreground hover:underline"
-					>
-						{todo.activityName}
-					</a>
-					{#if todo.categoryName}
-						· {todo.categoryName}
-					{/if}
-				</p>
-			</div>
-		</div>
-
-		<div class="flex shrink-0 items-center gap-2">
-			{#if isTrackingNow}
-				<Button
-					variant="destructive"
-					size="sm"
-					disabled={timerFlow.busy}
-					onclick={() => timerFlow.requestStopByActivityId(todo.activityId, todo.activityName)}
-				>
-					<Square class="size-3.5 fill-current" />
-					{m.activities_stop()}
-				</Button>
-			{:else if todo.status !== 'DONE'}
-				<Button
-					size="sm"
-					disabled={timerFlow.busy}
-					onclick={() =>
-						timerDialog.openForActivity({
-							activityId: todo.activityId,
-							title: todo.activityName,
-							focusLevel: todo.focusLevel,
-							preselectedTodoId: todo.id,
-							defaultMinutes: todo.estimatedMinutes ?? 25
-						})}
-				>
-					<Play class="size-3.5" />
-					{m.routines_timer()}
-				</Button>
-			{/if}
-
-			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline" size="icon-sm" aria-label={m.common_actions()}>
-							<MoreHorizontal class="size-4" />
-						</Button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end">
-					<DropdownMenu.Item onclick={() => void requestToggle()}>
-						{#if todo.status === 'DONE'}
-							<RotateCcw class="size-4" />
-							{m.todos_reopen_btn()}
-						{:else}
-							<Check class="size-4 text-emerald-600" />
-							{m.todos_mark_done()}
-						{/if}
-						<DropdownMenu.Shortcut>
-							<ShortcutHint id="today.complete" variant="menu" />
-						</DropdownMenu.Shortcut>
-					</DropdownMenu.Item>
-					{#if todo.status !== 'DONE'}
-						<DropdownMenu.Item onclick={() => rescheduleTo(addDays(data.todayStr, 1), true)}>
-							<CalendarArrowUp class="size-4" />
-							{m.routines_postpone_tomorrow()}
-							<DropdownMenu.Shortcut>
-								<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-							</DropdownMenu.Shortcut>
-						</DropdownMenu.Item>
-						<DropdownMenu.Item
-							onclick={() => {
-								postponeUntilDate = todo.plannedDate ?? '';
-								postponeDialogOpen = true;
-							}}
-						>
-							<CalendarDays class="size-4" />
-							{m.todos_postpone_date()}
-							<DropdownMenu.Shortcut>
-								<ShortcutHint id="today.postponeDate" variant="menu" />
-							</DropdownMenu.Shortcut>
-						</DropdownMenu.Item>
-					{/if}
-					<DropdownMenu.Separator />
-					<DropdownMenu.Item variant="destructive" onclick={() => (deleteOpen = true)}>
-						<Trash2 class="size-4" />
-						{m.common_delete()}
-					</DropdownMenu.Item>
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
-		</div>
-	</div>
-
-	<div class="grid items-start gap-8 lg:grid-cols-12">
-		<!-- Left: Clean elevated editor surface -->
-		<form
-			method="POST"
-			action="?/update"
-			use:enhance={() => {
-				saving = true;
-				return async ({ result, update }) => {
-					saving = false;
-					if (result.type === 'success') {
-						toast(m.todos_saved_toast());
-					} else if (result.type === 'failure') {
-						toast.error(String(result.data?.error ?? m.todos_save_error()));
-					}
-					await update({ reset: false });
-				};
-			}}
-			class="space-y-5 rounded-2xl border bg-card/30 p-5 sm:p-6 lg:col-span-8"
+<div class="flex flex-col gap-6">
+	<header class="flex flex-col gap-3">
+		<a
+			href="/activities/{todo.activityId}"
+			class="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
 		>
-			<input type="hidden" name="timeSlot" value={timeSlot} />
-			<input type="hidden" name="priority" value={priority} />
-			<input
-				type="hidden"
-				name="focusLevelOverride"
-				value={focusLevelOverride === '__inherit__' ? '' : focusLevelOverride}
-			/>
+			<ArrowLeft class="size-3.5" />
+			{todo.activityName}
+		</a>
 
-			<div class="space-y-1.5">
-				<Label for="td-title">{m.common_title()}</Label>
-				<Input id="td-title" name="title" required maxlength={180} bind:value={title} />
-			</div>
-
-			<div class="space-y-1.5">
-				<Label for="td-notes">{m.common_notes()}</Label>
-				<Textarea
-					id="td-notes"
-					name="notes"
-					rows={6}
-					maxlength={1000}
-					bind:value={notes}
-					placeholder={m.todos_notes_placeholder()}
+		<div class="flex flex-wrap items-start justify-between gap-4">
+			<div class="flex min-w-0 flex-1 items-start gap-3">
+				<Checkbox
+					checked={todo.status === 'DONE'}
+					disabled={toggling}
+					onCheckedChange={requestToggle}
+					class="mt-1"
 				/>
-			</div>
+				<div class="flex min-w-0 flex-1 flex-col gap-1.5">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="size-2.5 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
+						></span>
+						<h1
+							class="text-2xl font-semibold tracking-tight {todo.status === 'DONE'
+								? 'text-muted-foreground line-through'
+								: ''}"
+						>
+							{todo.title}
+						</h1>
+						{#if todo.priority === 'HIGH'}
+							<Flag class="size-3.5 shrink-0 text-amber-500" aria-label={m.todos_priority_high()} />
+						{/if}
+						{#if todo.status === 'DONE'}
+							<Badge variant="secondary" class="h-5 px-1.5 text-xs font-normal">
+								{m.todos_status_done()}
+							</Badge>
+						{/if}
+					</div>
 
-			<Separator class="my-1" />
-
-			<div class="grid gap-4 sm:grid-cols-3">
-				<div class="space-y-1.5">
-					<Label for="td-est">{m.todos_estimated_minutes_label()}</Label>
-					<Input
-						id="td-est"
-						name="estimatedMinutes"
-						type="number"
-						min={1}
-						max={720}
-						placeholder={m.todos_estimated_placeholder()}
-						bind:value={estimatedMinutes}
-					/>
-				</div>
-
-				<div class="space-y-1.5">
-					<Label for="td-priority">{m.todos_priority_label()}</Label>
-					<Select.Root type="single" bind:value={priority}>
-						<Select.Trigger id="td-priority" class="w-full">
-							<span data-slot="select-value">{PRIORITY_LABELS[priority]}</span>
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								<Select.Item value="HIGH" label={m.todos_priority_high()} />
-								<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
-								<Select.Item value="LOW" label={m.todos_priority_low()} />
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
-				</div>
-
-				<div class="space-y-1.5">
-					<Label for="td-focus">{m.focus_level()}</Label>
-					<Select.Root type="single" bind:value={focusLevelOverride}>
-						<Select.Trigger id="td-focus" class="w-full">
-							<span data-slot="select-value">{focusSelectLabel}</span>
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								<Select.Item
-									value="__inherit__"
-									label={m.todos_focus_inherit({ level: inheritedMeta.label })}
-								/>
-								{#each FOCUS_LEVELS as lvl (lvl)}
-									<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-										<span class="flex items-center gap-2">
-											<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-											{FOCUS_LEVEL_META[lvl].label}
-										</span>
-									</Select.Item>
-								{/each}
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+						<span>{focus.label}</span>
+						{#if todo.categoryName}
+							<span>{todo.categoryName}</span>
+						{/if}
+						{#if todo.priority !== 'NORMAL'}
+							<span>{PRIORITY_LABELS[todo.priority]}</span>
+						{/if}
+						{#if todo.dueDate}
+							{@const isDueOverdue = todo.status !== 'DONE' && todo.dueDate < data.todayStr}
+							<span class="tabular-nums {isDueOverdue ? 'font-medium text-destructive' : ''}">
+								{m.todos_due_short({ date: todo.dueDate })}
+							</span>
+						{/if}
+					</div>
 				</div>
 			</div>
 
-			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-				<div class="space-y-1.5">
-					<Label for="td-date">{m.session_wrap_planned_date()}</Label>
-					<DatePicker
-						id="td-date"
-						name="plannedDate"
-						bind:value={plannedDate}
-						placeholder={m.common_pick_date()}
-						class="w-full"
-					/>
-				</div>
-
-				<div class="space-y-1.5">
-					<Label for="td-due">{m.todos_due_date_label()}</Label>
-					<DatePicker
-						id="td-due"
-						name="dueDate"
-						bind:value={dueDate}
-						placeholder={m.common_pick_date()}
-						class="w-full"
-					/>
-				</div>
-
-				<div class="space-y-1.5">
-					<Label for="td-slot">{m.time_slot()}</Label>
-					<Select.Root type="single" bind:value={timeSlot}>
-						<Select.Trigger id="td-slot" class="w-full">
-							<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								{#each TIME_SLOTS as slot (slot)}
-									<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-								{/each}
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
-				</div>
-
-				<div class="space-y-1.5">
-					<Label for="td-time">{m.preferred_time()}</Label>
-					<TimePicker
-						id="td-time"
-						name="preferredTime"
-						bind:value={preferredTime}
-						placeholder={m.common_optional()}
-						class="w-full"
-					/>
-				</div>
-			</div>
-
-			<div class="flex justify-end border-t border-border/50 pt-4">
-				<Button type="submit" disabled={saving}>
-					<Save class="size-4" />
-					{m.common_save()}
-				</Button>
-			</div>
-		</form>
-
-		<!-- Right: Tracked time progress & metadata panel -->
-		<aside class="space-y-5 rounded-2xl border bg-card/40 p-5 lg:col-span-4">
-			<div class="space-y-3">
-				<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-					{m.todos_time_progress()}
-				</h2>
-				<div class="flex items-baseline justify-between gap-2">
-					<p class="font-mono text-3xl font-semibold tracking-tight tabular-nums">
-						{formatDuration(todo.trackedSeconds)}
-					</p>
-					{#if todo.estimatedMinutes}
-						<span class="font-mono text-xs text-muted-foreground tabular-nums">
-							{m.todos_of_estimated({
-								duration: formatDuration(todo.estimatedMinutes * 60),
-								percent: String(progressPercent)
+			<div class="flex shrink-0 items-center gap-2">
+				{#if isTrackingNow}
+					<Button
+						variant="destructive"
+						size="sm"
+						disabled={timerFlow.busy}
+						onclick={() => timerFlow.requestStopByActivityId(todo.activityId, todo.activityName)}
+					>
+						<Square class="size-3.5 fill-current" />
+						{m.activities_stop()}
+					</Button>
+				{:else if todo.status !== 'DONE'}
+					<Button
+						size="sm"
+						disabled={timerFlow.busy}
+						onclick={() =>
+							timerDialog.openForActivity({
+								activityId: todo.activityId,
+								title: todo.activityName,
+								focusLevel: todo.focusLevel,
+								preselectedTodoId: todo.id,
+								defaultMinutes: todo.estimatedMinutes ?? 25
 							})}
-						</span>
-					{/if}
-				</div>
-				{#if todo.estimatedMinutes}
-					<Progress value={progressPercent} />
+					>
+						<Play class="size-3.5" />
+						{m.routines_timer()}
+					</Button>
 				{/if}
-				<p class="text-xs text-muted-foreground">
-					{sessions.length === 1
-						? m.todos_sessions_linked_one()
-						: m.todos_sessions_linked_many({ count: String(sessions.length) })}
-				</p>
+
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="outline" size="icon-sm" aria-label={m.common_actions()}>
+								<MoreHorizontal class="size-4" />
+							</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end">
+						<ActionMenuItems variant="dropdown" entries={headerMenuEntries} />
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
 			</div>
+		</div>
+	</header>
 
-			<Separator />
+	<div class="grid items-start gap-6 lg:grid-cols-12">
+		<Card.Root class="lg:col-span-8">
+			<Card.Content>
+				<form
+					method="POST"
+					action="?/update"
+					use:enhance={() => {
+						saving = true;
+						return async ({ result, update }) => {
+							saving = false;
+							if (result.type === 'success') {
+								toast(m.todos_saved_toast());
+							} else if (result.type === 'failure') {
+								toast.error(String(result.data?.error ?? m.todos_save_error()));
+							}
+							await update({ reset: false });
+						};
+					}}
+					class="flex flex-col gap-5"
+				>
+					<input type="hidden" name="timeSlot" value={timeSlot} />
+					<input type="hidden" name="priority" value={priority} />
+					<input
+						type="hidden"
+						name="focusLevelOverride"
+						value={focusLevelOverride === '__inherit__' ? '' : focusLevelOverride}
+					/>
 
-			<div class="space-y-3">
-				<div class="flex items-center justify-between gap-2">
-					<h2 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-						{m.routines_checklist()}
-					</h2>
+					<div class="flex flex-col gap-1.5">
+						<Label for="td-title">{m.common_title()}</Label>
+						<Input id="td-title" name="title" required maxlength={180} bind:value={title} />
+					</div>
+
+					<div class="flex flex-col gap-1.5">
+						<Label for="td-notes">{m.common_notes()}</Label>
+						<Textarea
+							id="td-notes"
+							name="notes"
+							rows={5}
+							maxlength={1000}
+							bind:value={notes}
+							placeholder={m.todos_notes_placeholder()}
+						/>
+					</div>
+
+					<div class="grid gap-4 pt-1 sm:grid-cols-3">
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-est">{m.todos_estimated_minutes_label()}</Label>
+							<Input
+								id="td-est"
+								name="estimatedMinutes"
+								type="number"
+								min={1}
+								max={720}
+								placeholder={m.todos_estimated_placeholder()}
+								bind:value={estimatedMinutes}
+							/>
+						</div>
+
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-priority">{m.todos_priority_label()}</Label>
+							<Select.Root type="single" bind:value={priority}>
+								<Select.Trigger id="td-priority" class="w-full">
+									<span data-slot="select-value">{PRIORITY_LABELS[priority]}</span>
+								</Select.Trigger>
+								<Select.Content>
+									<Select.Group>
+										<Select.Item value="HIGH" label={m.todos_priority_high()} />
+										<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+										<Select.Item value="LOW" label={m.todos_priority_low()} />
+									</Select.Group>
+								</Select.Content>
+							</Select.Root>
+						</div>
+
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-focus">{m.focus_level()}</Label>
+							<Select.Root type="single" bind:value={focusLevelOverride}>
+								<Select.Trigger id="td-focus" class="w-full">
+									<span data-slot="select-value">{focusSelectLabel}</span>
+								</Select.Trigger>
+								<Select.Content>
+									<Select.Group>
+										<Select.Item
+											value="__inherit__"
+											label={m.todos_focus_inherit({ level: inheritedMeta.label })}
+										/>
+										{#each FOCUS_LEVELS as lvl (lvl)}
+											<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+												<span class="flex items-center gap-2">
+													<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+													{FOCUS_LEVEL_META[lvl].label}
+												</span>
+											</Select.Item>
+										{/each}
+									</Select.Group>
+								</Select.Content>
+							</Select.Root>
+						</div>
+					</div>
+
+					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-date">{m.session_wrap_planned_date()}</Label>
+							<DatePicker
+								id="td-date"
+								name="plannedDate"
+								bind:value={plannedDate}
+								placeholder={m.common_pick_date()}
+								class="w-full"
+							/>
+						</div>
+
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-due">{m.todos_due_date_label()}</Label>
+							<DatePicker
+								id="td-due"
+								name="dueDate"
+								bind:value={dueDate}
+								placeholder={m.common_pick_date()}
+								class="w-full"
+							/>
+						</div>
+
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-slot">{m.time_slot()}</Label>
+							<Select.Root type="single" bind:value={timeSlot}>
+								<Select.Trigger id="td-slot" class="w-full">
+									<span data-slot="select-value">{TIME_SLOT_META[timeSlot].label}</span>
+								</Select.Trigger>
+								<Select.Content>
+									<Select.Group>
+										{#each TIME_SLOTS as slot (slot)}
+											<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
+										{/each}
+									</Select.Group>
+								</Select.Content>
+							</Select.Root>
+						</div>
+
+						<div class="flex flex-col gap-1.5">
+							<Label for="td-time">{m.preferred_time()}</Label>
+							<TimePicker
+								id="td-time"
+								name="preferredTime"
+								bind:value={preferredTime}
+								placeholder={m.common_optional()}
+								class="w-full"
+							/>
+						</div>
+					</div>
+
+					<div class="flex justify-end pt-2">
+						<Button type="submit" size="sm" disabled={saving}>
+							<Save class="size-3.5" />
+							{m.common_save()}
+						</Button>
+					</div>
+				</form>
+			</Card.Content>
+		</Card.Root>
+
+		<div class="flex flex-col gap-4 lg:col-span-4">
+			<Card.Root>
+				<Card.Header class="pb-2">
+					<Card.Title class="text-sm font-semibold">{m.todos_time_progress()}</Card.Title>
+				</Card.Header>
+				<Card.Content class="flex flex-col gap-2.5">
+					<div class="flex items-baseline justify-between gap-2 tabular-nums">
+						<p class="text-2xl font-semibold tracking-tight">
+							{formatDuration(todo.trackedSeconds)}
+						</p>
+						{#if todo.estimatedMinutes}
+							<span class="text-xs text-muted-foreground">
+								{m.todos_of_estimated({
+									duration: formatDuration(todo.estimatedMinutes * 60),
+									percent: String(progressPercent)
+								})}
+							</span>
+						{/if}
+					</div>
+					{#if todo.estimatedMinutes}
+						<Progress value={progressPercent} />
+					{/if}
+					<p class="text-xs text-muted-foreground tabular-nums">
+						{sessions.length === 1
+							? m.todos_sessions_linked_one()
+							: m.todos_sessions_linked_many({ count: String(sessions.length) })}
+					</p>
+					<div class="flex flex-col gap-1 pt-2 text-xs text-muted-foreground">
+						<div class="flex items-center justify-between gap-2">
+							<span>{m.todos_meta_created()}</span>
+							<span class="tabular-nums">{formatDateTime(todo.createdAt)}</span>
+						</div>
+						{#if todo.completedAt}
+							<div class="flex items-center justify-between gap-2">
+								<span>{m.todos_meta_completed()}</span>
+								<span class="tabular-nums">{formatDateTime(todo.completedAt)}</span>
+							</div>
+						{/if}
+					</div>
+				</Card.Content>
+			</Card.Root>
+
+			<Card.Root>
+				<Card.Header class="flex flex-row items-center justify-between pb-2">
+					<Card.Title class="text-sm font-semibold">{m.routines_checklist()}</Card.Title>
 					{#if todo.checklistItems.length > 0}
-						<span class="font-mono text-xs text-muted-foreground tabular-nums">
+						<span class="text-xs text-muted-foreground tabular-nums">
 							{todo.checklistItems.filter((c) => c.completed).length}/{todo.checklistItems.length}
 						</span>
 					{/if}
-				</div>
-
-				{#if todo.checklistItems.length > 0}
-					<div class="space-y-1.5">
-						{#each todo.checklistItems as step (step.id)}
-							<div class="group flex items-center justify-between gap-2 text-sm">
-								<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-									<Checkbox
-										checked={step.completed}
+				</Card.Header>
+				<Card.Content class="flex flex-col gap-3">
+					{#if todo.checklistItems.length > 0}
+						<div class="flex flex-col gap-1.5">
+							{#each todo.checklistItems as step (step.id)}
+								<div class="group flex items-center justify-between gap-2 text-sm">
+									<label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+										<Checkbox
+											checked={step.completed}
+											disabled={checklistBusy}
+											onCheckedChange={(v) => void handleToggleStep(step.id, Boolean(v))}
+										/>
+										<span
+											class="truncate {step.completed ? 'text-muted-foreground line-through' : ''}"
+										>
+											{step.label}
+										</span>
+									</label>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
 										disabled={checklistBusy}
-										onCheckedChange={(v) => void handleToggleStep(step.id, Boolean(v))}
-									/>
-									<span
-										class="truncate {step.completed ? 'text-muted-foreground line-through' : ''}"
+										class="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+										onclick={() => void handleRemoveStep(step.id)}
+										aria-label={m.common_delete()}
 									>
-										{step.label}
-									</span>
-								</label>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									disabled={checklistBusy}
-									class="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
-									onclick={() => void handleRemoveStep(step.id)}
-									aria-label={m.common_delete()}
-								>
-									<X class="size-3" />
-								</Button>
-							</div>
-						{/each}
+										<X class="size-3" />
+									</Button>
+								</div>
+							{/each}
+						</div>
+					{/if}
+
+					<div class="flex items-center gap-1.5">
+						<Input
+							bind:value={newStepLabel}
+							maxlength={160}
+							placeholder={m.todos_checklist_placeholder()}
+							class="h-8 text-xs"
+							onkeydown={(e) => {
+								if (e.key === 'Enter') {
+									e.preventDefault();
+									void handleAddStep();
+								}
+							}}
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon-sm"
+							disabled={checklistBusy || !newStepLabel.trim()}
+							onclick={() => void handleAddStep()}
+							aria-label={m.common_add()}
+						>
+							<Plus class="size-3.5" />
+						</Button>
 					</div>
-				{/if}
-
-				<div class="flex items-center gap-1.5">
-					<Input
-						bind:value={newStepLabel}
-						maxlength={160}
-						placeholder={m.todos_checklist_placeholder()}
-						class="h-8 text-xs"
-						onkeydown={(e) => {
-							if (e.key === 'Enter') {
-								e.preventDefault();
-								void handleAddStep();
-							}
-						}}
-					/>
-					<Button
-						type="button"
-						variant="outline"
-						size="icon-sm"
-						disabled={checklistBusy || !newStepLabel.trim()}
-						onclick={() => void handleAddStep()}
-						aria-label={m.common_add()}
-					>
-						<Plus class="size-3.5" />
-					</Button>
-				</div>
-			</div>
-
-			<Separator />
-
-			<div class="space-y-2.5 text-xs text-muted-foreground">
-				<div class="flex items-center justify-between gap-2">
-					<span>{m.todos_meta_created()}</span>
-					<span class="font-mono tabular-nums">{formatDateTime(todo.createdAt)}</span>
-				</div>
-				{#if todo.completedAt}
-					<div class="flex items-center justify-between gap-2">
-						<span>{m.todos_meta_completed()}</span>
-						<span class="font-mono tabular-nums">{formatDateTime(todo.completedAt)}</span>
-					</div>
-				{/if}
-			</div>
-		</aside>
+				</Card.Content>
+			</Card.Root>
+		</div>
 	</div>
 
-	<section class="space-y-3">
-		<h2 class="text-base font-semibold tracking-tight">{m.todos_linked_sessions_title()}</h2>
+	<section class="flex flex-col gap-3">
+		<div class="flex items-center gap-2">
+			<h2 class="text-base font-semibold tracking-tight">{m.todos_linked_sessions_title()}</h2>
+			{#if sessions.length > 0}
+				<span class="text-xs text-muted-foreground tabular-nums">{sessions.length}</span>
+			{/if}
+		</div>
 		{#if sessions.length === 0}
-			<p class="py-8 text-center text-sm text-muted-foreground">
+			<div class="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">
 				{m.todos_linked_sessions_empty()}
-			</p>
-		{:else}
-			<div>
-				<Table.Root>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.todos_col_start()}</Table.Head>
-							<Table.Head>{m.todos_col_end()}</Table.Head>
-							<Table.Head>{m.activity_details_duration()}</Table.Head>
-							<Table.Head class="hidden sm:table-cell">{m.common_notes()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each sessions as s (s.id)}
-							<Table.Row>
-								<Table.Cell class="font-mono tabular-nums">{formatDateTime(s.startAt)}</Table.Cell>
-								<Table.Cell class="font-mono tabular-nums">
-									{s.endAt ? formatDateTime(s.endAt) : m.activity_details_running()}
-								</Table.Cell>
-								<Table.Cell class="font-mono font-medium tabular-nums">
-									{formatDuration(s.durationSeconds)}
-								</Table.Cell>
-								<Table.Cell class="hidden max-w-80 truncate text-muted-foreground sm:table-cell">
-									{s.notes ?? '—'}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
 			</div>
+		{:else}
+			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>{m.activity_details_col_session()}</Table.Head>
+						<Table.Head class="text-right">{m.activity_details_duration()}</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each sessions as s (s.id)}
+						<Table.Row>
+							<Table.Cell class="py-3">
+								<div class="flex flex-col gap-0.5">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-sm tabular-nums">
+											{formatSessionSpan(s.startAt, s.endAt)}
+										</span>
+										{#if !s.endAt}
+											<Badge
+												variant="outline"
+												class="h-5 gap-1 border-emerald-500/30 bg-emerald-500/10 px-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+											>
+												<span class="size-1.5 animate-pulse rounded-full bg-emerald-500"></span>
+												{m.activity_details_running()}
+											</Badge>
+										{/if}
+									</div>
+									{#if s.notes}
+										<span class="line-clamp-1 max-w-lg text-xs text-muted-foreground">
+											{s.notes}
+										</span>
+									{/if}
+								</div>
+							</Table.Cell>
+							<Table.Cell class="py-3 text-right text-sm font-medium tabular-nums">
+								{formatDuration(s.durationSeconds)}
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
 		{/if}
 	</section>
 </div>

@@ -1278,5 +1278,10 @@
 	"form_error_token_not_found_or_revoked": "Token nicht gefunden oder bereits widerrufen",
 	"form_error_token_name_required": "Token-Name ist erforderlich",
 	"form_error_token_name_too_long": "Token-Name ist zu lang",
-	"form_error_token_scope_required": "Wähle mindestens einen Bereich aus"
+	"form_error_token_scope_required": "Wähle mindestens einen Bereich aus",
+	"activity_details_all_time": "Gesamtzeit",
+	"activity_details_sessions_count": "{count} Sitzungen",
+	"activity_details_col_session": "Sitzung",
+	"todos_options_toggle": "Details",
+	"routines_steps_count": "{count} Schritte"
 }
