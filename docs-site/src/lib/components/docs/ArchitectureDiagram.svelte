@@ -54,7 +54,7 @@
 			font-size="10.5"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			stdio · Streamable HTTP
+			stdio · HTTP (14 tools)
 		</text>
 
 		<!-- Down arrows from Entrypoints -->
@@ -72,7 +72,7 @@
 			font-weight="600"
 			font-family="Inter Variable, sans-serif"
 		>
-			Feature Components &amp; shadcn-svelte UI
+			Components, Stores &amp; UI Tokens
 		</text>
 		<text
 			x="36"
@@ -81,7 +81,7 @@
 			font-size="10"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			src/lib/components/* · Svelte 5 Runes
+			components/* · stores/* · ui/* · client/*
 		</text>
 
 		<rect x="380" y="84" width="200" height="46" rx="8" fill="#171717" stroke="#333333" />
@@ -93,7 +93,7 @@
 			font-weight="600"
 			font-family="Inter Variable, sans-serif"
 		>
-			Zod Schemas
+			Zod Schemas &amp; Utils
 		</text>
 		<text
 			x="396"
@@ -102,7 +102,7 @@
 			font-size="10"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			src/lib/schemas/*
+			schemas/* · fuzzy · date
 		</text>
 
 		<!-- Layer 3: Server Services -->
@@ -115,7 +115,7 @@
 			font-weight="600"
 			font-family="Inter Variable, sans-serif"
 		>
-			Server Services (src/lib/server/services/*)
+			Server Services (src/lib/server/services/* + http/api.ts)
 		</text>
 		<text
 			x="36"
@@ -124,7 +124,7 @@
 			font-size="10.5"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			Transactional · Multi-tenant userId scoping · Foreign-key ownership verification (Anti-IDOR)
+			Transactional · userId scoping · ownership.ts (Anti-IDOR) · AI Decision &amp; OTLP Telemetry
 		</text>
 
 		<!-- Down arrows from Services -->
@@ -141,7 +141,7 @@
 			font-weight="600"
 			font-family="Inter Variable, sans-serif"
 		>
-			Pure Domain Logic (Zero-IO)
+			Pure Domain Logic (src/lib/domain/*)
 		</text>
 		<text
 			x="36"
@@ -150,7 +150,7 @@
 			font-size="10"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			day-cycle · budget · planner · recurrence · bun test
+			timer · calibration · day-cycle · bun test
 		</text>
 
 		<rect x="370" y="218" width="330" height="46" rx="8" fill="#171717" stroke="#333333" />
@@ -171,7 +171,7 @@
 			font-size="10"
 			font-family="JetBrains Mono Variable, monospace"
 		>
-			Lazy DB proxy · Non-destructive SQL migrations
+			active_timers · CHECK · migrations 0000–0013
 		</text>
 	</svg>
 </figure>

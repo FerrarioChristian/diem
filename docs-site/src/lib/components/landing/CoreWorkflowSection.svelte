@@ -15,11 +15,11 @@
 			artworkAlt:
 				'Three machined obsidian, brushed titanium, and smoked-glass time blocks seated along a capacity track with free buffer slots remaining',
 			summary:
-				'Build next-day capacity the evening before without execution clutter. Balance work blocks, projected routines, and events against your exact waking window.',
+				'Build next-day capacity the evening before without execution clutter. Balance work blocks, projected routines, and events with historical duration calibration.',
 			points: [
-				'PlanningBudgetStrip tracks Light, Balanced, Heavy, and Overbooked capacity',
-				'Planning Inbox triages Unfinished Today, Todo Backlog, and Upcoming Routines (+2..4d)',
-				'Snap after previous (A), inline swap (W), cascade reschedule, and day reflow'
+				'PlanningBudgetStrip tracks Light, Balanced, Heavy, and Overbooked capacity + Focus Mix',
+				'Planning Inbox triages Unfinished Today, due-sorted Todo Backlog, and Upcoming Routines (+2..4d)',
+				'Snap after previous (A), inline swap (W), day reflow, and 90-day duration calibration hints'
 			]
 		},
 		{
@@ -31,11 +31,11 @@
 			artworkAlt:
 				'Minimalist brushed dark titanium mechanical chronograph sculpture with a single silver index hand and muted rose focus indicator',
 			summary:
-				'Focus strictly on the active day. Start live timers or Pomodoro sessions straight from a deduplicated chronological agenda while pacing updates in real time.',
+				'Focus strictly on the active day. Launch Stopwatch, Countdown, or Pomodoro timers straight from a calm 2-level agenda while your budget updates live every minute.',
 			points: [
-				'DailyBudgetCard shows awake time left, upcoming load, free buffer, and pace status',
-				'Global persistent active-timer pill stays visible across every page',
-				'Session Wrap-Up Dialog logs notes and marks underlying Todos, Blocks, or Events done'
+				'Live minute-by-minute DailyBudgetCard, Quick Add (C), and upcoming Todo deadlines sidebar',
+				'Interactive inline micro-checklists for Routines & Todos synced with running timers',
+				'Session Wrap-Up records notes, 1–3 focus quality ratings, and checks off completed items'
 			]
 		},
 		{
@@ -47,11 +47,11 @@
 			artworkAlt:
 				'Seven sculpted dark titanium vertical bar monoliths rising from a smoked-glass plinth representing retrospective time telemetry',
 			summary:
-				'Zoom out to weekly hourly time-grids and retrospective analytics built on real local calendar days with accurate midnight session splitting.',
+				'Reschedule visually on an interactive weekly time-grid and audit retrospective analytics built on real local calendar days with midnight splitting.',
 			points: [
-				'Default Week hourly grid (wakeTime–bedTime) plus Month overview and DayAgendaSheet',
+				'Week grid with 15-min drag-and-drop across days, bottom-edge resize, and Undo toasts',
 				'Interval-merged wall-clock time separated cleanly from multitasked bonus minutes',
-				'Category breakdowns, Focus Level distribution, sleep trend, and 26-week heatmap'
+				'Session Focus Quality (1–3) averages, category charts, sleep trend, and 26-week heatmap'
 			]
 		}
 	] as const;

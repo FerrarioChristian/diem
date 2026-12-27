@@ -18,7 +18,7 @@
 	let timer: ReturnType<typeof setTimeout> | null = null;
 
 	const QUICK_CMD =
-		'git clone https://github.com/FerrarioChristian/timetrack.git && cd timetrack && cp .env.example .env && docker compose up -d --build';
+		'git clone https://github.com/FerrarioChristian/diem.git && cd diem && cp .env.example .env && docker compose up -d --build';
 
 	async function copyCommand() {
 		try {
@@ -43,58 +43,58 @@
 		{
 			icon: Cpu,
 			title: 'SvelteKit 3 + Svelte 5 Runes',
-			desc: 'Strict Runes mode enforced via Vite, clean #lib/* boundary, and zero runtime server leaks.'
+			desc: 'Strict Runes mode, #lib/* subpath aliases, separated domain/, ui/, client/, and stores/ layers with zero server leaks.'
 		},
 		{
 			icon: Terminal,
-			title: 'Bun Runtime & Test Runner',
-			desc: 'Fast installs, native TypeScript execution, and millisecond pure-domain unit tests under bun test.'
+			title: 'Bun Runtime & Multi-Tier Tests',
+			desc: 'Fast installs, native TypeScript, millisecond pure-domain unit tests, plus isolated Postgres and MCP integration suites.'
 		},
 		{
 			icon: Database,
 			title: 'PostgreSQL 17 + Drizzle ORM',
-			desc: 'Typed schema, partial unique indexes for active sessions, non-destructive SQL migrations on boot.'
+			desc: 'Unified active_timers table, CHECK constraints, non-destructive SQL migrations (0000–0013) applied automatically on boot.'
 		},
 		{
 			icon: ShieldCheck,
 			title: 'Multi-Tenant Anti-IDOR Security',
-			desc: 'Salted scrypt passwords, SHA-256 HttpOnly sessions, and strict userId scoping across every service.'
+			desc: 'Salted scrypt passwords, session revocation on password change, non-root Docker runtime, and strict userId ownership checks.'
 		},
 		{
 			icon: Globe,
 			title: 'Paraglide JS (5 Locales)',
-			desc: 'Type-safe compiled messages shipping in English, Italian, French, German, and Spanish.'
+			desc: 'Compile-time type-safe UI and localized error feedback in English, Italian, French, German, and Spanish.'
 		}
 	] as const;
 
 	const AI_LAYERS = [
 		{
 			layer: 'MCP + Eval',
-			title: 'TimeTrack MCP Server & Dual Eval Lab',
+			title: 'Hardened MCP Server & Multi-Runner Eval Lab',
 			status: 'Live',
 			detail:
-				'stdio & Streamable HTTP (:3001/mcp), scoped PATs (read/timer/plan), 8 tools, 3 resources, 2 prompts, plus RAM-backed Postgres benchmarks for both LLMs and Decision Models.'
+				'stdio & Streamable HTTP (:3001/mcp, Docker --profile mcp) with rate limiting, timeouts, redacted JSONL audit logs, 14 scoped tools, 3 resources, 2 prompts, and a 35-case multi-runner benchmark suite.'
 		},
 		{
 			layer: 'System 1',
-			title: 'Form Assist (gemini-decision-2)',
+			title: 'Form Assist & Mod+K Intent Router',
 			status: 'Live',
 			detail:
-				'Single-pass calibrated classification for Activity & Routine dialogs — closed-set category UUIDs, focus level, and duration buckets in ~200 ms with zero output tokens.'
+				'Single-pass gemini-decision-2 classification (~200 ms, 0 output tokens) for dialog auto-fill and confidence-gated start/stop timer routing directly via native UI flows.'
 		},
 		{
 			layer: 'System 2',
-			title: 'In-App AI Assistant (Mod+K + HTTP MCP)',
+			title: 'In-App AI Assistant & W3C OTLP Tracing',
 			status: 'Live',
 			detail:
-				'Streaming tool-calling sheet powered by local llama.cpp or hosted BYOK providers, backed by AES-256-GCM encrypted user credentials and SSRF URL guards.'
+				'Streaming tool-calling sheet over HTTP MCP (local llama.cpp or hosted BYOK), AES-256-GCM encrypted credentials, SSRF URL guard, and Arize Phoenix / OTLP distributed traces.'
 		},
 		{
-			layer: 'Next',
-			title: 'Intent Router, Calibration & Day Architect',
+			layer: 'Layer A + Next',
+			title: 'Duration Calibration Live · Day Architect Next',
 			status: 'Roadmap',
 			detail:
-				'Confidence-gated Mod+K routing, historical duration bias hints, backlog batch triage, Preview → Approve day planning, and external GitHub/Calendar MCP ingestion.'
+				'90-day statistical duration calibration is already live across Activities, Routines & Quick Add; next up are backlog batch triage, Preview → Approve day planning, and external MCP ingestion.'
 		}
 	] as const;
 </script>
@@ -297,8 +297,8 @@
 							</button>
 						</div>
 						<pre class="overflow-x-auto p-4 font-mono text-xs leading-6 text-foreground/90"><code
-								>{`git clone https://github.com/FerrarioChristian/timetrack.git
-cd timetrack
+								>{`git clone https://github.com/FerrarioChristian/diem.git
+cd diem
 cp .env.example .env
 docker compose up -d --build`}</code
 							></pre>
