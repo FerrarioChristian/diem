@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -14,8 +14,12 @@ import type { SessionUser } from '#lib/server/auth/session.js';
 import {
 	clipSessionSecondsToRange,
 	computeWallClockSecondsInRange
-} from '#lib/server/domain/duration.js';
-import type { CategoryBreakdownItem } from '#lib/server/domain/stats.js';
+} from '#lib/domain/intervals.js';
+import {
+	computeSessionQualitySummary,
+	type CategoryBreakdownItem,
+	type SessionQualitySummary
+} from '#lib/domain/stats.js';
 import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '#lib/utils/date.js';
 import { getRoutinesPageData, type RoutineStatsView } from './routine.service.js';
 import { getSleepSummary, type SleepSummary } from './sleep.service.js';
@@ -40,6 +44,7 @@ export interface TopActivityStat {
 	focusLevel: FocusLevel;
 	seconds: number;
 	sessionCount: number;
+	avgQuality: number | null;
 }
 
 export interface TopTodoStat {
@@ -62,6 +67,7 @@ export interface StatisticsPageData {
 	multitaskedBonusSeconds: number;
 	categoryBreakdown: CategoryBreakdownItem[];
 	focusBreakdown: FocusBreakdownItem[];
+	qualitySummary: SessionQualitySummary;
 	topActivities: TopActivityStat[];
 	topTodos: TopTodoStat[];
 	routineStats: RoutineStatsView;
@@ -129,6 +135,7 @@ export async function getStatisticsPageData(
 				todoTitle: activityTodos.title,
 				todoStatus: activityTodos.status,
 				todoFocusOverride: activityTodos.focusLevelOverride,
+				focusQuality: activitySessions.focusQuality,
 				startAt: activitySessions.startAt,
 				endAt: activitySessions.endAt
 			})
@@ -141,12 +148,16 @@ export async function getStatisticsPageData(
 			.where(
 				and(
 					eq(activitySessions.userId, user.id),
+					lt(activitySessions.startAt, rangeEndUtc),
 					or(isNull(activitySessions.endAt), gte(activitySessions.endAt, rangeStartUtc))
 				)
 			),
 		listRoutineTimeEntriesInRange(user.id, rangeStartUtc, rangeEndUtc),
-		getRoutinesPageData(user.id, user.timezone),
-		getSleepSummary(user.id, user.timezone, todayStr)
+		getRoutinesPageData(user.id, user.timezone, { includeArchived: true }),
+		getSleepSummary(user.id, user.timezone, todayStr, {
+			startStr: rangeStartStr,
+			endStr: rangeEndStr
+		})
 	]);
 
 	const wallClockSeconds = computeWallClockSecondsInRange(
@@ -163,11 +174,15 @@ export async function getStatisticsPageData(
 	>();
 	const byFocus: Record<FocusLevel, number> = { HIGH: 0, MEDIUM: 0, LOW: 0 };
 	const byItem = new Map<string, TopActivityStat>();
+	const itemQualityAcc = new Map<string, { weightedSum: number; ratedSeconds: number }>();
+	const qualityEntries: Array<{ seconds: number; focusQuality: number | null }> = [];
 	const byTodo = new Map<string, TopTodoStat>();
 
 	for (const s of sessionRows) {
 		const sec = clipSessionSecondsToRange(s, rangeStartUtc, rangeEndUtc, now);
 		if (sec <= 0) continue;
+
+		qualityEntries.push({ seconds: sec, focusQuality: s.focusQuality });
 
 		const effCategoryId = s.categoryId ?? s.planCategoryId ?? null;
 		const effCategoryName = s.categoryName ?? s.planCategoryName ?? null;
@@ -206,8 +221,22 @@ export async function getStatisticsPageData(
 					categoryColor: effCategoryColor,
 					focusLevel: effFocus,
 					seconds: sec,
-					sessionCount: 1
+					sessionCount: 1,
+					avgQuality: null
 				});
+			}
+
+			if (s.focusQuality === 1 || s.focusQuality === 2 || s.focusQuality === 3) {
+				const qAcc = itemQualityAcc.get(itemKey);
+				if (qAcc) {
+					qAcc.weightedSum += s.focusQuality * sec;
+					qAcc.ratedSeconds += sec;
+				} else {
+					itemQualityAcc.set(itemKey, {
+						weightedSum: s.focusQuality * sec,
+						ratedSeconds: sec
+					});
+				}
 			}
 
 			if (s.todoId && s.todoTitle) {
@@ -263,7 +292,8 @@ export async function getStatisticsPageData(
 				categoryColor: r.categoryColor,
 				focusLevel: r.focusLevel,
 				seconds: sec,
-				sessionCount: 1
+				sessionCount: 1,
+				avgQuality: null
 			});
 		}
 	}
@@ -285,6 +315,19 @@ export async function getStatisticsPageData(
 		})
 	);
 
+	for (const [key, acc] of itemQualityAcc.entries()) {
+		const item = byItem.get(key);
+		if (item && acc.ratedSeconds > 0) {
+			item.avgQuality = Math.round((acc.weightedSum / acc.ratedSeconds) * 100) / 100;
+		}
+	}
+
+	const qualitySummary = computeSessionQualitySummary(qualityEntries);
+
+	const completionsInRangeCount = routinesData.heatmapRawCompletions.filter(
+		(c) => c.completedDate >= rangeStartStr && c.completedDate <= rangeEndStr
+	).length;
+
 	return {
 		period,
 		rangeStartStr,
@@ -296,15 +339,19 @@ export async function getStatisticsPageData(
 		multitaskedBonusSeconds: Math.max(0, rawAttributedSeconds - wallClockSeconds),
 		categoryBreakdown,
 		focusBreakdown,
+		qualitySummary,
 		topActivities: Array.from(byItem.values())
 			.sort((a, b) => b.seconds - a.seconds)
 			.slice(0, 12),
 		topTodos: Array.from(byTodo.values())
 			.sort((a, b) => b.seconds - a.seconds)
 			.slice(0, 10),
-		routineStats: routinesData.stats,
+		routineStats: {
+			...routinesData.stats,
+			completedThisWeekCount: completionsInRangeCount
+		},
 		heatmapRawCompletions: routinesData.heatmapRawCompletions,
-		heatmapRoutines: routinesData.routines.map((r) => ({
+		heatmapRoutines: [...routinesData.routines, ...routinesData.archivedRoutines].map((r) => ({
 			id: r.id,
 			name: r.name,
 			sessionGroup: r.sessionGroup

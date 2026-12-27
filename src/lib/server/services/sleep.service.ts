@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { sleepLogs, users } from '#lib/server/db/schema.js';
-import { addDays, zonedDateTimeToUtc } from '#lib/utils/date.js';
+import { addDays, diffDays, formatLocalTimeHm, zonedDateTimeToUtc } from '#lib/utils/date.js';
 
 export interface SleepLogView {
 	id: string;
@@ -27,21 +27,22 @@ export interface SleepSummary {
 	trend14Days: SleepTrendPoint[];
 }
 
-function formatHm(date: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(date);
-}
-
 export async function getSleepSummary(
 	userId: string,
 	timeZone: string,
-	todayStr: string
+	todayStr: string,
+	range?: { startStr: string; endStr: string }
 ): Promise<SleepSummary> {
-	const start14Str = addDays(todayStr, -13);
+	const useCustomRange = Boolean(range && range.startStr < range.endStr);
+	const rawSpanDays = useCustomRange ? diffDays(range!.startStr, range!.endStr) + 1 : 14;
+	const trendDays = Math.min(Math.max(rawSpanDays, 1), 90);
+	const trendEndStr = useCustomRange ? range!.endStr : todayStr;
+	const trendStartStr = useCustomRange
+		? addDays(trendEndStr, -(trendDays - 1))
+		: addDays(todayStr, -13);
+	const fetchStartStr =
+		trendStartStr < addDays(todayStr, -13) ? trendStartStr : addDays(todayStr, -13);
+	const fetchEndStr = trendEndStr > todayStr ? trendEndStr : todayStr;
 	const start7Str = addDays(todayStr, -6);
 
 	const rows = await db
@@ -50,8 +51,8 @@ export async function getSleepSummary(
 		.where(
 			and(
 				eq(sleepLogs.userId, userId),
-				gte(sleepLogs.date, start14Str),
-				lte(sleepLogs.date, todayStr)
+				gte(sleepLogs.date, fetchStartStr),
+				lte(sleepLogs.date, fetchEndStr)
 			)
 		)
 		.orderBy(desc(sleepLogs.date));
@@ -59,15 +60,17 @@ export async function getSleepSummary(
 	const byDate = new Map(rows.map((r) => [r.date, r]));
 	const todayRow = byDate.get(todayStr) ?? null;
 
-	const last7 = rows.filter((r) => r.date >= start7Str);
+	const avgRows = useCustomRange
+		? rows.filter((r) => r.date >= trendStartStr && r.date <= trendEndStr)
+		: rows.filter((r) => r.date >= start7Str && r.date <= todayStr);
 	const average7dMinutes =
-		last7.length > 0
-			? Math.round(last7.reduce((sum, r) => sum + r.durationMinutes, 0) / last7.length)
+		avgRows.length > 0
+			? Math.round(avgRows.reduce((sum, r) => sum + r.durationMinutes, 0) / avgRows.length)
 			: null;
 
 	const trend14Days: SleepTrendPoint[] = [];
-	for (let i = 0; i < 14; i++) {
-		const date = addDays(start14Str, i);
+	for (let i = 0; i < trendDays; i++) {
+		const date = addDays(trendStartStr, i);
 		const row = byDate.get(date);
 		const durationMinutes = row?.durationMinutes ?? 0;
 		trend14Days.push({
@@ -84,8 +87,8 @@ export async function getSleepSummary(
 			? {
 					id: todayRow.id,
 					date: todayRow.date,
-					bedTimeLabel: todayRow.bedAt ? formatHm(todayRow.bedAt, timeZone) : null,
-					wakeTimeLabel: todayRow.wakeAt ? formatHm(todayRow.wakeAt, timeZone) : null,
+					bedTimeLabel: todayRow.bedAt ? formatLocalTimeHm(todayRow.bedAt, timeZone) : null,
+					wakeTimeLabel: todayRow.wakeAt ? formatLocalTimeHm(todayRow.wakeAt, timeZone) : null,
 					durationMinutes: todayRow.durationMinutes,
 					quality: todayRow.quality,
 					notes: todayRow.notes
@@ -133,6 +136,7 @@ export async function upsertSleepLog(
 		notes?: string | null;
 	}
 ): Promise<{ id: string }> {
+	const hasTimeUpdate = input.wakeTime !== undefined || input.bedTime !== undefined;
 	let wakeAt: Date | null = null;
 	let bedAt: Date | null = null;
 
@@ -140,6 +144,26 @@ export async function upsertSleepLog(
 		const [wh, wm] = input.wakeTime.split(':').map(Number);
 		wakeAt = zonedDateTimeToUtc(input.date, wh, wm, 0, timeZone);
 		bedAt = new Date(wakeAt.getTime() - input.durationMinutes * 60_000);
+	} else if (input.bedTime && /^\d{2}:\d{2}$/.test(input.bedTime)) {
+		const [bh, bm] = input.bedTime.split(':').map(Number);
+		// Evening bedtimes (>= 18:00) belong to the previous calendar night relative to wake date.
+		const bedDate = bh >= 18 ? addDays(input.date, -1) : input.date;
+		bedAt = zonedDateTimeToUtc(bedDate, bh, bm, 0, timeZone);
+		wakeAt = new Date(bedAt.getTime() + input.durationMinutes * 60_000);
+	}
+
+	const conflictSet: Partial<typeof sleepLogs.$inferInsert> = {
+		durationMinutes: input.durationMinutes
+	};
+	if (hasTimeUpdate) {
+		conflictSet.bedAt = bedAt;
+		conflictSet.wakeAt = wakeAt;
+	}
+	if (input.quality !== undefined) {
+		conflictSet.quality = input.quality;
+	}
+	if (input.notes !== undefined) {
+		conflictSet.notes = input.notes?.trim() || null;
 	}
 
 	const [row] = await db
@@ -155,13 +179,7 @@ export async function upsertSleepLog(
 		})
 		.onConflictDoUpdate({
 			target: [sleepLogs.userId, sleepLogs.date],
-			set: {
-				bedAt,
-				wakeAt,
-				durationMinutes: input.durationMinutes,
-				quality: input.quality ?? null,
-				notes: input.notes?.trim() || null
-			}
+			set: conflictSet
 		})
 		.returning({ id: sleepLogs.id });
 
@@ -174,6 +192,7 @@ export async function updateUserSchedule(
 		wakeTime: string;
 		bedTime: string;
 		sleepTargetMinutes: number;
+		timezone?: string;
 	}
 ): Promise<void> {
 	await db
@@ -181,7 +200,8 @@ export async function updateUserSchedule(
 		.set({
 			wakeTime: input.wakeTime,
 			bedTime: input.bedTime,
-			sleepTargetMinutes: input.sleepTargetMinutes
+			sleepTargetMinutes: input.sleepTargetMinutes,
+			...(input.timezone ? { timezone: input.timezone } : {})
 		})
 		.where(eq(users.id, userId));
 }

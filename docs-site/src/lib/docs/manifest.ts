@@ -34,37 +34,37 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		title: 'Getting Started',
 		shortTitle: 'Getting Started',
 		description:
-			'Requirements, local Bun and PostgreSQL setup, migrations, and the demo workspace.',
+			'Requirements, local Bun and PostgreSQL setup, Docker Compose (including the MCP profile), migrations, and the demo workspace.',
 		section: 'Guide',
 		order: 1,
-		readTime: '4 min'
+		readTime: '5 min'
 	},
 	{
 		slug: 'core-concepts',
 		title: 'Core Concepts',
 		shortTitle: 'Core Concepts',
 		description:
-			'Activities, Activity Blocks, Activity Todos, Routines & Session Runner, Goals, Manual Sessions, Focus Levels, and the Overnight Day Cycle.',
+			'Activities, Activity Blocks, first-class Todos (priority, due dates, checklists), Routines (including monthly dates & archiving), 3-mode timers, duration calibration, Focus Levels, and the Overnight Day Cycle.',
 		section: 'Guide',
 		order: 2,
-		readTime: '9 min'
+		readTime: '10 min'
 	},
 	{
 		slug: 'daily-workflow',
 		title: 'Daily Workflow',
 		shortTitle: 'Daily Workflow',
 		description:
-			'Execute in Today, balance capacity and reflow in Tomorrow, calibrate sleep, overview in Calendar, and review in Statistics.',
+			'Execute in Today with live minute-by-minute budgets and inline checklists, balance Tomorrow capacity, drag-and-drop on Calendar, and review focus quality in Statistics.',
 		section: 'Guide',
 		order: 3,
-		readTime: '8 min'
+		readTime: '9 min'
 	},
 	{
 		slug: 'keyboard-shortcuts',
 		title: 'Keyboard Shortcuts',
 		shortTitle: 'Keyboard Shortcuts',
 		description:
-			'Linear-style single-key actions, Vim navigation, route chords, Mod+K palette, and modal keymaps.',
+			'Linear-style single-key actions, Vim navigation, unified timer and Quick Add shortcuts, fuzzy Mod+K palette, and modal keymaps.',
 		section: 'Reference',
 		order: 4,
 		readTime: '5 min'
@@ -74,29 +74,39 @@ export const DOC_PAGES: readonly DocNavItem[] = [
 		title: 'Architecture & Self-Hosting',
 		shortTitle: 'Architecture & Self-Hosting',
 		description:
-			'Layered SvelteKit architecture, multi-tenant security, Drizzle migrations, Nginx/Caddy HTTPS proxy, and PostgreSQL backups.',
+			'Layered SvelteKit architecture (#lib/*, domain/, ui/, stores/), unified active_timers, migrations 0010–0013, 5-locale Paraglide i18n, and Docker self-hosting.',
 		section: 'Platform',
 		order: 5,
-		readTime: '8 min'
+		readTime: '9 min'
 	},
 	{
 		slug: 'mcp-server',
 		title: 'MCP Server & Eval Harness',
 		shortTitle: 'MCP Server',
 		description:
-			'Connect AI agents via stdio or Streamable HTTP using scoped Personal Access Tokens, 8 tools, 3 resources, 2 prompts, and the eval harness.',
+			'Connect AI agents via stdio or hardened Streamable HTTP (rate limits, timeouts, redacted audit log, Docker --profile mcp) with 14 tools, 3 resources, 2 prompts, and the multi-runner eval lab.',
 		section: 'Platform',
 		order: 6,
-		readTime: '6 min'
+		readTime: '8 min'
+	},
+	{
+		slug: 'ai-assistant',
+		title: 'AI Assistant & Form Assist',
+		shortTitle: 'AI Assistant',
+		description:
+			'System 1 Form Assist and Mod+K Intent Router (gemini-decision-2), System 2 streaming assistant over HTTP MCP, W3C OTLP observability, and AES-256-GCM encrypted BYOK settings.',
+		section: 'Platform',
+		order: 7,
+		readTime: '7 min'
 	},
 	{
 		slug: 'roadmap',
 		title: 'AI Roadmap',
 		shortTitle: 'AI Roadmap',
 		description:
-			'Four-layer intelligence roadmap combining statistical models, calibrated Decision Models, selective System 2 LLMs, and MCP client integration.',
+			'Four-layer intelligence roadmap combining statistical duration calibration, calibrated Decision Models, selective System 2 LLMs, and MCP client integration.',
 		section: 'Platform',
-		order: 7,
+		order: 8,
 		readTime: '4 min'
 	}
 ] as const;

@@ -45,6 +45,15 @@ export function getPgClient(): Sql {
 	return initDb().client;
 }
 
+export async function closeDb(): Promise<void> {
+	if (_client) {
+		const client = _client;
+		_client = null;
+		_db = null;
+		await client.end({ timeout: 5 });
+	}
+}
+
 export const db: Database = new Proxy({} as Database, {
 	get(_target, prop, receiver) {
 		const instance = initDb().db;

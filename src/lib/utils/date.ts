@@ -1,74 +1,103 @@
+import {
+	CalendarDate,
+	CalendarDateTime,
+	endOfMonth as endOfMonthCalendar,
+	endOfWeek,
+	fromDate,
+	parseDate,
+	startOfWeek,
+	toCalendarDate,
+	toZoned
+} from '@internationalized/date';
+
 /**
- * Timezone-safe calendar date helpers operating strictly on 'YYYY-MM-DD' strings
- * to avoid UTC midnight off-by-one bugs.
+ * Timezone-safe calendar date helpers operating strictly on 'YYYY-MM-DD' strings,
+ * backed by `@internationalized/date` for DST- and calendar-safe arithmetic.
  */
 
-export function toLocalDateString(date: Date, timeZone: string = 'Europe/Rome'): string {
-	const parts = new Intl.DateTimeFormat('en-CA', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	}).formatToParts(date);
+export function resolveSafeTimeZone(timeZone: string | null | undefined): string {
+	if (!timeZone) return 'Europe/Rome';
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone });
+		return timeZone;
+	} catch {
+		return 'Europe/Rome';
+	}
+}
 
-	const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
-	const month = parts.find((p) => p.type === 'month')?.value ?? '01';
-	const day = parts.find((p) => p.type === 'day')?.value ?? '01';
-	return `${year}-${month}-${day}`;
+export function toLocalDateString(date: Date, timeZone: string = 'Europe/Rome'): string {
+	const safeTz = resolveSafeTimeZone(timeZone);
+	return toCalendarDate(fromDate(date, safeTz)).toString();
 }
 
 export function parseDateString(dateStr: string): Date {
-	const [y, m, d] = dateStr.split('-').map(Number);
-	return new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+	const d = parseDate(dateStr);
+	return new Date(Date.UTC(d.year, d.month - 1, d.day, 12, 0, 0));
 }
 
 export function formatUtcDate(date: Date): string {
-	const y = date.getUTCFullYear();
-	const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-	const d = String(date.getUTCDate()).padStart(2, '0');
-	return `${y}-${m}-${d}`;
+	return toCalendarDate(fromDate(date, 'UTC')).toString();
 }
 
 export function addDays(dateStr: string, days: number): string {
-	const d = parseDateString(dateStr);
-	d.setUTCDate(d.getUTCDate() + days);
-	return formatUtcDate(d);
+	return parseDate(dateStr).add({ days }).toString();
 }
 
 export function diffDays(fromDateStr: string, toDateStr: string): number {
-	const a = parseDateString(fromDateStr).getTime();
-	const b = parseDateString(toDateStr).getTime();
+	const a = parseDate(fromDateStr).toDate('UTC').getTime();
+	const b = parseDate(toDateStr).toDate('UTC').getTime();
 	return Math.round((b - a) / 86_400_000);
 }
 
 /** ISO weekday: 1 = Monday ... 7 = Sunday */
 export function getIsoWeekday(dateStr: string): number {
-	const day = parseDateString(dateStr).getUTCDay();
+	const day = parseDate(dateStr).toDate('UTC').getUTCDay();
 	return day === 0 ? 7 : day;
 }
 
 export function startOfIsoWeek(dateStr: string): string {
-	const wd = getIsoWeekday(dateStr);
-	return addDays(dateStr, -(wd - 1));
+	return startOfWeek(parseDate(dateStr), 'en-GB').toString();
 }
 
 export function endOfIsoWeek(dateStr: string): string {
-	const wd = getIsoWeekday(dateStr);
-	return addDays(dateStr, 7 - wd);
+	return endOfWeek(parseDate(dateStr), 'en-GB').toString();
 }
 
 export function startOfMonth(year: number, month: number): string {
-	return `${year}-${String(month).padStart(2, '0')}-01`;
+	return new CalendarDate(year, month, 1).toString();
 }
 
 export function endOfMonth(year: number, month: number): string {
-	const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-	return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+	return endOfMonthCalendar(new CalendarDate(year, month, 1)).toString();
 }
 
 export function getMonthYear(dateStr: string): { year: number; month: number } {
-	const [year, month] = dateStr.split('-').map(Number);
-	return { year, month };
+	const d = parseDate(dateStr);
+	return { year: d.year, month: d.month };
+}
+
+/**
+ * Parses an `'HH:MM'` (or `'H:MM'`) string into minutes since midnight (`0..1439`).
+ * Returns `null` when missing or malformed.
+ */
+export function parseHmToMinutes(hm: string | null | undefined): number | null {
+	if (!hm) return null;
+	const match = /^(\d{1,2}):(\d{2})$/.exec(hm.trim());
+	if (!match) return null;
+	const h = Number(match[1]);
+	const m = Number(match[2]);
+	if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+	return h * 60 + m;
+}
+
+/**
+ * Formats minutes since midnight as `'HH:MM'`, wrapping cleanly modulo 24h.
+ */
+export function formatMinutesToHm(totalMinutes: number): string {
+	const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+	const h = Math.floor(normalized / 60);
+	const m = normalized % 60;
+	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 /**
@@ -79,14 +108,22 @@ export function addMinutesToHm(
 	timeHm: string | null | undefined,
 	minutes: number | null | undefined
 ): string | null {
-	if (!timeHm || !minutes || minutes <= 0) return null;
-	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeHm.trim());
-	if (!match) return null;
-	const total = (Number(match[1]) * 60 + Number(match[2]) + Math.round(minutes)) % 1440;
-	const normalized = total < 0 ? total + 1440 : total;
-	const h = Math.floor(normalized / 60);
-	const m = normalized % 60;
-	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+	if (!minutes || minutes <= 0) return null;
+	const base = parseHmToMinutes(timeHm);
+	if (base === null) return null;
+	return formatMinutesToHm(base + minutes);
+}
+
+/**
+ * Formats a `Date` as local `'HH:MM'` (24h) in the given IANA timezone.
+ */
+export function formatLocalTimeHm(date: Date, timeZone: string = 'Europe/Rome'): string {
+	return new Intl.DateTimeFormat('en-GB', {
+		timeZone: resolveSafeTimeZone(timeZone),
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	}).format(date);
 }
 
 /**
@@ -99,29 +136,10 @@ export function zonedDateTimeToUtc(
 	seconds: number,
 	timeZone: string = 'Europe/Rome'
 ): Date {
-	const [year, month, day] = dateStr.split('-').map(Number);
-	// Initial guess treating local components as UTC
-	const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
-	const formatted = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hourCycle: 'h23'
-	}).formatToParts(new Date(utcGuess));
-
-	const get = (type: string) => Number(formatted.find((p) => p.type === type)?.value ?? 0);
-	const tzAsUtc = Date.UTC(
-		get('year'),
-		get('month') - 1,
-		get('day'),
-		get('hour'),
-		get('minute'),
-		get('second')
-	);
-	const offsetMs = tzAsUtc - utcGuess;
-	return new Date(utcGuess - offsetMs);
+	const d = parseDate(dateStr);
+	const safeTz = resolveSafeTimeZone(timeZone);
+	return toZoned(
+		new CalendarDateTime(d.year, d.month, d.day, hours, minutes, seconds),
+		safeTz
+	).toDate();
 }

@@ -24,7 +24,7 @@
 			label: 'Today',
 			route: '/',
 			caption:
-				'Live execution command center with real-time waking budget, agenda rows, Quick Start favorites, and Routine Groups.',
+				'Live execution command center with minute-by-minute waking budget, inline checklists, due-soon todos, Quick Add (C), and 3-mode timers.',
 			src: '/screenshots/diem-today.png',
 			alt: 'Diem Today command center showing real-time daily budget bar, scheduled agenda, Quick Start activities, and Routine Groups in dark mode',
 			icon: LayoutDashboard
@@ -34,7 +34,7 @@
 			label: 'Tomorrow',
 			route: '/tomorrow',
 			caption:
-				'Evening capacity balancer with Focus Mix telemetry, reflow controls, and Planning Inbox triage.',
+				'Evening capacity balancer with Focus Mix telemetry, historical duration calibration, reflow controls, and Planning Inbox triage.',
 			src: '/screenshots/diem-tomorrow.png',
 			alt: 'Diem Tomorrow planner showing capacity strip, focus mix, scheduled blocks, and Planning Inbox in dark mode',
 			icon: Sunrise
@@ -44,7 +44,7 @@
 			label: 'Calendar',
 			route: '/calendar',
 			caption:
-				'Hourly weekly time-grid spanning wakeTime to bedTime alongside period KPIs and Month overview.',
+				'Interactive weekly time-grid with 15-minute drag-and-drop scheduling, bottom-edge resize, Undo toasts, and Month overview.',
 			src: '/screenshots/diem-calendar.png',
 			alt: 'Diem Calendar weekly hourly time-grid view in dark mode',
 			icon: CalendarDays
@@ -54,7 +54,7 @@
 			label: 'Statistics',
 			route: '/stats',
 			caption:
-				'Interval-merged wall-clock time separated from multitasked overlap, category breakdown, and focus distribution.',
+				'Interval-merged wall-clock time separated from multitasked overlap, duration-weighted session focus quality (1–3), and category analytics.',
 			src: '/screenshots/diem-stats.png',
 			alt: 'Diem Statistics analytics showing wall-clock tracked time, category bar chart, and focus level distribution in dark mode',
 			icon: BarChart3
@@ -64,7 +64,7 @@
 			label: 'Command Palette',
 			route: '⌘K',
 			caption:
-				'Keyboard-first Command Palette with global route chords (G → T/M/C/S/A/R) and single-key actions.',
+				'Fuzzy-searchable Command Palette with route chords, instant System 1 Intent Router commands, and streaming System 2 AI assistance.',
 			src: '/screenshots/diem-command-palette.png',
 			alt: 'Diem Command Palette opened over Today showing keyboard navigation shortcuts in dark mode',
 			icon: Command

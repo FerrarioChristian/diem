@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { CATEGORY_COLORS } from '#lib/utils/colors.js';
-import { CATEGORY_ICON_KEYS } from '#lib/utils/category-icons.js';
+import { CATEGORY_COLORS, CATEGORY_ICON_KEYS } from '#lib/domain/category.js';
 
 export const categorySchema = z.object({
 	name: z.string().trim().min(1, 'Category name is required').max(60, 'Max 60 characters'),

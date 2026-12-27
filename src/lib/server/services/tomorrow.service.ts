@@ -7,23 +7,25 @@ import {
 	dailyPlanItems,
 	type DailyPlanType,
 	type FocusLevel,
-	type TimeSlot
+	type TimeSlot,
+	type TodoPriority
 } from '#lib/server/db/schema.js';
 import type { SessionUser } from '#lib/server/auth/session.js';
 import {
 	getDayCycleOffsetMinutes,
 	isAfterMidnightInDayCycle,
 	resolveActiveDay
-} from '#lib/server/domain/day-cycle.js';
+} from '#lib/domain/day-cycle.js';
 import {
 	computePlannedDayBudget,
 	detectTimeBlockOverlaps,
 	type PlannedBudgetItem,
 	type PlannedDayBudgetResult,
 	type PlannerItemCategory
-} from '#lib/server/domain/planner.js';
-import { projectRoutinesForRange } from '#lib/server/domain/projection.js';
+} from '#lib/domain/planner.js';
+import { projectRoutinesForRange } from '#lib/domain/projection.js';
 import { addDays, diffDays } from '#lib/utils/date.js';
+import { getActivitySessionCalibrations } from './activity.service.js';
 import { getRoutinesPageData, type RoutineView } from './routine.service.js';
 import {
 	listPlannedTodosForRange,
@@ -53,6 +55,9 @@ export interface TomorrowPlanItem {
 	estimatedMinutes: number | null;
 	isPulledEarly: boolean;
 	plannedDate: string;
+	dueDate?: string | null;
+	priority?: TodoPriority;
+	checklistSummary?: { done: number; total: number } | null;
 	tagIds: string[];
 	tags: TagRef[];
 	groups: Array<{ id: string; name: string; preferredTime: string | null }>;
@@ -102,6 +107,8 @@ export interface TomorrowUnfinishedTodayItem {
 	focusLevel: FocusLevel;
 	categoryColor: string;
 	isOverdue: boolean;
+	priority?: TodoPriority;
+	dueDate?: string | null;
 }
 
 export interface TomorrowPlannerData {
@@ -129,6 +136,8 @@ export interface TomorrowPlannerData {
 		categoryColor: string;
 		focusLevel: FocusLevel;
 		defaultEstimatedMinutes: number | null;
+		historicalAvgMinutes: number | null;
+		historicalSampleCount: number;
 	}>;
 	categories: Array<{ id: string; name: string; color: string }>;
 	tags: TagRef[];
@@ -141,7 +150,24 @@ const SLOT_ORDER: Record<TimeSlot, number> = {
 	FLEXIBLE: 3
 };
 
-export async function getTomorrowPlannerData(user: SessionUser): Promise<TomorrowPlannerData> {
+export interface PreloadedTomorrowActivityRow {
+	id: string;
+	name: string;
+	categoryId: string | null;
+	categoryName: string | null;
+	categoryColor: string | null;
+	focusLevel: FocusLevel;
+	defaultEstimatedMinutes: number | null;
+}
+
+export interface TomorrowPlannerOptions {
+	activitiesPromise?: Promise<PreloadedTomorrowActivityRow[]>;
+}
+
+export async function getTomorrowPlannerData(
+	user: SessionUser,
+	options?: TomorrowPlannerOptions
+): Promise<TomorrowPlannerData> {
 	const now = new Date();
 	const dayCycle = resolveActiveDay(now, user.timezone, user.wakeTime, user.bedTime);
 	const todayStr = dayCycle.activeDateStr;
@@ -154,25 +180,28 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		routinesData,
 		tomorrowTodos,
 		todayUnfinishedTodos,
-		backlogTodos,
+		rawBacklogTodos,
 		tomorrowPlanRows,
 		userActivities,
-		userCategories
+		calibrations
 	] = await Promise.all([
 		getRoutinesPageData(user.id, user.timezone, {
 			activeDateStr: todayStr,
-			rolloverMinutes: dayCycle.rolloverMinutes
+			rolloverMinutes: dayCycle.rolloverMinutes,
+			includeHistory: false
 		}),
 		listPlannedTodosForRange({
 			userId: user.id,
 			rangeStart: tomorrowStr,
-			rangeEnd: tomorrowStr
+			rangeEnd: tomorrowStr,
+			includeTrackedSeconds: false
 		}),
 		listPlannedTodosForRange({
 			userId: user.id,
 			rangeStart: todayStr,
 			rangeEnd: todayStr,
-			includeOverdueOpenBefore: todayStr
+			includeOverdueOpenBefore: todayStr,
+			includeTrackedSeconds: false
 		}),
 		listUnscheduledOpenTodos(user.id),
 		db
@@ -204,26 +233,36 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			.leftJoin(planCategories, eq(dailyPlanItems.categoryId, planCategories.id))
 			.where(and(eq(dailyPlanItems.userId, user.id), eq(dailyPlanItems.date, tomorrowStr)))
 			.orderBy(asc(dailyPlanItems.sortOrder), asc(dailyPlanItems.createdAt)),
-		db
-			.select({
-				id: activities.id,
-				name: activities.name,
-				categoryId: activities.categoryId,
-				categoryName: categories.name,
-				categoryColor: categories.color,
-				focusLevel: activities.focusLevel,
-				defaultEstimatedMinutes: activities.defaultEstimatedMinutes
-			})
-			.from(activities)
-			.leftJoin(categories, eq(activities.categoryId, categories.id))
-			.where(and(eq(activities.userId, user.id), isNull(activities.archivedAt)))
-			.orderBy(asc(activities.name)),
-		db
-			.select({ id: categories.id, name: categories.name, color: categories.color })
-			.from(categories)
-			.where(eq(categories.userId, user.id))
-			.orderBy(asc(categories.name))
+		options?.activitiesPromise ??
+			db
+				.select({
+					id: activities.id,
+					name: activities.name,
+					categoryId: activities.categoryId,
+					categoryName: categories.name,
+					categoryColor: categories.color,
+					focusLevel: activities.focusLevel,
+					defaultEstimatedMinutes: activities.defaultEstimatedMinutes
+				})
+				.from(activities)
+				.leftJoin(categories, eq(activities.categoryId, categories.id))
+				.where(and(eq(activities.userId, user.id), isNull(activities.archivedAt)))
+				.orderBy(asc(activities.name)),
+		getActivitySessionCalibrations(user.id)
 	]);
+
+	const userCategories = routinesData.categories;
+
+	// Surface overdue / due-soon backlog todos at the top so real deadlines stand out
+	const backlogTodos = [...rawBacklogTodos].sort((a, b) => {
+		const aUrgent = a.dueDate !== null && a.dueDate <= tomorrowStr;
+		const bUrgent = b.dueDate !== null && b.dueDate <= tomorrowStr;
+		if (aUrgent !== bUrgent) return aUrgent ? -1 : 1;
+		if (aUrgent && bUrgent && a.dueDate !== b.dueDate) {
+			return (a.dueDate ?? '').localeCompare(b.dueDate ?? '');
+		}
+		return 0;
+	});
 
 	// Project routines across [tomorrowStr, upcomingEndStr]
 	const projectable = routinesData.routines.map((r) => ({
@@ -234,6 +273,7 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		recurrenceType: r.recurrenceType,
 		frequencyDays: r.frequencyDays,
 		targetDaysOfWeek: r.targetDaysOfWeek,
+		targetDayOfMonth: r.targetDayOfMonth,
 		lastCompletedDate: r.lastCompletedDate,
 		postponedUntil: r.postponedUntil,
 		skippedUntil: r.skippedUntil,
@@ -339,7 +379,7 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			isAfterMidnight: time ? isAfterMidnightInDayCycle(time, rollover) : false,
 			timeSlot: t.timeSlot,
 			allowOverlap: t.allowOverlap,
-			sortOrder: idx,
+			sortOrder: t.sortOrder ?? idx,
 			title: t.title,
 			subtitle: t.activityName,
 			categoryId: activityCategoryMap.get(t.activityId) ?? null,
@@ -350,6 +390,15 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			estimatedMinutes: t.estimatedMinutes,
 			isPulledEarly: false,
 			plannedDate: tomorrowStr,
+			dueDate: t.dueDate,
+			priority: t.priority,
+			checklistSummary:
+				t.checklistItems.length > 0
+					? {
+							done: t.checklistItems.filter((c) => c.completed).length,
+							total: t.checklistItems.length
+						}
+					: null,
 			tagIds: actTags.map((tag) => tag.id),
 			tags: actTags,
 			groups: [],
@@ -532,7 +581,9 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 			estimatedMinutes: t.estimatedMinutes,
 			focusLevel: t.focusLevel,
 			categoryColor: t.categoryColor,
-			isOverdue: t.plannedDate !== null && t.plannedDate < todayStr
+			isOverdue: t.plannedDate !== null && t.plannedDate < todayStr,
+			priority: t.priority,
+			dueDate: t.dueDate
 		});
 	}
 	for (const r of routinesData.dueRoutines) {
@@ -568,14 +619,19 @@ export async function getTomorrowPlannerData(user: SessionUser): Promise<Tomorro
 		backlogTodos,
 		upcomingRoutines,
 		routineGroups,
-		activities: userActivities.map((a) => ({
-			id: a.id,
-			name: a.name,
-			categoryName: a.categoryName,
-			categoryColor: a.categoryColor ?? 'slate',
-			focusLevel: a.focusLevel,
-			defaultEstimatedMinutes: a.defaultEstimatedMinutes
-		})),
+		activities: userActivities.map((a) => {
+			const cal = calibrations.get(a.id);
+			return {
+				id: a.id,
+				name: a.name,
+				categoryName: a.categoryName,
+				categoryColor: a.categoryColor ?? 'slate',
+				focusLevel: a.focusLevel,
+				defaultEstimatedMinutes: a.defaultEstimatedMinutes,
+				historicalAvgMinutes: cal?.averageMinutes ?? null,
+				historicalSampleCount: cal?.sampleCount ?? 0
+			};
+		}),
 		categories: userCategories,
 		tags: routinesData.tags
 	};

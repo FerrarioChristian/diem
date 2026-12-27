@@ -2,27 +2,25 @@ import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
+import { computeTimerSnapshot, toEpochMs, type TimerStatus } from '#lib/domain/timer.js';
 import type { RoutineTimerMode } from '#lib/server/db/schema.js';
 import type {
 	ActiveRoutineTimerView,
 	RoutineTimerCommand
 } from '#lib/server/services/routine-timer.service.js';
-import type { RoutineView } from '#lib/server/services/routine.service.js';
-import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+import { postJson, toastWithUndo } from '#lib/client/toast.js';
 import { liveClock } from './clock.svelte.js';
 import { timerFlow } from './timer-flow.svelte.js';
 
-export type RoutineTimerStatus = 'running' | 'paused' | 'completed';
+export type RoutineTimerStatus = TimerStatus;
 
-export interface RoutineTimerMeta {
+export interface RoutineTimerTarget {
 	id: string;
 	name: string;
 	sessionGroup: string;
 	description: string | null;
 	focusLevel: FocusLevel;
-	categoryName: string | null;
-	categoryColor: string;
 	estimatedMinutes: number;
 	activityId: string | null;
 	activityName: string | null;
@@ -30,138 +28,89 @@ export interface RoutineTimerMeta {
 }
 
 class RoutineTimerStore {
-	open = $state(false);
-	selectedRoutineId = $state<string | null>(null);
-	draftRoutine = $state<RoutineTimerMeta | null>(null);
-	draftMode = $state<RoutineTimerMode>('stopwatch');
-	draftCheckedIds = $state<string[]>([]);
 	busyRoutineId = $state<string | null>(null);
 
-	/** Live DB-backed active routine timers directly from SvelteKit's reactive layout data. */
+	/** Live DB-backed active routine timers straight from layout data. */
 	get activeTimers(): ActiveRoutineTimerView[] {
 		return (page.data.activeRoutineTimers as ActiveRoutineTimerView[] | undefined) ?? [];
-	}
-
-	get selectedActiveTimer(): ActiveRoutineTimerView | null {
-		if (!this.selectedRoutineId) return null;
-		return this.activeTimers.find((t) => t.routineId === this.selectedRoutineId) ?? null;
-	}
-
-	get dialogRoutine(): RoutineTimerMeta | null {
-		const active = this.selectedActiveTimer;
-		if (active) {
-			return {
-				id: active.routineId,
-				name: active.routineName,
-				sessionGroup: active.sessionGroup,
-				description: active.description,
-				focusLevel: active.focusLevel,
-				categoryName: active.categoryName,
-				categoryColor: active.categoryColor,
-				estimatedMinutes: active.estimatedMinutes,
-				activityId: active.activityId,
-				activityName: active.activityName,
-				checklistItems: active.checklistItems
-			};
-		}
-		return this.draftRoutine;
 	}
 
 	getTimer(routineId: string): ActiveRoutineTimerView | null {
 		return this.activeTimers.find((t) => t.routineId === routineId) ?? null;
 	}
 
-	isTracking(routineId: string): boolean {
-		return this.activeTimers.some((t) => t.routineId === routineId);
+	isActive(routineId: string): boolean {
+		return this.getTimer(routineId) !== null;
+	}
+
+	getSnapshot(timer: ActiveRoutineTimerView, nowMs?: number) {
+		const isRunning = timer.segmentStartedAt !== null;
+		return computeTimerSnapshot({
+			mode: timer.mode,
+			accumulatedSeconds: timer.accumulatedSeconds,
+			segmentStartedAtMs: toEpochMs(timer.segmentStartedAt),
+			targetSeconds: timer.targetSeconds,
+			nowMs: isRunning ? (nowMs ?? liveClock.nowMs) : 0
+		});
 	}
 
 	getElapsedSeconds(timer: ActiveRoutineTimerView, nowMs?: number): number {
-		if (!timer.segmentStartedAt) return timer.accumulatedSeconds;
-		const ref = nowMs ?? liveClock.nowMs;
-		const live = Math.max(0, Math.floor((ref - new Date(timer.segmentStartedAt).getTime()) / 1000));
-		return timer.accumulatedSeconds + live;
+		return this.getSnapshot(timer, nowMs).elapsedSeconds;
 	}
 
 	getRemainingSeconds(timer: ActiveRoutineTimerView, nowMs?: number): number {
-		return Math.max(0, timer.targetSeconds - this.getElapsedSeconds(timer, nowMs));
+		if (timer.mode !== 'countdown') return 0;
+		return this.getSnapshot(timer, nowMs).remainingSeconds;
 	}
 
 	getStatus(timer: ActiveRoutineTimerView, nowMs?: number): RoutineTimerStatus {
-		if (timer.mode === 'countdown' && this.getElapsedSeconds(timer, nowMs) >= timer.targetSeconds) {
-			return 'completed';
+		return this.getSnapshot(timer, nowMs).status;
+	}
+
+	private async sendCommand(routineId: string, cmd: RoutineTimerCommand): Promise<boolean> {
+		if (this.busyRoutineId) return false;
+		this.busyRoutineId = routineId;
+		try {
+			const res = await fetch(`/api/routine-timers/${routineId}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(cmd)
+			});
+			if (!res.ok) {
+				const err = await res.json().catch(() => ({}));
+				toast.error(String(err.error ?? m.routine_timer_update_error()));
+				return false;
+			}
+			await invalidateAll();
+			return true;
+		} catch {
+			toast.error(m.routine_timer_update_error());
+			return false;
+		} finally {
+			this.busyRoutineId = null;
 		}
-		return timer.segmentStartedAt ? 'running' : 'paused';
 	}
 
-	openForRoutine(routine: RoutineView | RoutineTimerMeta) {
-		const existing = this.getTimer(routine.id);
-		this.selectedRoutineId = routine.id;
-		if (existing) {
-			this.draftRoutine = null;
-		} else {
-			this.draftRoutine = {
-				id: routine.id,
-				name: routine.name,
-				sessionGroup: routine.sessionGroup,
-				description: routine.description,
-				focusLevel: routine.focusLevel,
-				categoryName: routine.categoryName,
-				categoryColor: routine.categoryColor,
-				estimatedMinutes: routine.estimatedMinutes,
-				activityId: routine.activityId,
-				activityName: routine.activityName,
-				checklistItems: routine.checklistItems.map((c) => ({
-					id: c.id,
-					label: c.label,
-					sortOrder: c.sortOrder
-				}))
-			};
-			this.draftMode = 'stopwatch';
-			this.draftCheckedIds = [];
-		}
-		this.open = true;
-	}
-
-	openActiveById(routineId: string) {
-		if (!this.getTimer(routineId)) return;
-		this.selectedRoutineId = routineId;
-		this.draftRoutine = null;
-		this.open = true;
-	}
-
-	/**
-	 * Starts a routine timer directly in `stopwatch` or `countdown` mode without popping open
-	 * the configuration dialog first. If already active in the same mode, pauses when running
-	 * or resumes when paused; if active in the opposite mode, switches mode and resumes.
-	 */
-	async startDirect(routine: RoutineView | RoutineTimerMeta, mode: RoutineTimerMode = 'stopwatch') {
+	async start(
+		routine: RoutineTimerTarget,
+		opts: { mode: RoutineTimerMode; targetMinutes?: number; checkedItemIds?: string[] }
+	): Promise<boolean> {
 		const existing = this.getTimer(routine.id);
 		if (existing) {
-			if (existing.mode !== mode) {
-				const ok = await this.sendCommand(routine.id, { action: 'set_mode', mode });
-				if (ok) {
-					toast.success(
-						mode === 'countdown'
-							? m.routine_timer_switched_countdown({
-									name: routine.name,
-									minutes: String(routine.estimatedMinutes)
-								})
-							: m.routine_timer_switched_stopwatch({ name: routine.name })
-					);
-				}
-				if (existing.segmentStartedAt === null) {
-					await this.resume(routine.id);
-				}
-				return;
+			if (existing.mode !== opts.mode || opts.targetMinutes) {
+				await this.sendCommand(routine.id, {
+					action: 'set_mode',
+					mode: opts.mode,
+					targetMinutes: opts.targetMinutes
+				});
 			}
 			if (existing.segmentStartedAt === null) {
 				await this.resume(routine.id);
-			} else {
-				await this.pause(routine.id);
 			}
-			return;
+			return true;
 		}
 
+		let started = false;
 		await timerFlow.requestStartRoutine({
 			routineId: routine.id,
 			routineName: routine.name,
@@ -169,67 +118,26 @@ class RoutineTimerStore {
 			onProceed: async () => {
 				const ok = await this.sendCommand(routine.id, {
 					action: 'start',
-					mode,
-					checkedItemIds: []
+					mode: opts.mode,
+					targetMinutes: opts.targetMinutes,
+					checkedItemIds: opts.checkedItemIds
 				});
 				if (ok) {
-					toast.success(
-						mode === 'countdown'
-							? m.routine_timer_countdown_started({
-									minutes: String(routine.estimatedMinutes),
-									name: routine.name
-								})
-							: m.routine_timer_tracking_toast({ name: routine.name })
-					);
+					started = true;
+					toast.success(m.routine_timer_tracking_toast({ name: routine.name }));
 				}
 			}
 		});
+		return started;
 	}
 
-	async setMode(mode: RoutineTimerMode) {
-		const active = this.selectedActiveTimer;
-		if (!active) {
-			this.draftMode = mode;
-			return;
-		}
-		await this.sendCommand(active.routineId, { action: 'set_mode', mode });
-	}
-
-	async toggleStep(stepId: string, checked: boolean) {
-		const active = this.selectedActiveTimer;
-		if (!active) {
-			this.draftCheckedIds = checked
-				? [...new Set([...this.draftCheckedIds, stepId])]
-				: this.draftCheckedIds.filter((id) => id !== stepId);
-			return;
-		}
-		await this.sendCommand(active.routineId, { action: 'toggle_step', stepId, checked });
-	}
-
-	async startSelected() {
-		const active = this.selectedActiveTimer;
-		if (active) {
-			await this.resume(active.routineId);
-			return;
-		}
-		const draft = this.draftRoutine;
-		if (!draft) return;
-		await timerFlow.requestStartRoutine({
-			routineId: draft.id,
-			routineName: draft.name,
-			focusLevel: draft.focusLevel,
-			onProceed: async () => {
-				const ok = await this.sendCommand(draft.id, {
-					action: 'start',
-					mode: this.draftMode,
-					checkedItemIds: this.draftCheckedIds
-				});
-				if (ok) {
-					this.draftRoutine = null;
-					toast.success(m.routine_timer_tracking_toast({ name: draft.name }));
-				}
-			}
-		});
+	async setModeForRoutine(
+		routineId: string,
+		mode: RoutineTimerMode,
+		targetMinutes?: number,
+		resetFromNow?: boolean
+	): Promise<boolean> {
+		return this.sendCommand(routineId, { action: 'set_mode', mode, targetMinutes, resetFromNow });
 	}
 
 	async pause(routineId: string) {
@@ -260,33 +168,34 @@ class RoutineTimerStore {
 		await this.sendCommand(routineId, { action: 'reset' });
 	}
 
-	async discard(routineId: string) {
-		const ok = await this.sendCommand(routineId, { action: 'discard' });
-		if (ok && this.selectedRoutineId === routineId) {
-			this.open = false;
-			this.selectedRoutineId = null;
-			this.draftRoutine = null;
-		}
+	async discard(routineId: string): Promise<boolean> {
+		return this.sendCommand(routineId, { action: 'discard' });
 	}
 
-	minimize() {
-		this.open = false;
+	/** Toggles a checklist item directly on an active DB-backed routine timer. */
+	toggleStepForRoutine(routineId: string, stepId: string, checked: boolean) {
+		const active = this.getTimer(routineId);
+		if (!active) return;
+		void this.sendCommand(routineId, { action: 'toggle_step', stepId, checked });
 	}
 
-	async complete(routineId: string): Promise<boolean> {
+	async complete(
+		routineId: string,
+		overrideDurationSeconds?: number,
+		fallback?: { name: string; estimatedMinutes: number }
+	): Promise<boolean> {
 		if (this.busyRoutineId) return false;
 		const active = this.getTimer(routineId);
-		const name =
-			active?.routineName ??
-			(this.draftRoutine?.id === routineId
-				? this.draftRoutine.name
-				: m.active_sessions_routine_badge());
-		const estMin =
-			active?.estimatedMinutes ??
-			(this.draftRoutine?.id === routineId ? this.draftRoutine.estimatedMinutes : 5);
+		const name = active?.routineName ?? fallback?.name ?? m.active_sessions_routine_badge();
+		const estMin = active?.estimatedMinutes ?? fallback?.estimatedMinutes ?? 5;
 
 		const elapsed = active ? this.getElapsedSeconds(active, Date.now()) : 0;
-		const actualDurationSeconds = elapsed > 0 ? elapsed : Math.max(1, estMin) * 60;
+		const actualDurationSeconds =
+			overrideDurationSeconds && overrideDurationSeconds > 0
+				? Math.round(overrideDurationSeconds)
+				: elapsed > 0
+					? elapsed
+					: Math.max(1, estMin) * 60;
 
 		this.busyRoutineId = routineId;
 		try {
@@ -300,41 +209,16 @@ class RoutineTimerStore {
 				toast.error(String(err.error ?? m.routines_complete_error()));
 				return false;
 			}
-			if (this.selectedRoutineId === routineId) {
-				this.open = false;
-				this.selectedRoutineId = null;
-				this.draftRoutine = null;
-			}
+			await invalidateAll();
 			toastWithUndo(
 				m.routines_completed_toast({ name }),
 				() => postJson(`/api/routines/${routineId}/undo`),
-				{
-					undoSuccessMessage: m.routines_undid_toast({ name })
-				}
+				{ undoSuccessMessage: m.routines_undid_toast({ name }) }
 			);
-			await invalidateAll();
 			return true;
-		} finally {
-			this.busyRoutineId = null;
-		}
-	}
-
-	private async sendCommand(routineId: string, cmd: RoutineTimerCommand): Promise<boolean> {
-		if (this.busyRoutineId) return false;
-		this.busyRoutineId = routineId;
-		try {
-			const res = await fetch(`/api/routine-timers/${routineId}`, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(cmd)
-			});
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({}));
-				toast.error(String(err.error ?? m.routine_timer_update_error()));
-				return false;
-			}
-			await invalidateAll();
-			return true;
+		} catch {
+			toast.error(m.routines_complete_error());
+			return false;
 		} finally {
 			this.busyRoutineId = null;
 		}

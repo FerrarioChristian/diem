@@ -1,26 +1,20 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { updatePomodoroSchema } from '#lib/schemas/todo.js';
+import { parseJsonBody, requireApiUser, requireUuidParam } from '#lib/server/http/api.js';
 import { updateSessionPomodoro } from '#lib/server/services/session.service.js';
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON body' }, { status: 400 });
-	}
+	const targetId = requireUuidParam(params.activityId, 'target id');
+	if (!targetId.ok) return targetId.response;
 
-	const parsed = updatePomodoroSchema.safeParse(body);
-	if (!parsed.success) {
-		return json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, updatePomodoroSchema);
+	if (!body.ok) return body.response;
 
-	const result = await updateSessionPomodoro(locals.user.id, params.activityId, parsed.data);
+	const result = await updateSessionPomodoro(auth.data.id, targetId.data, body.data);
 	if (!result.ok) {
 		return json({ error: result.error }, { status: 404 });
 	}

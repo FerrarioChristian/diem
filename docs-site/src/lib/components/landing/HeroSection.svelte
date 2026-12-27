@@ -26,9 +26,9 @@
 				class="hero-enter mx-auto mt-6 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8"
 				style="animation-delay: 90ms;"
 			>
-				<strong class="font-medium text-foreground">Diem</strong> unifies live time tracking, Pomodoro
-				blocks, cyclic routines, evening capacity planning, and MCP agent tooling inside one keyboard-first
-				personal workspace.
+				<strong class="font-medium text-foreground">Diem</strong> unifies 3-mode live timers (Stopwatch,
+				Countdown &amp; Pomodoro), first-class todos, cyclic routines, drag-and-drop scheduling, and two-tier
+				AI + MCP tooling inside one keyboard-first personal workspace.
 			</p>
 
 			<!-- Clean Dual CTA Row -->

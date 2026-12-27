@@ -4,10 +4,11 @@ import type { LayoutServerLoad } from './$types';
 import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
 import { listActiveSessions } from '#lib/server/services/session.service.js';
 import { listActiveRoutineTimers } from '#lib/server/services/routine-timer.service.js';
+import { getUserAiSettingsView } from '#lib/server/services/ai-settings.service.js';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories, routines } from '#lib/server/db/schema.js';
-import { evaluateRoutine } from '#lib/server/domain/recurrence.js';
-import { toLocalDateString } from '#lib/utils/date.js';
+import { evaluateRoutine } from '#lib/domain/recurrence.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	if (!locals.user) {
@@ -17,7 +18,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	const sidebarCookie = cookies.get(SIDEBAR_COOKIE_NAME);
 	const sidebarOpen = sidebarCookie === undefined ? true : sidebarCookie === 'true';
 
-	const [activeSessions, activeRoutineTimers, userRoutines, quickJumpActivities] =
+	const [activeSessions, activeRoutineTimers, userRoutines, quickJumpActivities, aiSettings] =
 		await Promise.all([
 			listActiveSessions(locals.user.id),
 			listActiveRoutineTimers(locals.user.id),
@@ -30,6 +31,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					recurrenceType: routines.recurrenceType,
 					frequencyDays: routines.frequencyDays,
 					targetDaysOfWeek: routines.targetDaysOfWeek,
+					targetDayOfMonth: routines.targetDayOfMonth,
 					lastCompletedDate: routines.lastCompletedDate,
 					postponedUntil: routines.postponedUntil,
 					skippedUntil: routines.skippedUntil,
@@ -44,16 +46,26 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 					id: activities.id,
 					name: activities.name,
 					focusLevel: activities.focusLevel,
+					categoryId: activities.categoryId,
 					categoryName: categories.name,
-					categoryIcon: categories.icon
+					categoryColor: categories.color,
+					categoryIcon: categories.icon,
+					defaultEstimatedMinutes: activities.defaultEstimatedMinutes,
+					isFavorite: activities.isFavorite
 				})
 				.from(activities)
 				.leftJoin(categories, eq(activities.categoryId, categories.id))
 				.where(and(eq(activities.userId, locals.user.id), isNull(activities.archivedAt)))
-				.orderBy(asc(activities.name))
+				.orderBy(asc(activities.name)),
+			getUserAiSettingsView(locals.user.id)
 		]);
 
-	const todayStr = toLocalDateString(new Date(), locals.user.timezone);
+	const todayStr = resolveActiveDay(
+		new Date(),
+		locals.user.timezone,
+		locals.user.wakeTime,
+		locals.user.bedTime
+	).activeDateStr;
 	const dueRoutinesCount = userRoutines.filter(
 		(r) => evaluateRoutine(r, todayStr).isDueOrOverdue
 	).length;
@@ -72,6 +84,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 		activeRoutineTimers,
 		dueRoutinesCount,
 		quickJumpActivities,
-		quickJumpRoutines
+		quickJumpRoutines,
+		aiSettings
 	};
 };

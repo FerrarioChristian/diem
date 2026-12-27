@@ -1,0 +1,22 @@
+services:
+  eval-db:
+    image: postgres:17-alpine
+    container_name: timetrack-eval-db
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${EVAL_POSTGRES_PORT:-5439}:5432'
+    environment:
+      POSTGRES_USER: ${EVAL_POSTGRES_USER:-timetrack_eval}
+      POSTGRES_PASSWORD: ${EVAL_POSTGRES_PASSWORD:-timetrack_eval}
+      POSTGRES_DB: ${EVAL_POSTGRES_DB:-timetrack_eval}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${EVAL_POSTGRES_USER:-timetrack_eval} -d ${EVAL_POSTGRES_DB:-timetrack_eval}'
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 15

@@ -7,8 +7,9 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { cn } from '#lib/utils.js';
+	import { fuzzyCommandFilter } from '#lib/utils/fuzzy.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	export interface TagOption {
@@ -78,6 +79,10 @@
 	function removeTag(tagName: string) {
 		selectedNames = selectedNames.filter((t) => t !== tagName);
 	}
+	function tagCommandFilter(value: string, search: string, keywords?: string[]): number {
+		if (value.startsWith('__create__:')) return 0.01;
+		return fuzzyCommandFilter(value, search, keywords);
+	}
 </script>
 
 {#if name}
@@ -129,7 +134,7 @@
 			align="start"
 			class="w-auto max-w-80 min-w-[max(var(--bits-popover-anchor-width),16rem)] overflow-hidden p-0"
 		>
-			<Command.Root class="rounded-2xl">
+			<Command.Root class="rounded-2xl" filter={tagCommandFilter}>
 				<Command.Input
 					bind:value={query}
 					placeholder={m.picker_search_or_create_tag()}

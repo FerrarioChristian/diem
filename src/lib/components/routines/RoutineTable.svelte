@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
+	import Archive from '@lucide/svelte/icons/archive';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Check from '@lucide/svelte/icons/check';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Timer from '@lucide/svelte/icons/timer';
@@ -22,21 +23,21 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
-	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
-	import {
-		FOCUS_LEVELS,
-		FOCUS_LEVEL_META,
-		getFocusMeta,
-		type FocusLevel
-	} from '#lib/utils/focus.js';
-	import { postFormAction, postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { FOCUS_LEVELS, FOCUS_LEVEL_META, getFocusMeta, type FocusLevel } from '#lib/ui/focus.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
 	import type { TagRef } from '#lib/server/services/tag.service.js';
@@ -44,6 +45,7 @@
 
 	interface Props {
 		routines: RoutineView[];
+		archivedRoutines?: RoutineView[];
 		groups: RoutineGroupView[];
 		tags?: TagRef[];
 		active?: boolean;
@@ -54,6 +56,7 @@
 
 	let {
 		routines,
+		archivedRoutines = [],
 		groups,
 		tags = [],
 		active = true,
@@ -68,6 +71,7 @@
 	let selectedGroupId = $state<string>('all');
 	let selectedFocus = $state<'all' | FocusLevel>('all');
 	let selectedTagId = $state<string>('all');
+	let showArchived = $state(false);
 
 	let groupOptions = $derived<ComboboxOption[]>([
 		{ value: 'all', label: m.common_all_groups() },
@@ -94,9 +98,31 @@
 		selectedFocus === 'all' ? m.common_all_focus_levels() : FOCUS_LEVEL_META[selectedFocus].label
 	);
 
+	let hasActiveFilters = $derived(
+		search.trim() !== '' ||
+			selectedGroupId !== 'all' ||
+			selectedFocus !== 'all' ||
+			selectedTagId !== 'all'
+	);
+
+	function clearFilters() {
+		search = '';
+		selectedGroupId = 'all';
+		selectedFocus = 'all';
+		selectedTagId = 'all';
+	}
+
+	const ROUTINE_TABLE_FUZZY_KEYS: FuzzyKey<RoutineView>[] = [
+		{ name: 'name', weight: 3, get: (r) => r.name },
+		{ name: 'sessionGroup', weight: 1.5, get: (r) => r.sessionGroup },
+		{ name: 'category', weight: 1.5, get: (r) => r.categoryName },
+		{ name: 'tags', weight: 1.5, get: (r) => r.tags.map((t) => t.name) },
+		{ name: 'description', weight: 1, get: (r) => r.description }
+	];
+
 	let filtered = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		return routines.filter((r) => {
+		const source = showArchived ? [...routines, ...archivedRoutines] : routines;
+		const base = source.filter((r) => {
 			if (selectedGroupId === '__standalone__') {
 				if (r.groupIds.length > 0) return false;
 			} else if (selectedGroupId !== 'all') {
@@ -104,13 +130,9 @@
 			}
 			if (selectedFocus !== 'all' && r.focusLevel !== selectedFocus) return false;
 			if (selectedTagId !== 'all' && !r.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const haystack =
-					`${r.name} ${r.sessionGroup} ${r.categoryName ?? ''} ${r.tags.map((t) => t.name).join(' ')} ${r.description ?? ''}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
 			return true;
 		});
+		return fuzzyFilter(base, search, { keys: ROUTINE_TABLE_FUZZY_KEYS });
 	});
 
 	const pendingRoutineIds = new SvelteSet<string>();
@@ -130,8 +152,14 @@
 				ok = await postJson(`/api/routines/${routine.id}/complete`);
 			} else if (type === 'undo') {
 				ok = await postJson(`/api/routines/${routine.id}/undo`);
+			} else if (type === 'postpone') {
+				ok = await postJson(`/api/routines/${routine.id}/postpone`, {
+					untilDate: untilDate || undefined
+				});
+			} else if (type === 'skip') {
+				ok = await postJson(`/api/routines/${routine.id}/skip`);
 			} else {
-				ok = await postFormAction(`?/${type}`, { id: routine.id, untilDate });
+				ok = await postJson(`/api/routines/${routine.id}/pull`);
 			}
 			if (!ok) {
 				toast.error(m.common_action_failed());
@@ -167,6 +195,32 @@
 					() => postJson(`/api/routines/${routine.id}/clear-schedule`),
 					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: routine.name }) }
 				);
+			}
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			pendingRoutineIds.delete(routine.id);
+		}
+	}
+
+	async function toggleArchive(routine: RoutineView, archived: boolean) {
+		if (pendingRoutineIds.has(routine.id)) return;
+		pendingRoutineIds.add(routine.id);
+		try {
+			const ok = await postJson(`/api/routines/${routine.id}/archive`, { archived });
+			if (!ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			await invalidateAll();
+			if (archived) {
+				toastWithUndo(
+					m.routines_archived_toast({ name: routine.name }),
+					() => postJson(`/api/routines/${routine.id}/archive`, { archived: false }),
+					{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routine.name }) }
+				);
+			} else {
+				toast.success(m.routines_restored_archive_toast({ name: routine.name }));
 			}
 		} catch {
 			toast.error(m.common_action_failed());
@@ -212,16 +266,11 @@
 
 	useShortcuts(
 		{
-			'workspace.timer': () => {
-				if (tableNav.selectedItem)
-					void routineTimer.startDirect(tableNav.selectedItem, 'stopwatch');
-			},
-			'routines.openTimer': () => {
-				if (tableNav.selectedItem) onOpenTimer(tableNav.selectedItem);
-			},
-			'workspace.countdown': () => {
-				if (tableNav.selectedItem)
-					void routineTimer.startDirect(tableNav.selectedItem, 'countdown');
+			'workspace.timer': {
+				run: () => {
+					if (tableNav.selectedItem) onOpenTimer(tableNav.selectedItem);
+				},
+				when: () => Boolean(tableNav.selectedItem && tableNav.selectedItem.archivedAt === null)
 			},
 			'routines.complete': {
 				run: () => {
@@ -230,6 +279,7 @@
 				when: () =>
 					Boolean(
 						tableNav.selectedItem &&
+						tableNav.selectedItem.archivedAt === null &&
 						tableNav.selectedItem.status !== 'COMPLETED_TODAY' &&
 						!pendingRoutineIds.has(tableNav.selectedItem.id)
 					)
@@ -241,7 +291,12 @@
 				run: () => {
 					if (tableNav.selectedItem) void triggerRowAction('postpone', tableNav.selectedItem);
 				},
-				when: () => Boolean(tableNav.selectedItem?.isDueOrOverdue)
+				when: () =>
+					Boolean(
+						tableNav.selectedItem &&
+						tableNav.selectedItem.archivedAt === null &&
+						tableNav.selectedItem.isDueOrOverdue
+					)
 			}
 		},
 		{ when: () => active && tableNav.selectedItem !== null }
@@ -257,6 +312,117 @@
 				searchInputEl?.blur();
 			}
 		}
+	}
+	function buildRowMenuEntries(r: RoutineView, includePrimary: boolean): ActionMenuInput[] {
+		const isArchived = r.archivedAt !== null;
+		if (isArchived) {
+			return [
+				...(includePrimary
+					? [
+							{
+								label: m.common_open_details(),
+								icon: ExternalLink,
+								shortcut: 'list.open' as const,
+								onSelect: () => void goto(`/routines/${r.id}`)
+							},
+							{ type: 'separator' as const }
+						]
+					: []),
+				{
+					label: m.common_restore(),
+					icon: ArchiveRestore,
+					onSelect: () => void toggleArchive(r, false)
+				},
+				{
+					label: m.common_edit(),
+					icon: Pencil,
+					shortcut: 'workspace.edit',
+					onSelect: () => onEdit(r)
+				},
+				{ type: 'separator' },
+				{
+					label: m.common_delete(),
+					icon: Trash2,
+					variant: 'destructive',
+					onSelect: () => onDelete(r)
+				}
+			];
+		}
+
+		return [
+			...(includePrimary
+				? [
+						{
+							label: m.routines_quick_complete(),
+							icon: Check,
+							iconClass: 'text-emerald-600',
+							shortcut: 'routines.complete' as const,
+							onSelect: () => triggerRowAction('complete', r)
+						},
+						{
+							label: m.routines_timer(),
+							icon: Timer,
+							shortcut: 'workspace.timer' as const,
+							onSelect: () => onOpenTimer(r)
+						},
+						{
+							label: m.common_open_details(),
+							icon: ExternalLink,
+							shortcut: 'list.open' as const,
+							onSelect: () => void goto(`/routines/${r.id}`)
+						},
+						{ type: 'separator' as const }
+					]
+				: []),
+			!r.isDueOrOverdue &&
+				r.status !== 'COMPLETED_TODAY' && {
+					label: m.routines_pull_today(),
+					icon: CalendarPlus,
+					onSelect: () => triggerRowAction('pullToToday', r)
+				},
+			r.isDueOrOverdue && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'routines.postpone',
+				onSelect: () => triggerRowAction('postpone', r)
+			},
+			r.isDueOrOverdue && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				onSelect: () => {
+					postponeTarget = r;
+					postponeDialogDate = '';
+				}
+			},
+			r.isDueOrOverdue && {
+				label: m.routines_skip_occurrence(),
+				icon: FastForward,
+				onSelect: () => triggerRowAction('skip', r)
+			},
+			r.lastCompletedDate && {
+				label: m.routines_undo_last(),
+				icon: Undo2,
+				onSelect: () => triggerRowAction('undo', r)
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_edit(),
+				icon: Pencil,
+				shortcut: 'workspace.edit',
+				onSelect: () => onEdit(r)
+			},
+			{
+				label: m.common_archive(),
+				icon: Archive,
+				onSelect: () => void toggleArchive(r, true)
+			},
+			{
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive',
+				onSelect: () => onDelete(r)
+			}
+		];
 	}
 </script>
 
@@ -299,15 +465,17 @@
 				<span data-slot="select-value">{selectedFocusLabel}</span>
 			</Select.Trigger>
 			<Select.Content>
-				<Select.Item value="all" label={m.common_all_focus_levels()} />
-				{#each FOCUS_LEVELS as lvl (lvl)}
-					<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
-						<span class="flex items-center gap-2">
-							<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
-							{FOCUS_LEVEL_META[lvl].label}
-						</span>
-					</Select.Item>
-				{/each}
+				<Select.Group>
+					<Select.Item value="all" label={m.common_all_focus_levels()} />
+					{#each FOCUS_LEVELS as lvl (lvl)}
+						<Select.Item value={lvl} label={FOCUS_LEVEL_META[lvl].label}>
+							<span class="flex items-center gap-2">
+								<span class="size-2 rounded-full {FOCUS_LEVEL_META[lvl].dotClass}"></span>
+								{FOCUS_LEVEL_META[lvl].label}
+							</span>
+						</Select.Item>
+					{/each}
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 
@@ -321,16 +489,44 @@
 				ariaLabel={m.filter_by_tag()}
 			/>
 		{/if}
+
+		{#if archivedRoutines.length > 0}
+			<div class="ml-auto flex items-center gap-2">
+				<Switch id="routines-show-archived" bind:checked={showArchived} />
+				<Label for="routines-show-archived" class="cursor-pointer text-xs text-muted-foreground">
+					{m.common_show_archived()} ({archivedRoutines.length})
+				</Label>
+			</div>
+		{/if}
 	</div>
 
 	{#if filtered.length === 0}
-		<div class="rounded-2xl border border-dashed py-12 text-center text-sm text-muted-foreground">
-			{m.routines_empty_all()}
+		<div
+			class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed py-12 text-center"
+		>
+			{#if hasActiveFilters}
+				<Search class="size-6 text-muted-foreground/70" />
+				<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+				<p class="text-xs text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+				<Button variant="outline" size="xs" onclick={clearFilters}>
+					{m.tomorrow_clear_filters()}
+				</Button>
+			{:else if routines.length === 0 && archivedRoutines.length > 0 && !showArchived}
+				<Archive class="size-6 text-muted-foreground/70" />
+				<p class="text-sm font-medium">{m.routines_empty_all()}</p>
+				<p class="text-xs text-muted-foreground">{m.common_all_archived_desc()}</p>
+				<Button variant="outline" size="xs" onclick={() => (showArchived = true)}>
+					{m.common_show_archived()}
+				</Button>
+			{:else}
+				<p class="text-sm text-muted-foreground">{m.routines_empty_all()}</p>
+			{/if}
 		</div>
 	{:else}
 		<div class="divide-y divide-border/50 border-t">
 			{#each filtered as r (r.id)}
 				{@const focus = getFocusMeta(r.focusLevel)}
+				{@const isArchived = r.archivedAt !== null}
 				<ContextMenu.Root>
 					<ContextMenu.Trigger>
 						{#snippet child({ props })}
@@ -339,43 +535,38 @@
 								data-shortcut-row={r.id}
 								data-selected={tableNav.isSelected(r.id) ? 'true' : undefined}
 								onclick={() => tableNav.select(r.id)}
-								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {SHORTCUT_ROW_CLASS}"
+								class="group -mx-2 flex items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {isArchived
+									? 'opacity-70'
+									: ''} {SHORTCUT_ROW_CLASS}"
 							>
 								<div class="flex min-w-0 flex-1 items-start gap-2.5">
-									<form
-										method="POST"
-										action="?/complete"
-										use:enhance={() => {
-											const routineId = r.id;
-											const routineName = r.name;
-											return async ({ result, update }) => {
-												if (result.type === 'success') {
-													toastWithUndo(
-														m.routines_completed_toast({ name: routineName }),
-														() => postJson(`/api/routines/${routineId}/undo`),
-														{
-															undoSuccessMessage: m.routines_undid_toast({
-																name: routineName
-															})
-														}
-													);
-												}
-												await update();
-											};
-										}}
-									>
-										<input type="hidden" name="id" value={r.id} />
+									{#if isArchived}
 										<Button
-											type="submit"
+											type="button"
 											variant="outline"
 											size="icon-sm"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void toggleArchive(r, false)}
+											class="mt-0.5 rounded-full text-muted-foreground hover:text-foreground"
+											title={m.common_restore()}
+											aria-label={m.common_restore()}
+										>
+											<ArchiveRestore class="size-3.5" />
+										</Button>
+									{:else}
+										<Button
+											type="button"
+											variant="outline"
+											size="icon-sm"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void triggerRowAction('complete', r)}
 											class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
 											title={m.routines_quick_complete()}
 											aria-label={m.routines_quick_complete()}
 										>
 											<Check class="size-3.5" />
 										</Button>
-									</form>
+									{/if}
 
 									<div class="min-w-0 flex-1 space-y-1">
 										<div class="flex flex-wrap items-center gap-1.5">
@@ -403,7 +594,11 @@
 													{m.routines_standalone_badge()}
 												</Badge>
 											{/if}
-											{#if r.status === 'OVERDUE'}
+											{#if isArchived}
+												<Badge variant="secondary" class="h-5 px-1.5 text-xs font-normal">
+													{m.routines_archived_badge()}
+												</Badge>
+											{:else if r.status === 'OVERDUE'}
 												<Badge
 													variant="outline"
 													class="h-5 border-amber-400/50 bg-amber-500/10 px-1.5 text-xs text-amber-700 dark:text-amber-300"
@@ -459,16 +654,28 @@
 								</div>
 
 								<div class="flex shrink-0 items-center gap-0.5">
-									<Button
-										variant="ghost"
-										size="icon"
-										class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
-										onclick={() => onOpenTimer(r)}
-										title={m.routines_timer()}
-										aria-label={m.routines_timer()}
-									>
-										<Timer class="size-4" />
-									</Button>
+									{#if isArchived}
+										<Button
+											variant="outline"
+											size="xs"
+											disabled={pendingRoutineIds.has(r.id)}
+											onclick={() => void toggleArchive(r, false)}
+										>
+											<ArchiveRestore class="size-3.5" />
+											{m.common_restore()}
+										</Button>
+									{:else}
+										<Button
+											variant="ghost"
+											size="icon"
+											class="text-muted-foreground transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+											onclick={() => onOpenTimer(r)}
+											title={m.routines_timer()}
+											aria-label={m.routines_timer()}
+										>
+											<Timer class="size-4" />
+										</Button>
+									{/if}
 
 									<DropdownMenu.Root>
 										<DropdownMenu.Trigger>
@@ -485,52 +692,7 @@
 											{/snippet}
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="end">
-											{#if !r.isDueOrOverdue && r.status !== 'COMPLETED_TODAY'}
-												<DropdownMenu.Item onclick={() => triggerRowAction('pullToToday', r)}>
-													<CalendarPlus class="size-4" />
-													{m.routines_pull_today()}
-												</DropdownMenu.Item>
-											{/if}
-											{#if r.isDueOrOverdue}
-												<DropdownMenu.Item onclick={() => triggerRowAction('postpone', r)}>
-													<CalendarArrowUp class="size-4" />
-													{m.routines_postpone_tomorrow()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="routines.postpone" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-												<DropdownMenu.Item
-													onclick={() => {
-														postponeTarget = r;
-														postponeDialogDate = '';
-													}}
-												>
-													<CalendarDays class="size-4" />
-													{m.todos_postpone_date()}
-												</DropdownMenu.Item>
-												<DropdownMenu.Item onclick={() => triggerRowAction('skip', r)}>
-													<FastForward class="size-4" />
-													{m.routines_skip_occurrence()}
-												</DropdownMenu.Item>
-											{/if}
-											{#if r.lastCompletedDate}
-												<DropdownMenu.Item onclick={() => triggerRowAction('undo', r)}>
-													<Undo2 class="size-4" />
-													{m.routines_undo_last()}
-												</DropdownMenu.Item>
-											{/if}
-											<DropdownMenu.Separator />
-											<DropdownMenu.Item onclick={() => onEdit(r)}>
-												<Pencil class="size-4" />
-												{m.common_edit()}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="workspace.edit" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											<DropdownMenu.Item variant="destructive" onclick={() => onDelete(r)}>
-												<Trash2 class="size-4" />
-												{m.common_delete()}
-											</DropdownMenu.Item>
+											<ActionMenuItems variant="dropdown" entries={buildRowMenuEntries(r, false)} />
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								</div>
@@ -538,81 +700,7 @@
 						{/snippet}
 					</ContextMenu.Trigger>
 					<ContextMenu.Content>
-						<ContextMenu.Item onclick={() => triggerRowAction('complete', r)}>
-							<Check class="size-4 text-emerald-600" />
-							{m.routines_quick_complete()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="routines.complete" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => onOpenTimer(r)}>
-							<Timer class="size-4" />
-							{m.routines_timer()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="routines.openTimer" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => void routineTimer.startDirect(r, 'countdown')}>
-							<Timer class="size-4 text-amber-500" />
-							{m.timer_start_countdown()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="workspace.countdown" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => goto(`/routines/${r.id}`)}>
-							<ExternalLink class="size-4" />
-							{m.common_open_details()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="list.open" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Separator />
-						{#if !r.isDueOrOverdue && r.status !== 'COMPLETED_TODAY'}
-							<ContextMenu.Item onclick={() => triggerRowAction('pullToToday', r)}>
-								<CalendarPlus class="size-4" />
-								{m.routines_pull_today()}
-							</ContextMenu.Item>
-						{/if}
-						{#if r.isDueOrOverdue}
-							<ContextMenu.Item onclick={() => triggerRowAction('postpone', r)}>
-								<CalendarArrowUp class="size-4" />
-								{m.routines_postpone_tomorrow()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="routines.postpone" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-							<ContextMenu.Item
-								onclick={() => {
-									postponeTarget = r;
-									postponeDialogDate = '';
-								}}
-							>
-								<CalendarDays class="size-4" />
-								{m.todos_postpone_date()}
-							</ContextMenu.Item>
-							<ContextMenu.Item onclick={() => triggerRowAction('skip', r)}>
-								<FastForward class="size-4" />
-								{m.routines_skip_occurrence()}
-							</ContextMenu.Item>
-						{/if}
-						{#if r.lastCompletedDate}
-							<ContextMenu.Item onclick={() => triggerRowAction('undo', r)}>
-								<Undo2 class="size-4" />
-								{m.routines_undo_last()}
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Separator />
-						<ContextMenu.Item onclick={() => onEdit(r)}>
-							<Pencil class="size-4" />
-							{m.common_edit()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="workspace.edit" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item variant="destructive" onclick={() => onDelete(r)}>
-							<Trash2 class="size-4" />
-							{m.common_delete()}
-						</ContextMenu.Item>
+						<ActionMenuItems variant="context" entries={buildRowMenuEntries(r, true)} />
 					</ContextMenu.Content>
 				</ContextMenu.Root>
 			{/each}

@@ -62,6 +62,7 @@ export function handleRovingRadioKeydown<T extends string>(
 	getButton?: (value: T) => HTMLElement | null | undefined
 ): boolean {
 	if (options.length === 0) return false;
+	if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return false;
 	const idx = options.indexOf(current);
 	let nextIdx: number;
 
@@ -79,6 +80,7 @@ export function handleRovingRadioKeydown<T extends string>(
 	}
 
 	event.preventDefault();
+	event.stopPropagation();
 	const nextVal = options[nextIdx];
 	onSelect(nextVal);
 	const targetBtn = getButton?.(nextVal);
@@ -144,7 +146,7 @@ export function createModalKeymap(
 	options?: ModalKeymapOptions
 ): (event: KeyboardEvent) => void {
 	return (event: KeyboardEvent) => {
-		if (event.isComposing) return;
+		if (event.defaultPrevented || event.isComposing) return;
 		if (options?.when && !options.when()) return;
 		if (options?.ignoreNestedPopovers !== false && hasNestedPopoverOpen()) return;
 		if (options?.ignoreNestedDialogs && hasNestedDialogOpen()) return;

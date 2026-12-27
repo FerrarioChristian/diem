@@ -1,8 +1,9 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	activities,
 	activitySessions,
+	activityTodoChecklistItems,
 	activityTodos,
 	categories,
 	dailyPlanItems,
@@ -15,7 +16,9 @@ import {
 	sleepLogs,
 	users,
 	type FocusLevel,
+	type RecurrenceType,
 	type TimeSlot,
+	type TodoPriority,
 	type User
 } from '#lib/server/db/schema.js';
 import { hashPassword } from '#lib/server/auth/password.js';
@@ -24,9 +27,48 @@ import { addDays, startOfIsoWeek, toLocalDateString, zonedDateTimeToUtc } from '
 export const DEMO_USERNAME = 'demo';
 export const DEMO_PASSWORD = 'demo1234';
 
+type FocusQualityRating = 1 | 2 | 3;
+
+interface DemoActivityIds {
+	devActivityId: string;
+	devopsActivityId: string;
+	studyActivityId: string;
+	fitnessActivityId: string;
+	houseActivityId?: string;
+	podcastActivityId?: string;
+}
+
+const MONTHLY_ROUTINE_NAME = 'Monthly Bills & Budget Review';
+const ARCHIVED_ROUTINE_NAME = 'Morning Cold Shower Challenge';
+
 /**
- * Ensures the `demo` user exists and is populated with a realistic v2 productivity dataset
- * (Categories, Focus Levels, Project Todos, Routine Groups, Scheduled Times, and Sleep Logs).
+ * Returns the most recent monthly occurrence strictly before `todayStr` (YYYY-MM-DD),
+ * clamping `targetDayOfMonth` to shorter months (e.g. Feb 28/29).
+ */
+function previousMonthlyOccurrence(todayStr: string, targetDayOfMonth: number): string {
+	const year = Number(todayStr.slice(0, 4));
+	const month = Number(todayStr.slice(5, 7));
+
+	const formatClamped = (y: number, m: number, d: number): string => {
+		const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+		const clamped = Math.min(Math.max(1, d), daysInMonth);
+		return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
+	};
+
+	const thisMonthDate = formatClamped(year, month, targetDayOfMonth);
+	if (thisMonthDate < todayStr) {
+		return thisMonthDate;
+	}
+
+	const prevYear = month === 1 ? year - 1 : year;
+	const prevMonth = month === 1 ? 12 : month - 1;
+	return formatClamped(prevYear, prevMonth, targetDayOfMonth);
+}
+
+/**
+ * Ensures the `demo` user exists and is populated with a realistic productivity dataset
+ * (Categories, Focus Levels, Project Todos with priorities/deadlines/checklists,
+ * Routine Groups, Monthly & Archived Routines, Rated Sessions, Calibration History, and Sleep Logs).
  */
 export async function ensureDemoUserSeeded(): Promise<User> {
 	let [demoUser] = await db.select().from(users).where(eq(users.username, DEMO_USERNAME)).limit(1);
@@ -50,7 +92,7 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 	const now = new Date();
 	const todayStr = toLocalDateString(now, tz);
 
-	// 1. Categories & Activities
+	// 1. Categories, Activities & Goals
 	const existingCats = await db.select().from(categories).where(eq(categories.userId, demoUser.id));
 
 	let catCodingId: string;
@@ -145,63 +187,6 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 		houseActivityId = actHouse.id;
 		podcastActivityId = actPodcast.id;
 
-		// 2. Project Todos
-		await db.insert(activityTodos).values([
-			{
-				userId: demoUser.id,
-				activityId: actDev.id,
-				title: 'Implement daily sleep & focus budget card',
-				notes: 'Show committed vs free time with focus level bar',
-				status: 'OPEN',
-				estimatedMinutes: 60,
-				plannedDate: todayStr,
-				timeSlot: 'MORNING',
-				preferredTime: '09:30',
-				sortOrder: 0
-			},
-			{
-				userId: demoUser.id,
-				activityId: actDev.id,
-				title: 'Add Italian locale messages (it.json)',
-				notes: 'Translate Paraglide messages and add language switcher',
-				status: 'OPEN',
-				estimatedMinutes: 45,
-				plannedDate: addDays(todayStr, 1),
-				timeSlot: 'AFTERNOON',
-				sortOrder: 1
-			},
-			{
-				userId: demoUser.id,
-				activityId: actDev.id,
-				title: 'Refactor sidebar collapsed alignment',
-				status: 'DONE',
-				estimatedMinutes: 30,
-				plannedDate: addDays(todayStr, -1),
-				completedAt: zonedDateTimeToUtc(addDays(todayStr, -1), 16, 0, 0, tz),
-				sortOrder: 2
-			},
-			{
-				userId: demoUser.id,
-				activityId: actDevops.id,
-				title: 'Verify automated PostgreSQL nightly dumps',
-				status: 'OPEN',
-				estimatedMinutes: 30,
-				plannedDate: todayStr,
-				timeSlot: 'AFTERNOON',
-				sortOrder: 0
-			},
-			{
-				userId: demoUser.id,
-				activityId: actStudy.id,
-				title: 'Read chapter 5 of Designing Data-Intensive Applications',
-				status: 'OPEN',
-				estimatedMinutes: 40,
-				plannedDate: todayStr,
-				timeSlot: 'AFTERNOON',
-				sortOrder: 0
-			}
-		]);
-
 		// 3. Goals (Weekly Targets & Limits)
 		await db.insert(goals).values([
 			{
@@ -252,19 +237,29 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 			userActs.find((a) => a.name === 'Podcasts & YouTube')?.id ?? userActs[0]?.id;
 	}
 
-	// 4. Fresh Weekly Activity Sessions
-	if (devActivityId) {
-		await ensureFreshDemoSessions(demoUser, {
-			devActivityId,
-			devopsActivityId,
-			studyActivityId,
-			fitnessActivityId,
-			houseActivityId,
-			podcastActivityId
-		});
+	const actIds: DemoActivityIds | null = devActivityId
+		? {
+				devActivityId,
+				devopsActivityId,
+				studyActivityId,
+				fitnessActivityId,
+				houseActivityId,
+				podcastActivityId
+			}
+		: null;
+
+	// 2. Project Todos (planned + unplanned due-soon/overdue + priorities + micro-checklists)
+	if (actIds) {
+		await ensureDemoTodos(demoUser, todayStr, tz, actIds);
 	}
 
-	// 5. Routine Groups + Routines + Checklist Items + Historical Completions
+	// 4. Fresh Weekly & Historical Activity Sessions (with focusQuality & calibration durations)
+	if (actIds) {
+		await ensureFreshDemoSessions(demoUser, actIds);
+		await ensureDemoSessionQualityAndCalibration(demoUser, todayStr, tz, actIds);
+	}
+
+	// 5. Routine Groups + Routines (including MONTHLY_DATE + archived + calibrated history)
 	const [{ count: routineCount }] = await db
 		.select({ count: sql<number>`count(*)::int` })
 		.from(routines)
@@ -289,6 +284,11 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 				houseActivityId
 			}
 		);
+	} else {
+		await ensureDemoWave3Routines(demoUser, todayStr, tz, {
+			catHealthId,
+			catHouseId
+		});
 	}
 
 	// 6. Daily Plan Items
@@ -327,7 +327,7 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 				userId: demoUser.id,
 				date: todayStr,
 				title: 'Pick up parcel from locker',
-				itemType: 'PERSONAL',
+				itemType: 'EVENT',
 				startTime: '18:00',
 				completed: false,
 				sortOrder: 1
@@ -374,16 +374,392 @@ export async function ensureDemoUserSeeded(): Promise<User> {
 	return demoUser;
 }
 
+interface DemoTodoDef {
+	activityId: string;
+	title: string;
+	notes?: string;
+	status: 'OPEN' | 'IN_PROGRESS' | 'DONE';
+	priority: TodoPriority;
+	estimatedMinutes: number;
+	plannedDate?: string | null;
+	dueDate?: string | null;
+	timeSlot?: TimeSlot;
+	preferredTime?: string | null;
+	completedAt?: Date | null;
+	sortOrder: number;
+	checklist?: Array<{ label: string; completed: boolean }>;
+}
+
+async function ensureDemoTodos(
+	demoUser: User,
+	todayStr: string,
+	tz: string,
+	actIds: DemoActivityIds
+): Promise<void> {
+	const defs: DemoTodoDef[] = [
+		// Core seeded todos (titles & planned semantics preserved for MCP tests and eval cases)
+		{
+			activityId: actIds.devActivityId,
+			title: 'Implement daily sleep & focus budget card',
+			notes: 'Show committed vs free time with focus level bar',
+			status: 'OPEN',
+			priority: 'HIGH',
+			estimatedMinutes: 60,
+			plannedDate: todayStr,
+			timeSlot: 'MORNING',
+			preferredTime: '09:30',
+			sortOrder: 0,
+			checklist: [
+				{ label: 'Compute remaining waking budget', completed: true },
+				{ label: 'Render focus-level breakdown bar', completed: true },
+				{ label: 'Wire live active timer deduction', completed: false }
+			]
+		},
+		{
+			activityId: actIds.devActivityId,
+			title: 'Add Italian locale messages (it.json)',
+			notes: 'Translate Paraglide messages and add language switcher',
+			status: 'OPEN',
+			priority: 'NORMAL',
+			estimatedMinutes: 45,
+			plannedDate: addDays(todayStr, 1),
+			timeSlot: 'AFTERNOON',
+			sortOrder: 1
+		},
+		{
+			activityId: actIds.devActivityId,
+			title: 'Refactor sidebar collapsed alignment',
+			status: 'DONE',
+			priority: 'NORMAL',
+			estimatedMinutes: 30,
+			plannedDate: addDays(todayStr, -1),
+			completedAt: zonedDateTimeToUtc(addDays(todayStr, -1), 16, 0, 0, tz),
+			sortOrder: 2
+		},
+		{
+			activityId: actIds.devopsActivityId,
+			title: 'Verify automated PostgreSQL nightly dumps',
+			status: 'OPEN',
+			priority: 'HIGH',
+			estimatedMinutes: 30,
+			plannedDate: todayStr,
+			timeSlot: 'AFTERNOON',
+			sortOrder: 0
+		},
+		{
+			activityId: actIds.studyActivityId,
+			title: 'Read chapter 5 of Designing Data-Intensive Applications',
+			status: 'OPEN',
+			priority: 'NORMAL',
+			estimatedMinutes: 40,
+			plannedDate: todayStr,
+			timeSlot: 'AFTERNOON',
+			sortOrder: 0
+		},
+		// Wave 3 todos: unplanned with overdue/nearby dueDates (populates Today Deadlines card),
+		// explicit HIGH / LOW priorities, and partially-checked micro-checklists
+		{
+			activityId: actIds.devopsActivityId,
+			title: 'Run NAS SMART health check & snapshot scrub',
+			notes: 'Verify drive health reports and prune stale ZFS snapshots',
+			status: 'OPEN',
+			priority: 'HIGH',
+			estimatedMinutes: 35,
+			plannedDate: null,
+			dueDate: addDays(todayStr, -1), // Overdue by 1 day -> Today Deadlines card
+			timeSlot: 'FLEXIBLE',
+			sortOrder: 1,
+			checklist: [
+				{ label: 'Check SMART drive temperatures & error counters', completed: true },
+				{ label: 'Trigger ZFS pool scrub', completed: true },
+				{ label: 'Verify off-site snapshot sync status', completed: false },
+				{ label: 'Prune snapshots older than 90 days', completed: false }
+			]
+		},
+		{
+			activityId: actIds.devActivityId,
+			title: 'Prepare release notes for Wave 3 milestone',
+			notes: 'Summarize priorities, deadlines, monthly routines, and focus quality stats',
+			status: 'OPEN',
+			priority: 'HIGH',
+			estimatedMinutes: 30,
+			plannedDate: null,
+			dueDate: todayStr, // Due today -> Today Deadlines card
+			timeSlot: 'FLEXIBLE',
+			sortOrder: 3,
+			checklist: [
+				{ label: 'Collect merged PR highlights from dev', completed: true },
+				{ label: 'Capture updated Today & Stats screenshots', completed: false },
+				{ label: 'Publish changelog entry', completed: false }
+			]
+		},
+		...(actIds.houseActivityId
+			? [
+					{
+						activityId: actIds.houseActivityId,
+						title: 'Submit monthly utility meter readings',
+						notes: 'Electricity and gas portal closes on the next business day',
+						status: 'OPEN' as const,
+						priority: 'HIGH' as const,
+						estimatedMinutes: 15,
+						plannedDate: null,
+						dueDate: addDays(todayStr, 1), // Due tomorrow -> Today Deadlines card
+						timeSlot: 'FLEXIBLE' as const,
+						sortOrder: 0
+					}
+				]
+			: []),
+		{
+			activityId: actIds.studyActivityId,
+			title: 'Organize bookmarks & archive read papers',
+			notes: 'Tag distributed systems papers and prune stale browser tabs',
+			status: 'OPEN',
+			priority: 'LOW',
+			estimatedMinutes: 25,
+			plannedDate: null,
+			dueDate: addDays(todayStr, 2), // Upcoming (+2d) -> /todos & Calendar
+			timeSlot: 'FLEXIBLE',
+			sortOrder: 1,
+			checklist: [
+				{ label: 'Export reading queue from browser', completed: true },
+				{ label: 'Tag papers by topic', completed: false }
+			]
+		},
+		...(actIds.podcastActivityId
+			? [
+					{
+						activityId: actIds.podcastActivityId,
+						title: 'Curate weekend tech podcast queue',
+						notes: 'Pick 3 episodes for cooking and chores sessions',
+						status: 'OPEN' as const,
+						priority: 'LOW' as const,
+						estimatedMinutes: 15,
+						plannedDate: null,
+						dueDate: null,
+						timeSlot: 'FLEXIBLE' as const,
+						sortOrder: 0
+					}
+				]
+			: [])
+	];
+
+	const existingTodos = await db
+		.select({
+			id: activityTodos.id,
+			title: activityTodos.title,
+			priority: activityTodos.priority
+		})
+		.from(activityTodos)
+		.where(eq(activityTodos.userId, demoUser.id));
+
+	const existingByTitle = new Map(existingTodos.map((t) => [t.title, t]));
+	const todosNeedingChecklistCheck: Array<{
+		todoId: string;
+		checklist: Array<{ label: string; completed: boolean }>;
+	}> = [];
+
+	for (const def of defs) {
+		const existing = existingByTitle.get(def.title);
+		if (!existing) {
+			const [inserted] = await db
+				.insert(activityTodos)
+				.values({
+					userId: demoUser.id,
+					activityId: def.activityId,
+					title: def.title,
+					notes: def.notes ?? null,
+					status: def.status,
+					priority: def.priority,
+					estimatedMinutes: def.estimatedMinutes,
+					plannedDate: def.plannedDate ?? null,
+					dueDate: def.dueDate ?? null,
+					timeSlot: def.timeSlot ?? 'FLEXIBLE',
+					preferredTime: def.preferredTime ?? null,
+					completedAt: def.completedAt ?? null,
+					sortOrder: def.sortOrder
+				})
+				.returning({ id: activityTodos.id });
+
+			if (def.checklist && def.checklist.length > 0) {
+				await db.insert(activityTodoChecklistItems).values(
+					def.checklist.map((item, idx) => ({
+						todoId: inserted.id,
+						label: item.label,
+						completed: item.completed,
+						sortOrder: idx
+					}))
+				);
+			}
+		} else {
+			if (existing.priority === 'NORMAL' && def.priority !== 'NORMAL') {
+				await db
+					.update(activityTodos)
+					.set({ priority: def.priority })
+					.where(eq(activityTodos.id, existing.id));
+			}
+			if (def.checklist && def.checklist.length > 0) {
+				todosNeedingChecklistCheck.push({ todoId: existing.id, checklist: def.checklist });
+			}
+		}
+	}
+
+	if (todosNeedingChecklistCheck.length > 0) {
+		const checkIds = todosNeedingChecklistCheck.map((t) => t.todoId);
+		const existingChecklistRows = await db
+			.select({ todoId: activityTodoChecklistItems.todoId })
+			.from(activityTodoChecklistItems)
+			.where(inArray(activityTodoChecklistItems.todoId, checkIds));
+		const hasChecklist = new Set(existingChecklistRows.map((r) => r.todoId));
+
+		const toInsert: Array<{
+			todoId: string;
+			label: string;
+			completed: boolean;
+			sortOrder: number;
+		}> = [];
+		for (const item of todosNeedingChecklistCheck) {
+			if (hasChecklist.has(item.todoId)) continue;
+			item.checklist.forEach((step, idx) => {
+				toInsert.push({
+					todoId: item.todoId,
+					label: step.label,
+					completed: step.completed,
+					sortOrder: idx
+				});
+			});
+		}
+		if (toInsert.length > 0) {
+			await db.insert(activityTodoChecklistItems).values(toInsert);
+		}
+	}
+}
+
+interface CandidateSession {
+	userId: string;
+	activityId: string;
+	startAt: Date;
+	endAt: Date;
+	focusQuality: FocusQualityRating | null;
+	notes?: string;
+}
+
+function buildHistoricalCalibrationSessions(
+	demoUser: User,
+	ids: DemoActivityIds,
+	mondayStr: string,
+	tz: string,
+	now: Date
+): CandidateSession[] {
+	const prevWeekMon = addDays(mondayStr, -7);
+	const out: CandidateSession[] = [];
+
+	const addIfValid = (
+		activityId: string,
+		dateStr: string,
+		startH: number,
+		startM: number,
+		endH: number,
+		endM: number,
+		focusQuality: FocusQualityRating | null,
+		notes?: string
+	) => {
+		const startAt = zonedDateTimeToUtc(dateStr, startH, startM, 0, tz);
+		const endAt = zonedDateTimeToUtc(dateStr, endH, endM, 0, tz);
+		if (startAt < endAt && endAt <= now) {
+			out.push({ userId: demoUser.id, activityId, startAt, endAt, focusQuality, notes });
+		}
+	};
+
+	// 2–3 weeks ago: gives 30-day /stats trends, quality ratings, and >=3 consistent calibration
+	// samples on TimeTrack App (est 90m -> ~150m), Home-Lab & DevOps (est 60m -> ~115m),
+	// Systems & Reading List (est 45m -> ~80m), and Workout & Mobility (est 45m -> ~60m)
+	addIfValid(
+		ids.studyActivityId,
+		addDays(prevWeekMon, -12),
+		15,
+		0,
+		16,
+		15,
+		2,
+		'Distributed consensus notes'
+	);
+	addIfValid(
+		ids.devopsActivityId,
+		addDays(prevWeekMon, -11),
+		10,
+		0,
+		11,
+		55,
+		3,
+		'Postgres vacuum & index audit'
+	);
+	addIfValid(
+		ids.fitnessActivityId,
+		addDays(prevWeekMon, -10),
+		17,
+		45,
+		18,
+		50,
+		2,
+		'Strength circuit + mobility'
+	);
+	addIfValid(
+		ids.devActivityId,
+		addDays(prevWeekMon, -8),
+		9,
+		30,
+		12,
+		0,
+		3,
+		'Wave 3 schema & migrations'
+	);
+	addIfValid(
+		ids.devActivityId,
+		addDays(prevWeekMon, -6),
+		9,
+		15,
+		11,
+		45,
+		2,
+		'Todo checklists & priorities UI'
+	);
+	addIfValid(
+		ids.studyActivityId,
+		addDays(prevWeekMon, -5),
+		14,
+		30,
+		15,
+		45,
+		1,
+		'Storage engines chapter (interrupted)'
+	);
+	addIfValid(
+		ids.devopsActivityId,
+		addDays(prevWeekMon, -4),
+		10,
+		0,
+		11,
+		50,
+		3,
+		'Automated backup restore drill'
+	);
+	addIfValid(
+		ids.fitnessActivityId,
+		addDays(prevWeekMon, -3),
+		18,
+		0,
+		19,
+		0,
+		3,
+		'Tempo run + hip mobility'
+	);
+
+	return out;
+}
+
 export async function ensureFreshDemoSessions(
 	demoUser: User,
-	actIds?: {
-		devActivityId: string;
-		devopsActivityId: string;
-		studyActivityId: string;
-		fitnessActivityId: string;
-		houseActivityId?: string;
-		podcastActivityId?: string;
-	}
+	actIds?: DemoActivityIds
 ): Promise<void> {
 	const tz = demoUser.timezone;
 	const now = new Date();
@@ -418,13 +794,13 @@ export async function ensureFreshDemoSessions(
 		};
 	}
 
-	const sessionsToInsert: Array<{
-		userId: string;
-		activityId: string;
-		startAt: Date;
-		endAt: Date;
-		notes?: string;
-	}> = [];
+	const sessionsToInsert: CandidateSession[] = buildHistoricalCalibrationSessions(
+		demoUser,
+		ids,
+		mondayStr,
+		tz,
+		now
+	);
 
 	const addIfValid = (
 		activityId: string,
@@ -433,18 +809,26 @@ export async function ensureFreshDemoSessions(
 		startM: number,
 		endH: number,
 		endM: number,
+		focusQuality: FocusQualityRating | null,
 		notes?: string
 	) => {
 		const startAt = zonedDateTimeToUtc(dateStr, startH, startM, 0, tz);
 		const endAt = zonedDateTimeToUtc(dateStr, endH, endM, 0, tz);
 		if (startAt < endAt && endAt <= now) {
-			sessionsToInsert.push({ userId: demoUser.id, activityId, startAt, endAt, notes });
+			sessionsToInsert.push({
+				userId: demoUser.id,
+				activityId,
+				startAt,
+				endAt,
+				focusQuality,
+				notes
+			});
 		}
 	};
 
-	// Previous week (for 14-day trend charts)
+	// Previous week (for 14-day trend charts & SessionQualityCard)
 	const prevWeekMon = addDays(mondayStr, -7);
-	addIfValid(ids.devActivityId, prevWeekMon, 9, 30, 12, 0, 'API endpoint design');
+	addIfValid(ids.devActivityId, prevWeekMon, 9, 30, 12, 0, 3, 'API endpoint design');
 	addIfValid(
 		ids.studyActivityId,
 		addDays(prevWeekMon, 1),
@@ -452,10 +836,20 @@ export async function ensureFreshDemoSessions(
 		0,
 		15,
 		30,
+		2,
 		'Database indexing notes'
 	);
-	addIfValid(ids.devopsActivityId, addDays(prevWeekMon, 2), 10, 0, 12, 0, 'Docker compose setup');
-	addIfValid(ids.devActivityId, addDays(prevWeekMon, 3), 9, 0, 12, 15, 'Frontend components');
+	addIfValid(
+		ids.devopsActivityId,
+		addDays(prevWeekMon, 2),
+		10,
+		0,
+		12,
+		0,
+		2,
+		'Docker compose setup'
+	);
+	addIfValid(ids.devActivityId, addDays(prevWeekMon, 3), 9, 0, 12, 15, 3, 'Frontend components');
 	addIfValid(
 		ids.fitnessActivityId,
 		addDays(prevWeekMon, 4),
@@ -463,18 +857,19 @@ export async function ensureFreshDemoSessions(
 		30,
 		18,
 		30,
+		3,
 		'Upper body + mobility'
 	);
 
-	// Current week (including an overlapping Low + Low multitasking example!)
-	addIfValid(ids.devActivityId, mondayStr, 9, 30, 12, 30, 'Core domain architecture');
-	addIfValid(ids.studyActivityId, mondayStr, 14, 30, 16, 0, 'System design reading');
-	addIfValid(ids.devopsActivityId, addDays(mondayStr, 1), 10, 0, 12, 0, 'PostgreSQL backups');
-	addIfValid(ids.fitnessActivityId, addDays(mondayStr, 1), 18, 0, 19, 0, '6km run + stretching');
-	addIfValid(ids.devActivityId, addDays(mondayStr, 2), 13, 30, 16, 45, 'Daily orchestrator UI');
+	// Current week (including an overlapping Low + Low multitasking example & full 1/2/3 quality mix)
+	addIfValid(ids.devActivityId, mondayStr, 9, 30, 12, 30, 3, 'Core domain architecture');
+	addIfValid(ids.studyActivityId, mondayStr, 14, 30, 16, 0, 1, 'System design reading');
+	addIfValid(ids.devopsActivityId, addDays(mondayStr, 1), 10, 0, 12, 0, 3, 'PostgreSQL backups');
+	addIfValid(ids.fitnessActivityId, addDays(mondayStr, 1), 18, 0, 19, 0, 2, '6km run + stretching');
+	addIfValid(ids.devActivityId, addDays(mondayStr, 2), 13, 30, 16, 45, 2, 'Daily orchestrator UI');
 	if (ids.houseActivityId && ids.podcastActivityId) {
 		// Concurrent Cooking (LOW) + Podcast (LOW) to showcase wall-clock union vs raw!
-		addIfValid(ids.houseActivityId, addDays(mondayStr, 2), 19, 30, 20, 15, 'Cooked dinner');
+		addIfValid(ids.houseActivityId, addDays(mondayStr, 2), 19, 30, 20, 15, null, 'Cooked dinner');
 		addIfValid(
 			ids.podcastActivityId,
 			addDays(mondayStr, 2),
@@ -482,23 +877,135 @@ export async function ensureFreshDemoSessions(
 			30,
 			20,
 			15,
+			null,
 			'Economics podcast while cooking'
 		);
 	}
 
-	// Today relative session
-	const fiftyMinsAgo = new Date(now.getTime() - 50 * 60_000);
-	const fiveMinsAgo = new Date(now.getTime() - 5 * 60_000);
-	sessionsToInsert.push({
-		userId: demoUser.id,
-		activityId: ids.devActivityId,
-		startAt: fiftyMinsAgo,
-		endAt: fiveMinsAgo,
-		notes: 'Built focus compatibility & budget engine'
-	});
+	// Deduplicate against already-seeded sessions in the last 30 days (makes Monday mornings idempotent too)
+	const windowStartUtc = zonedDateTimeToUtc(addDays(prevWeekMon, -14), 0, 0, 0, tz);
+	const existingRecent = await db
+		.select({
+			activityId: activitySessions.activityId,
+			startAt: activitySessions.startAt
+		})
+		.from(activitySessions)
+		.where(
+			and(eq(activitySessions.userId, demoUser.id), gte(activitySessions.startAt, windowStartUtc))
+		);
 
-	if (sessionsToInsert.length > 0) {
-		await db.insert(activitySessions).values(sessionsToInsert);
+	const existingKeys = new Set(
+		existingRecent.map((s) => `${s.activityId ?? ''}:${s.startAt.getTime()}`)
+	);
+
+	const todayStartUtc = zonedDateTimeToUtc(todayStr, 0, 0, 0, tz);
+	const hasDevSessionToday = existingRecent.some(
+		(s) => s.activityId === ids.devActivityId && s.startAt >= todayStartUtc
+	);
+
+	if (!hasDevSessionToday) {
+		const fiftyMinsAgo = new Date(now.getTime() - 50 * 60_000);
+		const fiveMinsAgo = new Date(now.getTime() - 5 * 60_000);
+		sessionsToInsert.push({
+			userId: demoUser.id,
+			activityId: ids.devActivityId,
+			startAt: fiftyMinsAgo,
+			endAt: fiveMinsAgo,
+			focusQuality: 3,
+			notes: 'Built focus compatibility & budget engine'
+		});
+	}
+
+	const filtered = sessionsToInsert.filter(
+		(s) => !existingKeys.has(`${s.activityId}:${s.startAt.getTime()}`)
+	);
+
+	if (filtered.length > 0) {
+		await db.insert(activitySessions).values(filtered);
+	}
+}
+
+/**
+ * Idempotently upgrades pre-existing `@demo` workspaces with Wave 3 session quality ratings
+ * and historical calibration samples without duplicating rows on repeated runs.
+ */
+async function ensureDemoSessionQualityAndCalibration(
+	demoUser: User,
+	todayStr: string,
+	tz: string,
+	ids: DemoActivityIds
+): Promise<void> {
+	const now = new Date();
+	const thirtyDaysAgoUtc = zonedDateTimeToUtc(addDays(todayStr, -30), 0, 0, 0, tz);
+
+	// 1. Ensure historical calibration sessions exist for key activities (idempotent by activityId + startAt)
+	const mondayStr = startOfIsoWeek(todayStr);
+	const calibrationCandidates = buildHistoricalCalibrationSessions(
+		demoUser,
+		ids,
+		mondayStr,
+		tz,
+		now
+	);
+
+	const existingRecent = await db
+		.select({
+			id: activitySessions.id,
+			activityId: activitySessions.activityId,
+			startAt: activitySessions.startAt,
+			focusQuality: activitySessions.focusQuality
+		})
+		.from(activitySessions)
+		.where(
+			and(
+				eq(activitySessions.userId, demoUser.id),
+				isNotNull(activitySessions.endAt),
+				gte(activitySessions.startAt, thirtyDaysAgoUtc)
+			)
+		)
+		.orderBy(asc(activitySessions.startAt));
+
+	const countByActivity = new Map<string, number>();
+	const existingKeys = new Set<string>();
+	for (const s of existingRecent) {
+		if (s.activityId) {
+			countByActivity.set(s.activityId, (countByActivity.get(s.activityId) ?? 0) + 1);
+		}
+		existingKeys.add(`${s.activityId ?? ''}:${s.startAt.getTime()}`);
+	}
+
+	const missingCalibration = calibrationCandidates.filter(
+		(c) =>
+			(countByActivity.get(c.activityId) ?? 0) < 3 &&
+			!existingKeys.has(`${c.activityId}:${c.startAt.getTime()}`)
+	);
+
+	if (missingCalibration.length > 0) {
+		await db.insert(activitySessions).values(missingCalibration);
+	}
+
+	// 2. If an older @demo DB has zero rated sessions in the last 30 days, backfill deterministic 1/2/3 ratings
+	const hasAnyRated =
+		existingRecent.some((s) => s.focusQuality !== null) ||
+		missingCalibration.some((s) => s.focusQuality !== null);
+
+	if (!hasAnyRated && existingRecent.length > 0) {
+		const qualityPattern: FocusQualityRating[] = [3, 2, 3, 1, 2, 3];
+		const nonCasualIds = new Set(
+			[ids.devActivityId, ids.devopsActivityId, ids.studyActivityId, ids.fitnessActivityId].filter(
+				Boolean
+			)
+		);
+		let idx = 0;
+		for (const s of existingRecent) {
+			if (!s.activityId || !nonCasualIds.has(s.activityId)) continue;
+			const rating = qualityPattern[idx % qualityPattern.length];
+			idx += 1;
+			await db
+				.update(activitySessions)
+				.set({ focusQuality: rating })
+				.where(eq(activitySessions.id, s.id));
+		}
 	}
 }
 
@@ -588,20 +1095,27 @@ async function seedDemoRoutines(
 	const groupIdByKey = new Map(groupDefs.map((g, i) => [g.key, insertedGroups[i].id]));
 
 	interface SeedRoutineDef {
-		groupKey: string;
+		groupKey?: string;
+		categoryId?: string;
 		name: string;
 		description: string;
 		focusLevel: FocusLevel;
 		timeSlot: TimeSlot;
 		preferredTime?: string;
 		estimatedMinutes: number;
-		recurrenceType: 'DAYS_INTERVAL' | 'WEEKLY_DAYS';
+		/** Optional realistic historical duration (minutes) to surface DurationCalibrationHint */
+		calibrationActualMinutes?: number;
+		recurrenceType: RecurrenceType;
 		frequencyDays?: number;
 		targetDaysOfWeek?: number[];
+		targetDayOfMonth?: number;
 		daysSinceLast: number;
+		lastCompletedDateOverride?: string;
 		activityId?: string;
 		checklist: string[];
 	}
+
+	const lastMonthlyDateStr = previousMonthlyOccurrence(todayStr, 1);
 
 	const defs: SeedRoutineDef[] = [
 		// Stay Up to Date
@@ -613,6 +1127,7 @@ async function seedDemoRoutines(
 			timeSlot: 'MORNING',
 			preferredTime: '09:00',
 			estimatedMinutes: 10,
+			calibrationActualMinutes: 16, // Consistently takes ~16m vs 10m estimate -> triggers calibration
 			recurrenceType: 'DAYS_INTERVAL',
 			frequencyDays: 1,
 			daysSinceLast: 1,
@@ -644,6 +1159,24 @@ async function seedDemoRoutines(
 			daysSinceLast: 1,
 			checklist: ['Review completed tasks', 'Plan tomorrow todos', 'Check calendar events']
 		},
+		{
+			groupKey: 'stay_up_to_date',
+			categoryId: catIds.catHouseId,
+			name: MONTHLY_ROUTINE_NAME,
+			description: 'Pay recurring utilities, audit subscriptions, and review monthly budget',
+			focusLevel: 'MEDIUM',
+			timeSlot: 'EVENING',
+			estimatedMinutes: 30,
+			recurrenceType: 'MONTHLY_DATE',
+			targetDayOfMonth: 1,
+			daysSinceLast: 1,
+			lastCompletedDateOverride: lastMonthlyDateStr,
+			checklist: [
+				'Review electricity, gas & internet bills',
+				'Audit recurring subscriptions',
+				'Export monthly budget summary'
+			]
+		},
 		// Daily Routine
 		{
 			groupKey: 'daily_routine',
@@ -653,6 +1186,7 @@ async function seedDemoRoutines(
 			timeSlot: 'EVENING',
 			preferredTime: '19:30',
 			estimatedMinutes: 45,
+			calibrationActualMinutes: 35, // Faster than estimated (-10m) -> tests downward calibration
 			recurrenceType: 'DAYS_INTERVAL',
 			frequencyDays: 1,
 			daysSinceLast: 1,
@@ -667,6 +1201,7 @@ async function seedDemoRoutines(
 			timeSlot: 'EVENING',
 			preferredTime: '21:15',
 			estimatedMinutes: 15,
+			calibrationActualMinutes: 22, // Consistently takes ~22m vs 15m estimate -> triggers calibration
 			recurrenceType: 'DAYS_INTERVAL',
 			frequencyDays: 1,
 			daysSinceLast: 1,
@@ -707,6 +1242,7 @@ async function seedDemoRoutines(
 			focusLevel: 'LOW',
 			timeSlot: 'FLEXIBLE',
 			estimatedMinutes: 20,
+			calibrationActualMinutes: 32, // Consistently takes ~32m vs 20m estimate -> triggers calibration
 			recurrenceType: 'DAYS_INTERVAL',
 			frequencyDays: 7,
 			daysSinceLast: 7, // Due today!
@@ -813,17 +1349,24 @@ async function seedDemoRoutines(
 		}
 	];
 
-	const createdRoutines: Array<{ id: string; estimatedMinutes: number; daysSinceLast: number }> =
-		[];
+	const createdRoutines: Array<{
+		id: string;
+		estimatedMinutes: number;
+		targetActualMinutes: number;
+		daysSinceLast: number;
+		recurrenceType: RecurrenceType;
+		lastCompletedDate: string;
+	}> = [];
 
 	for (const def of defs) {
-		const lastDateStr = addDays(todayStr, -def.daysSinceLast);
+		const lastDateStr = def.lastCompletedDateOverride ?? addDays(todayStr, -def.daysSinceLast);
 		const lastAt = zonedDateTimeToUtc(lastDateStr, 9, 30, 0, tz);
 
 		const [inserted] = await db
 			.insert(routines)
 			.values({
 				userId: demoUser.id,
+				categoryId: def.categoryId ?? null,
 				activityId: def.activityId ?? null,
 				name: def.name,
 				description: def.description,
@@ -835,12 +1378,14 @@ async function seedDemoRoutines(
 				frequencyDays: def.recurrenceType === 'DAYS_INTERVAL' ? (def.frequencyDays ?? 7) : null,
 				targetDaysOfWeek:
 					def.recurrenceType === 'WEEKLY_DAYS' ? (def.targetDaysOfWeek ?? [1]) : null,
+				targetDayOfMonth:
+					def.recurrenceType === 'MONTHLY_DATE' ? (def.targetDayOfMonth ?? 1) : null,
 				lastCompletedAt: lastAt,
 				lastCompletedDate: lastDateStr
 			})
 			.returning();
 
-		const targetGroupId = groupIdByKey.get(def.groupKey);
+		const targetGroupId = def.groupKey ? groupIdByKey.get(def.groupKey) : undefined;
 		if (targetGroupId) {
 			await db.insert(routineGroupMemberships).values({
 				routineId: inserted.id,
@@ -862,7 +1407,10 @@ async function seedDemoRoutines(
 		createdRoutines.push({
 			id: inserted.id,
 			estimatedMinutes: def.estimatedMinutes,
-			daysSinceLast: def.daysSinceLast
+			targetActualMinutes: def.calibrationActualMinutes ?? def.estimatedMinutes,
+			daysSinceLast: def.daysSinceLast,
+			recurrenceType: def.recurrenceType,
+			lastCompletedDate: lastDateStr
 		});
 	}
 
@@ -877,17 +1425,31 @@ async function seedDemoRoutines(
 		notes: string;
 	}> = [];
 
+	const regularRoutines = createdRoutines.filter((r) => r.recurrenceType !== 'MONTHLY_DATE');
+
 	for (const r of createdRoutines) {
-		const dStr = addDays(todayStr, -r.daysSinceLast);
 		historyRows.push({
 			userId: demoUser.id,
 			routineId: r.id,
-			completedAt: zonedDateTimeToUtc(dStr, 9, 30, 0, tz),
-			completedDate: dStr,
-			actualDurationSeconds: Math.max(60, Math.round(r.estimatedMinutes * 60 * 0.95)),
+			completedAt: zonedDateTimeToUtc(r.lastCompletedDate, 9, 30, 0, tz),
+			completedDate: r.lastCompletedDate,
+			actualDurationSeconds: Math.max(60, Math.round(r.targetActualMinutes * 60)),
 			onTime: true,
 			notes: 'Completed on schedule'
 		});
+
+		if (r.recurrenceType === 'MONTHLY_DATE') {
+			const priorMonthlyStr = previousMonthlyOccurrence(r.lastCompletedDate, 1);
+			historyRows.push({
+				userId: demoUser.id,
+				routineId: r.id,
+				completedAt: zonedDateTimeToUtc(priorMonthlyStr, 19, 15, 0, tz),
+				completedDate: priorMonthlyStr,
+				actualDurationSeconds: 32 * 60,
+				onTime: true,
+				notes: 'Completed monthly review on schedule'
+			});
+		}
 	}
 
 	for (let dayOffset = 1; dayOffset <= 42; dayOffset++) {
@@ -896,11 +1458,11 @@ async function seedDemoRoutines(
 		const dStr = addDays(todayStr, -dayOffset);
 		const countForDay = (dayOffset % 4) + 1;
 		for (let i = 0; i < countForDay; i++) {
-			const r = createdRoutines[(dayOffset + i * 3) % createdRoutines.length];
+			const r = regularRoutines[(dayOffset + i * 3) % regularRoutines.length];
 			if (dayOffset === r.daysSinceLast) continue;
 
 			const variance = ((dayOffset + i) % 3) - 1;
-			const actualSec = Math.max(90, r.estimatedMinutes * 60 + variance * 45);
+			const actualSec = Math.max(90, r.targetActualMinutes * 60 + variance * 45);
 			historyRows.push({
 				userId: demoUser.id,
 				routineId: r.id,
@@ -915,5 +1477,183 @@ async function seedDemoRoutines(
 
 	if (historyRows.length > 0) {
 		await db.insert(routineCompletions).values(historyRows);
+	}
+
+	// Archived routine with preserved historical completions (visible in "Show archived" & Heatmap)
+	await insertArchivedDemoRoutine(demoUser, todayStr, tz, catIds.catHealthId);
+}
+
+async function insertArchivedDemoRoutine(
+	demoUser: User,
+	todayStr: string,
+	tz: string,
+	catHealthId: string
+): Promise<void> {
+	const lastDateStr = addDays(todayStr, -14);
+	const archivedAt = zonedDateTimeToUtc(addDays(todayStr, -12), 10, 0, 0, tz);
+
+	const [archivedRoutine] = await db
+		.insert(routines)
+		.values({
+			userId: demoUser.id,
+			categoryId: catHealthId,
+			name: ARCHIVED_ROUTINE_NAME,
+			description: 'Archived 30-day morning cold exposure habit — historical completions preserved',
+			focusLevel: 'LOW',
+			timeSlot: 'MORNING',
+			estimatedMinutes: 5,
+			recurrenceType: 'DAYS_INTERVAL',
+			frequencyDays: 1,
+			lastCompletedAt: zonedDateTimeToUtc(lastDateStr, 7, 50, 0, tz),
+			lastCompletedDate: lastDateStr,
+			archivedAt
+		})
+		.returning({ id: routines.id });
+
+	const historicalOffsets = [14, 16, 18, 20, 22, 26, 30, 35];
+	await db.insert(routineCompletions).values(
+		historicalOffsets.map((offset, idx) => {
+			const dStr = addDays(todayStr, -offset);
+			return {
+				userId: demoUser.id,
+				routineId: archivedRoutine.id,
+				completedAt: zonedDateTimeToUtc(dStr, 7, 50, 0, tz),
+				completedDate: dStr,
+				actualDurationSeconds: 270 + (idx % 3) * 30,
+				onTime: true,
+				notes: 'Archived challenge historical completion'
+			};
+		})
+	);
+}
+
+/**
+ * Idempotently upgrades pre-existing `@demo` workspaces with Wave 3 routines
+ * (`MONTHLY_DATE`, archived routine with history, and calibrated durations).
+ */
+async function ensureDemoWave3Routines(
+	demoUser: User,
+	todayStr: string,
+	tz: string,
+	catIds: { catHealthId: string; catHouseId: string }
+): Promise<void> {
+	const existing = await db
+		.select({
+			id: routines.id,
+			name: routines.name,
+			recurrenceType: routines.recurrenceType,
+			estimatedMinutes: routines.estimatedMinutes,
+			archivedAt: routines.archivedAt
+		})
+		.from(routines)
+		.where(eq(routines.userId, demoUser.id));
+
+	// 1. Ensure MONTHLY_DATE routine exists
+	const hasMonthly = existing.some(
+		(r) => r.recurrenceType === 'MONTHLY_DATE' || r.name === MONTHLY_ROUTINE_NAME
+	);
+	if (!hasMonthly) {
+		const lastMonthlyDateStr = previousMonthlyOccurrence(todayStr, 1);
+		const priorMonthlyDateStr = previousMonthlyOccurrence(lastMonthlyDateStr, 1);
+		const [inserted] = await db
+			.insert(routines)
+			.values({
+				userId: demoUser.id,
+				categoryId: catIds.catHouseId,
+				name: MONTHLY_ROUTINE_NAME,
+				description: 'Pay recurring utilities, audit subscriptions, and review monthly budget',
+				focusLevel: 'MEDIUM',
+				timeSlot: 'EVENING',
+				estimatedMinutes: 30,
+				recurrenceType: 'MONTHLY_DATE',
+				frequencyDays: null,
+				targetDaysOfWeek: null,
+				targetDayOfMonth: 1,
+				lastCompletedAt: zonedDateTimeToUtc(lastMonthlyDateStr, 19, 30, 0, tz),
+				lastCompletedDate: lastMonthlyDateStr
+			})
+			.returning({ id: routines.id });
+
+		const [stayUpToDateGroup] = await db
+			.select({ id: routineGroups.id })
+			.from(routineGroups)
+			.where(and(eq(routineGroups.userId, demoUser.id), eq(routineGroups.name, 'Stay Up to Date')))
+			.limit(1);
+		if (stayUpToDateGroup) {
+			await db.insert(routineGroupMemberships).values({
+				routineId: inserted.id,
+				groupId: stayUpToDateGroup.id,
+				sortOrder: 0
+			});
+		}
+
+		await db.insert(routineChecklistItems).values([
+			{ routineId: inserted.id, label: 'Review electricity, gas & internet bills', sortOrder: 0 },
+			{ routineId: inserted.id, label: 'Audit recurring subscriptions', sortOrder: 1 },
+			{ routineId: inserted.id, label: 'Export monthly budget summary', sortOrder: 2 }
+		]);
+
+		await db.insert(routineCompletions).values([
+			{
+				userId: demoUser.id,
+				routineId: inserted.id,
+				completedAt: zonedDateTimeToUtc(lastMonthlyDateStr, 19, 30, 0, tz),
+				completedDate: lastMonthlyDateStr,
+				actualDurationSeconds: 30 * 60,
+				onTime: true,
+				notes: 'Completed on schedule'
+			},
+			{
+				userId: demoUser.id,
+				routineId: inserted.id,
+				completedAt: zonedDateTimeToUtc(priorMonthlyDateStr, 19, 15, 0, tz),
+				completedDate: priorMonthlyDateStr,
+				actualDurationSeconds: 32 * 60,
+				onTime: true,
+				notes: 'Completed monthly review on schedule'
+			}
+		]);
+	}
+
+	// 2. Ensure archived routine with preserved historical completions exists
+	const hasArchived = existing.some(
+		(r) => r.archivedAt !== null || r.name === ARCHIVED_ROUTINE_NAME
+	);
+	if (!hasArchived) {
+		await insertArchivedDemoRoutine(demoUser, todayStr, tz, catIds.catHealthId);
+	}
+
+	// 3. Ensure at least one routine has calibrated historical completions with a real gap vs estimate
+	const calibrationTargets: Array<{ name: string; targetMinutes: number }> = [
+		{ name: 'Clean Bathroom (Core)', targetMinutes: 32 },
+		{ name: 'Process Daily Emails', targetMinutes: 16 }
+	];
+
+	for (const target of calibrationTargets) {
+		const row = existing.find((r) => r.name === target.name);
+		if (!row) continue;
+
+		const [{ avgSec, cnt }] = await db
+			.select({
+				avgSec: sql<number>`coalesce(avg(${routineCompletions.actualDurationSeconds}), 0)::double precision`,
+				cnt: sql<number>`count(${routineCompletions.actualDurationSeconds})::int`
+			})
+			.from(routineCompletions)
+			.where(
+				and(eq(routineCompletions.userId, demoUser.id), eq(routineCompletions.routineId, row.id))
+			);
+
+		if (cnt >= 2 && Math.abs(avgSec / 60 - row.estimatedMinutes) < 2) {
+			await db
+				.update(routineCompletions)
+				.set({ actualDurationSeconds: target.targetMinutes * 60 })
+				.where(
+					and(
+						eq(routineCompletions.userId, demoUser.id),
+						eq(routineCompletions.routineId, row.id),
+						inArray(routineCompletions.notes, ['Demo historical log', 'Completed on schedule'])
+					)
+				);
+		}
 	}
 }

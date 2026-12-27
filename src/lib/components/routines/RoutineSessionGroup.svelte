@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import Play from '@lucide/svelte/icons/play';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -9,15 +9,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RoutineRow from './RoutineRow.svelte';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta } from '#lib/utils/focus.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta } from '#lib/ui/focus.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		summary: RoutineSessionSummary;
-		actionPrefix?: string;
 		selectedId?: string | null;
 		onSelect?: (id: string) => void;
 		onStartSession: (summary: RoutineSessionSummary) => void;
@@ -29,7 +28,6 @@
 
 	let {
 		summary,
-		actionPrefix = '',
 		selectedId = null,
 		onSelect,
 		onStartSession,
@@ -41,6 +39,22 @@
 
 	let groupOpen = $state(true);
 	let upcomingOpen = $state(false);
+
+	async function handlePullUpcoming(upId: string, upName: string) {
+		const ok = await postJson(`/api/routines/${upId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_pulled_session_toast({ name: upName }),
+				() => postJson(`/api/routines/${upId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_schedule_toast({
+						name: upName
+					})
+				}
+			);
+		}
+	}
 	let color = $derived(getCategoryColor(summary.categoryColor));
 </script>
 
@@ -109,7 +123,6 @@
 				{#each summary.dueRoutines as routine (routine.id)}
 					<RoutineRow
 						{routine}
-						{actionPrefix}
 						selected={selectedId === routine.id}
 						onSelect={() => onSelect?.(routine.id)}
 						{onOpenTimer}
@@ -158,34 +171,15 @@
 										</span>
 									</div>
 
-									<form
-										method="POST"
-										action="{actionPrefix}?/pullToToday"
-										use:enhance={() => {
-											const upId = up.id;
-											const upName = up.name;
-											return async ({ result, update }) => {
-												if (result.type === 'success') {
-													toastWithUndo(
-														m.routines_pulled_session_toast({ name: upName }),
-														() => postJson(`/api/routines/${upId}/clear-schedule`),
-														{
-															undoSuccessMessage: m.routines_restored_schedule_toast({
-																name: upName
-															})
-														}
-													);
-												}
-												await update();
-											};
-										}}
+									<Button
+										type="button"
+										variant="outline"
+										size="xs"
+										onclick={() => void handlePullUpcoming(up.id, up.name)}
 									>
-										<input type="hidden" name="id" value={up.id} />
-										<Button type="submit" variant="outline" size="xs">
-											<CalendarPlus class="size-3.5" />
-											{m.routines_pull_today()}
-										</Button>
-									</form>
+										<CalendarPlus class="size-3.5" />
+										{m.routines_pull_today()}
+									</Button>
 								</div>
 							{/each}
 						</Collapsible.Content>

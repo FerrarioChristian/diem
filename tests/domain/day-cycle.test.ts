@@ -4,7 +4,7 @@ import {
 	getDayCycleOffsetMinutes,
 	isAfterMidnightInDayCycle,
 	resolveActiveDay
-} from '#lib/server/domain/day-cycle.js';
+} from '#lib/domain/day-cycle.js';
 
 describe('day-cycle domain', () => {
 	test('standard pre-midnight schedule uses midnight rollover (00:00)', () => {

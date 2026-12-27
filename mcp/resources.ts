@@ -6,6 +6,7 @@ import {
 import { getTodayCommandCenter } from '#lib/server/services/today.service.js';
 import { getTomorrowPlannerData } from '#lib/server/services/tomorrow.service.js';
 import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
+import { isValidUuid } from '#lib/schemas/common.js';
 import { hasScope } from './auth.js';
 
 function assertReadScope(getAuth: () => ValidatedApiToken): ValidatedApiToken {
@@ -161,8 +162,8 @@ function registerActivityTemplateResource(
 				? variables.activityId[0]
 				: variables.activityId;
 
-			if (!activityId) {
-				throw new Error('Missing activityId in URI.');
+			if (!activityId || !isValidUuid(activityId)) {
+				throw new Error('Invalid activityId in URI.');
 			}
 
 			const detail = await getActivityDetails(auth.user.id, activityId, auth.user.timezone);

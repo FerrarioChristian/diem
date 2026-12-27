@@ -3,6 +3,7 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import DiemLogo from '#lib/components/shared/DiemLogo.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -43,11 +44,9 @@
 <Card.Root>
 	<Card.Content class="space-y-4">
 		{#if errorText}
-			<div
-				class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-			>
-				{errorText}
-			</div>
+			<Alert.Root variant="destructive" class="py-2">
+				<Alert.Description class="text-xs">{errorText}</Alert.Description>
+			</Alert.Root>
 		{/if}
 
 		<form

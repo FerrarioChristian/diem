@@ -1,38 +1,29 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { startSessionApiSchema } from '#lib/schemas/todo.js';
+import { parseJsonBody, requireApiUser } from '#lib/server/http/api.js';
 import {
 	startActivitySession,
 	startPlanItemSession
 } from '#lib/server/services/session.service.js';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-	if (!locals.user) {
-		return json({ error: 'Unauthorized' }, { status: 401 });
-	}
+	const auth = requireApiUser(locals);
+	if (!auth.ok) return auth.response;
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return json({ error: 'Invalid JSON body' }, { status: 400 });
-	}
+	const body = await parseJsonBody(request, startSessionApiSchema);
+	if (!body.ok) return body.response;
 
-	const parsed = startSessionApiSchema.safeParse(body);
-	if (!parsed.success) {
-		return json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
-	}
-
-	const result = parsed.data.activityId
-		? await startActivitySession(locals.user.id, parsed.data.activityId, {
-				todoId: parsed.data.todoId ?? null,
-				newTodoTitle: parsed.data.newTodoTitle ?? null,
-				stopActivityIds: parsed.data.stopActivityIds,
-				pomodoroMinutes: parsed.data.pomodoroMinutes ?? null
+	const result = body.data.activityId
+		? await startActivitySession(auth.data.id, body.data.activityId, {
+				todoId: body.data.todoId ?? null,
+				newTodoTitle: body.data.newTodoTitle ?? null,
+				stopActivityIds: body.data.stopActivityIds,
+				pomodoroMinutes: body.data.pomodoroMinutes ?? null
 			})
-		: await startPlanItemSession(locals.user.id, parsed.data.planItemId!, {
-				stopActivityIds: parsed.data.stopActivityIds,
-				pomodoroMinutes: parsed.data.pomodoroMinutes ?? null
+		: await startPlanItemSession(auth.data.id, body.data.planItemId!, {
+				stopActivityIds: body.data.stopActivityIds,
+				pomodoroMinutes: body.data.pomodoroMinutes ?? null
 			});
 
 	if (!result.ok) {

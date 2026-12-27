@@ -5,29 +5,18 @@ import { todoSchema } from '#lib/schemas/todo.js';
 import {
 	deleteActivity,
 	getActivityDetails,
-	setActivityArchived,
 	updateActivity
 } from '#lib/server/services/activity.service.js';
 import { listCategoriesWithCounts } from '#lib/server/services/category.service.js';
 import {
 	addManualSession,
 	deleteSession,
-	startActivitySession,
-	stopActivitySession,
 	updateSession
 } from '#lib/server/services/session.service.js';
-import { createTodo, deleteTodo, toggleTodoStatus } from '#lib/server/services/todo.service.js';
+import { createTodo, deleteTodo } from '#lib/server/services/todo.service.js';
+import { parseFormStringArray } from '#lib/server/http/api.js';
 import { listTags } from '#lib/server/services/tag.service.js';
-
-function parseTagNames(raw: FormDataEntryValue | null): string[] {
-	if (!raw || typeof raw !== 'string') return [];
-	try {
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-	} catch {
-		return [];
-	}
-}
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const user = locals.user!;
@@ -45,18 +34,6 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 };
 
 export const actions: Actions = {
-	start: async ({ locals, params }) => {
-		const res = await startActivitySession(locals.user!.id, params.id);
-		if (!res.ok) return fail(400, { error: res.error });
-		return { ok: true };
-	},
-
-	stop: async ({ locals, params }) => {
-		const res = await stopActivitySession(locals.user!.id, params.id);
-		if (!res.ok) return fail(400, { error: res.error });
-		return { ok: true };
-	},
-
 	update: async ({ locals, params, request }) => {
 		const fd = await request.formData();
 		const parsed = activitySchema.safeParse({
@@ -66,31 +43,19 @@ export const actions: Actions = {
 			newCategoryName: fd.get('newCategoryName') || null,
 			focusLevel: fd.get('focusLevel') || 'HIGH',
 			defaultEstimatedMinutes: fd.get('defaultEstimatedMinutes') || null,
-			tagNames: parseTagNames(fd.get('tagNames'))
+			tagNames: parseFormStringArray(fd.get('tagNames'))
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateActivity(locals.user!.id, params.id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	archive: async ({ locals, params }) => {
-		const res = await setActivityArchived(locals.user!.id, params.id, true);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	restore: async ({ locals, params }) => {
-		const res = await setActivityArchived(locals.user!.id, params.id, false);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_activity_not_found() });
 		return { ok: true };
 	},
 
 	delete: async ({ locals, params }) => {
 		const res = await deleteActivity(locals.user!.id, params.id);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_activity_not_found() });
 		throw redirect(303, '/activities');
 	},
 
@@ -99,24 +64,18 @@ export const actions: Actions = {
 		const parsed = todoSchema.safeParse({
 			title: fd.get('title'),
 			notes: fd.get('notes') || null,
+			priority: fd.get('priority') || 'NORMAL',
 			estimatedMinutes: fd.get('estimatedMinutes') || null,
 			plannedDate: fd.get('plannedDate') || null,
+			dueDate: fd.get('dueDate') || null,
 			timeSlot: fd.get('timeSlot') || 'FLEXIBLE',
 			preferredTime: fd.get('preferredTime') || null
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid todo' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await createTodo(locals.user!.id, params.id, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Activity not found' });
-		return { ok: true };
-	},
-
-	toggleTodo: async ({ locals, request }) => {
-		const fd = await request.formData();
-		const todoId = String(fd.get('todoId') ?? '');
-		const res = await toggleTodoStatus(locals.user!.id, todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_activity_not_found() });
 		return { ok: true };
 	},
 
@@ -124,7 +83,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const todoId = String(fd.get('todoId') ?? '');
 		const res = await deleteTodo(locals.user!.id, todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_todo_not_found() });
 		return { ok: true };
 	},
 
@@ -137,7 +96,7 @@ export const actions: Actions = {
 			notes: fd.get('notes') || null
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid range' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await addManualSession(locals.user!.id, {
 			activityId: params.id,
@@ -160,7 +119,7 @@ export const actions: Actions = {
 			notes: fd.get('notes') || null
 		});
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid range' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 		const res = await updateSession(locals.user!.id, sessionId, {
 			startAt: new Date(parsed.data.startAt),
@@ -176,7 +135,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const sessionId = String(fd.get('sessionId') ?? '');
 		const res = await deleteSession(locals.user!.id, sessionId);
-		if (!res.ok) return fail(404, { error: 'Session not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_session_not_found() });
 		return { ok: true };
 	}
 };

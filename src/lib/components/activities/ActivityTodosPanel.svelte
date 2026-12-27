@@ -14,7 +14,11 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import Flag from '@lucide/svelte/icons/flag';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import { toast } from 'svelte-sonner';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -24,15 +28,18 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import DatePicker from '#lib/components/shared/DatePicker.svelte';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation, SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
-	import { TIME_SLOTS, TIME_SLOT_META, type FocusLevel, type TimeSlot } from '#lib/utils/focus.js';
+	import { TIME_SLOT_META, type FocusLevel, type TimeSlot } from '#lib/ui/focus.js';
 	import { addDays } from '#lib/utils/date.js';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
+	import type { TodoPriority } from '#lib/server/db/schema.js';
 	import type { ActivityTodoView } from '#lib/server/services/todo.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -51,8 +58,22 @@
 	let newTitle = $state('');
 	let newEstimate = $state('');
 	let newPlannedDate = $state('');
+	let newDueDate = $state('');
+	let newPriority = $state<TodoPriority>('NORMAL');
 	let newTimeSlot = $state<TimeSlot>('FLEXIBLE');
 	let adding = $state(false);
+
+	const PRIORITY_LABELS = $derived<Record<TodoPriority, string>>({
+		LOW: m.todos_priority_low(),
+		NORMAL: m.todos_priority_normal(),
+		HIGH: m.todos_priority_high()
+	});
+
+	let todayLocalStr = $derived.by(() => {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	});
 
 	const pendingTodoIds = new SvelteSet<string>();
 
@@ -60,8 +81,7 @@
 	let doneTodos = $derived(todos.filter((t) => t.status === 'DONE' && !pendingTodoIds.has(t.id)));
 	let displayedTodos = $derived(showDone ? doneTodos : openTodos);
 
-	let deleteForm: HTMLFormElement | undefined = $state();
-	let deleteTodoId = $state('');
+	let deletingTodo = $state<ActivityTodoView | null>(null);
 
 	let postponeTarget = $state<ActivityTodoView | null>(null);
 	let postponeDate = $state('');
@@ -95,9 +115,8 @@
 		}
 	}
 
-	function triggerDelete(id: string) {
-		deleteTodoId = id;
-		queueMicrotask(() => deleteForm?.requestSubmit());
+	function triggerDelete(todo: ActivityTodoView) {
+		deletingTodo = todo;
 	}
 
 	function tomorrowStr(): string {
@@ -125,19 +144,10 @@
 		}
 	}
 
-	function startTodoTimer(todo: ActivityTodoView) {
-		timerFlow.requestStart({
+	function openTodoTimer(todo: ActivityTodoView) {
+		timerDialog.openForActivity({
 			activityId,
-			activityName,
-			focusLevel: todo.focusLevel ?? activityFocusLevel,
-			preselectedTodoId: todo.id
-		});
-	}
-
-	function startTodoCountdown(todo: ActivityTodoView) {
-		void pomodoro.startDirect({
-			activityId,
-			activityName,
+			title: activityName,
 			focusLevel: todo.focusLevel ?? activityFocusLevel,
 			preselectedTodoId: todo.id,
 			defaultMinutes: todo.estimatedMinutes ?? 25
@@ -169,7 +179,7 @@
 			},
 			'workspace.timer': {
 				run: () => {
-					if (todoNav.selectedItem) startTodoTimer(todoNav.selectedItem);
+					if (todoNav.selectedItem) openTodoTimer(todoNav.selectedItem);
 				},
 				when: () =>
 					Boolean(
@@ -177,12 +187,6 @@
 						todoNav.selectedItem.status !== 'DONE' &&
 						activeTodoId !== todoNav.selectedItem.id
 					)
-			},
-			'workspace.countdown': {
-				run: () => {
-					if (todoNav.selectedItem) startTodoCountdown(todoNav.selectedItem);
-				},
-				when: () => Boolean(todoNav.selectedItem && todoNav.selectedItem.status !== 'DONE')
 			},
 			'today.postponeTomorrow': {
 				run: () => {
@@ -204,22 +208,61 @@
 		},
 		{ when: () => todoNav.selectedItem !== null }
 	);
+	function buildTodoMenuEntries(
+		todo: ActivityTodoView,
+		isTrackingThis: boolean,
+		includePrimary: boolean
+	): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						todo.status !== 'DONE' &&
+							!isTrackingThis && {
+								label: m.routines_timer(),
+								icon: Timer,
+								shortcut: 'workspace.timer' as const,
+								onSelect: () => openTodoTimer(todo)
+							}
+					]
+				: []),
+			{
+				label: todo.status === 'DONE' ? m.todos_reopen_btn() : m.todos_mark_done(),
+				icon: todo.status === 'DONE' ? RotateCcw : Check,
+				iconClass: todo.status === 'DONE' ? '' : 'text-emerald-600',
+				shortcut: 'today.complete',
+				onSelect: () => triggerToggle(todo)
+			},
+			todo.status !== 'DONE' && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'today.postponeTomorrow',
+				onSelect: () => void rescheduleTodoTo(todo, tomorrowStr(), true)
+			},
+			todo.status !== 'DONE' && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				shortcut: 'today.postponeDate',
+				onSelect: () => {
+					postponeTarget = todo;
+					postponeDate = todo.plannedDate ?? '';
+				}
+			},
+			{
+				label: m.common_open_details(),
+				icon: ExternalLink,
+				shortcut: 'list.open',
+				onSelect: () => void goto(`/activities/${activityId}/todos/${todo.id}`)
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive',
+				onSelect: () => triggerDelete(todo)
+			}
+		];
+	}
 </script>
-
-<form
-	bind:this={deleteForm}
-	method="POST"
-	action="?/deleteTodo"
-	class="hidden"
-	use:enhance={() => {
-		return async ({ result, update }) => {
-			if (result.type === 'success') toast(m.todos_deleted_toast());
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="todoId" value={deleteTodoId} />
-</form>
 
 <section id="todos" class="space-y-4">
 	<div class="flex flex-wrap items-center justify-between gap-2">
@@ -258,6 +301,8 @@
 					newTitle = '';
 					newEstimate = '';
 					newPlannedDate = '';
+					newDueDate = '';
+					newPriority = 'NORMAL';
 					newTimeSlot = 'FLEXIBLE';
 					toast(m.todos_added_toast());
 				} else if (result.type === 'failure') {
@@ -266,49 +311,61 @@
 				await update();
 			};
 		}}
-		class="flex flex-wrap items-center gap-2"
+		class="space-y-2"
 	>
 		<input type="hidden" name="timeSlot" value={newTimeSlot} />
-		<Input
-			bind:ref={newTitleInputEl}
-			name="title"
-			required
-			maxlength={180}
-			bind:value={newTitle}
-			placeholder={m.todos_add_placeholder()}
-			class="min-w-52 flex-1"
-		/>
-		<Input
-			name="estimatedMinutes"
-			type="number"
-			min={1}
-			max={720}
-			bind:value={newEstimate}
-			placeholder={m.todos_min_placeholder()}
-			class="w-20"
-			aria-label={m.todos_estimated_minutes_aria()}
-		/>
-		<DatePicker
-			name="plannedDate"
-			bind:value={newPlannedDate}
-			placeholder={m.common_date()}
-			class="w-40"
-			ariaLabel={m.todos_planned_date_aria()}
-		/>
-		<Select.Root type="single" bind:value={newTimeSlot}>
-			<Select.Trigger class="w-32">
-				<span data-slot="select-value">{TIME_SLOT_META[newTimeSlot].label}</span>
-			</Select.Trigger>
-			<Select.Content>
-				{#each TIME_SLOTS as slot (slot)}
-					<Select.Item value={slot} label={TIME_SLOT_META[slot].label} />
-				{/each}
-			</Select.Content>
-		</Select.Root>
-		<Button type="submit" size="sm" disabled={adding}>
-			<Plus class="size-4" />
-			{m.common_add()}
-		</Button>
+		<input type="hidden" name="priority" value={newPriority} />
+		<div class="flex flex-wrap items-center gap-2">
+			<Input
+				bind:ref={newTitleInputEl}
+				name="title"
+				required
+				maxlength={180}
+				bind:value={newTitle}
+				placeholder={m.todos_add_placeholder()}
+				class="min-w-52 flex-1"
+			/>
+			<Input
+				name="estimatedMinutes"
+				type="number"
+				min={1}
+				max={720}
+				bind:value={newEstimate}
+				placeholder={m.todos_min_placeholder()}
+				class="w-20"
+				aria-label={m.todos_estimated_minutes_aria()}
+			/>
+			<Select.Root type="single" bind:value={newPriority}>
+				<Select.Trigger class="w-28" aria-label={m.todos_priority_label()}>
+					<span data-slot="select-value">{PRIORITY_LABELS[newPriority]}</span>
+				</Select.Trigger>
+				<Select.Content>
+					<Select.Group>
+						<Select.Item value="HIGH" label={m.todos_priority_high()} />
+						<Select.Item value="NORMAL" label={m.todos_priority_normal()} />
+						<Select.Item value="LOW" label={m.todos_priority_low()} />
+					</Select.Group>
+				</Select.Content>
+			</Select.Root>
+			<DatePicker
+				name="plannedDate"
+				bind:value={newPlannedDate}
+				placeholder={m.session_wrap_planned_date()}
+				class="w-36"
+				ariaLabel={m.todos_planned_date_aria()}
+			/>
+			<DatePicker
+				name="dueDate"
+				bind:value={newDueDate}
+				placeholder={m.todos_due_date_label()}
+				class="w-36"
+				ariaLabel={m.todos_due_date_label()}
+			/>
+			<Button type="submit" size="sm" disabled={adding}>
+				<Plus class="size-4" />
+				{m.common_add()}
+			</Button>
+		</div>
 	</form>
 
 	{#if displayedTodos.length === 0}
@@ -336,7 +393,18 @@
 										class="mt-0.5"
 									/>
 									<div class="min-w-0 flex-1 space-y-1">
-										<div class="flex flex-wrap items-center gap-2">
+										<div class="flex flex-wrap items-center gap-1.5">
+											{#if todo.priority === 'HIGH'}
+												<Flag
+													class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+													aria-label={m.todos_priority_high()}
+												/>
+											{:else if todo.priority === 'LOW'}
+												<ArrowDown
+													class="size-3.5 shrink-0 text-muted-foreground/60"
+													aria-label={m.todos_priority_low()}
+												/>
+											{/if}
 											<a
 												href="/activities/{activityId}/todos/{todo.id}"
 												class="text-sm font-medium hover:underline {todo.status === 'DONE'
@@ -382,6 +450,24 @@
 													{/if}
 												</span>
 											{/if}
+											{#if todo.dueDate}
+												{@const isOverdueDue =
+													todo.status !== 'DONE' && todo.dueDate < todayLocalStr}
+												<span
+													class="inline-flex items-center gap-1 font-mono tabular-nums {isOverdueDue
+														? 'font-medium text-destructive'
+														: ''}"
+												>
+													{m.todos_due_short({ date: todo.dueDate })}
+												</span>
+											{/if}
+											{#if todo.checklistItems.length > 0}
+												{@const doneCount = todo.checklistItems.filter((c) => c.completed).length}
+												<span class="inline-flex items-center gap-1 font-mono tabular-nums">
+													<ListChecks class="size-3" />
+													{doneCount}/{todo.checklistItems.length}
+												</span>
+											{/if}
 										</div>
 									</div>
 								</div>
@@ -392,7 +478,7 @@
 											variant="outline"
 											size="xs"
 											disabled={timerFlow.busy}
-											onclick={() => startTodoTimer(todo)}
+											onclick={() => openTodoTimer(todo)}
 										>
 											<Play class="size-3" />
 											{m.activities_start()}
@@ -414,58 +500,10 @@
 											{/snippet}
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="end">
-											<DropdownMenu.Item onclick={() => triggerToggle(todo)}>
-												{#if todo.status === 'DONE'}
-													<RotateCcw class="size-4" />
-													{m.todos_reopen_btn()}
-												{:else}
-													<Check class="size-4 text-emerald-600" />
-													{m.todos_mark_done()}
-												{/if}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="today.complete" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											{#if todo.status !== 'DONE'}
-												<DropdownMenu.Item
-													onclick={() => rescheduleTodoTo(todo, tomorrowStr(), true)}
-												>
-													<CalendarArrowUp class="size-4" />
-													{m.routines_postpone_tomorrow()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-												<DropdownMenu.Item
-													onclick={() => {
-														postponeTarget = todo;
-														postponeDate = todo.plannedDate ?? '';
-													}}
-												>
-													<CalendarDays class="size-4" />
-													{m.todos_postpone_date()}
-													<DropdownMenu.Shortcut>
-														<ShortcutHint id="today.postponeDate" variant="menu" />
-													</DropdownMenu.Shortcut>
-												</DropdownMenu.Item>
-											{/if}
-											<DropdownMenu.Item
-												onclick={() => goto(`/activities/${activityId}/todos/${todo.id}`)}
-											>
-												<ExternalLink class="size-4" />
-												{m.common_open_details()}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="list.open" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-											<DropdownMenu.Separator />
-											<DropdownMenu.Item
-												variant="destructive"
-												onclick={() => triggerDelete(todo.id)}
-											>
-												<Trash2 class="size-4" />
-												{m.common_delete()}
-											</DropdownMenu.Item>
+											<ActionMenuItems
+												variant="dropdown"
+												entries={buildTodoMenuEntries(todo, isTrackingThis, false)}
+											/>
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								</div>
@@ -474,70 +512,10 @@
 					</ContextMenu.Trigger>
 
 					<ContextMenu.Content>
-						{#if todo.status !== 'DONE' && !isTrackingThis}
-							<ContextMenu.Item onclick={() => startTodoTimer(todo)}>
-								<Play class="size-4" />
-								{m.todos_start_timer()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="workspace.timer" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						{#if todo.status !== 'DONE'}
-							<ContextMenu.Item onclick={() => startTodoCountdown(todo)}>
-								<Timer class="size-4 text-amber-500" />
-								{m.activities_pomodoro()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="workspace.countdown" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Item onclick={() => triggerToggle(todo)}>
-							{#if todo.status === 'DONE'}
-								<RotateCcw class="size-4" />
-								{m.todos_reopen_btn()}
-							{:else}
-								<Check class="size-4 text-emerald-600" />
-								{m.todos_mark_done()}
-							{/if}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="today.complete" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						<ContextMenu.Item onclick={() => goto(`/activities/${activityId}/todos/${todo.id}`)}>
-							<ExternalLink class="size-4" />
-							{m.common_open_details()}
-							<ContextMenu.Shortcut>
-								<ShortcutHint id="list.open" variant="menu" />
-							</ContextMenu.Shortcut>
-						</ContextMenu.Item>
-						{#if todo.status !== 'DONE'}
-							<ContextMenu.Separator />
-							<ContextMenu.Item onclick={() => rescheduleTodoTo(todo, tomorrowStr(), true)}>
-								<CalendarArrowUp class="size-4" />
-								{m.routines_postpone_tomorrow()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-							<ContextMenu.Item
-								onclick={() => {
-									postponeTarget = todo;
-									postponeDate = todo.plannedDate ?? '';
-								}}
-							>
-								<CalendarDays class="size-4" />
-								{m.todos_postpone_date()}
-								<ContextMenu.Shortcut>
-									<ShortcutHint id="today.postponeDate" variant="menu" />
-								</ContextMenu.Shortcut>
-							</ContextMenu.Item>
-						{/if}
-						<ContextMenu.Separator />
-						<ContextMenu.Item variant="destructive" onclick={() => triggerDelete(todo.id)}>
-							<Trash2 class="size-4" />
-							{m.common_delete()}
-						</ContextMenu.Item>
+						<ActionMenuItems
+							variant="context"
+							entries={buildTodoMenuEntries(todo, isTrackingThis, true)}
+						/>
 					</ContextMenu.Content>
 				</ContextMenu.Root>
 			{/each}
@@ -558,3 +536,38 @@
 	}}
 	onClose={() => (postponeTarget = null)}
 />
+
+<AlertDialog.Root
+	open={deletingTodo !== null}
+	onOpenChange={(v) => {
+		if (!v) deletingTodo = null;
+	}}
+>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.todos_delete_confirm_title()}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.todos_delete_confirm_desc({ activity: activityName })}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<form
+				method="POST"
+				action="?/deleteTodo"
+				use:enhance={() => {
+					return async ({ result, update }) => {
+						deletingTodo = null;
+						if (result.type === 'success') toast(m.todos_deleted_toast());
+						await update();
+					};
+				}}
+			>
+				<input type="hidden" name="todoId" value={deletingTodo?.id ?? ''} />
+				<AlertDialog.Action type="submit" variant="destructive">
+					{m.common_delete()}
+				</AlertDialog.Action>
+			</form>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

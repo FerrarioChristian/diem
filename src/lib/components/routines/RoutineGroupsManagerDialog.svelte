@@ -8,8 +8,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import Combobox, { type ComboboxOption } from '#lib/components/shared/Combobox.svelte';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getTimeSlotMeta } from '#lib/ui/focus.js';
 	import type { RoutineGroupView } from '#lib/server/services/routine-group.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 

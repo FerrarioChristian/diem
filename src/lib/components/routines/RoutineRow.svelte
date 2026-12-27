@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
+	import Archive from '@lucide/svelte/icons/archive';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -21,12 +21,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatMinSec } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
 	import type { RoutineView } from '#lib/server/services/routine.service.js';
@@ -34,7 +36,6 @@
 
 	interface Props {
 		routine: RoutineView;
-		actionPrefix?: string;
 		showCategoryBadge?: boolean;
 		selected?: boolean;
 		onSelect?: () => void;
@@ -45,7 +46,6 @@
 
 	let {
 		routine,
-		actionPrefix = '',
 		showCategoryBadge = false,
 		selected = false,
 		onSelect,
@@ -59,106 +59,181 @@
 	let categoryColor = $derived(getCategoryColor(routine.categoryColor));
 	let activeTimer = $derived(routineTimer.getTimer(routine.id));
 
-	let completeForm: HTMLFormElement | undefined = $state();
 	let completing = $state(false);
-	let postponeForm: HTMLFormElement | undefined = $state();
-	let skipForm: HTMLFormElement | undefined = $state();
-	let pullForm: HTMLFormElement | undefined = $state();
 	let postponeUntilDate = $state('');
 	let postponeDialogOpen = $state(false);
 
-	function submitPostpone(untilDate = '') {
-		postponeUntilDate = untilDate;
-		queueMicrotask(() => postponeForm?.requestSubmit());
+	async function handleComplete() {
+		if (completing) return;
+		completing = true;
+		const routineId = routine.id;
+		const routineName = routine.name;
+		try {
+			const ok = await postJson(`/api/routines/${routineId}/complete`);
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.routines_completed_toast({ name: routineName }),
+					() => postJson(`/api/routines/${routineId}/undo`),
+					{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
+				);
+			} else {
+				toast.error(m.routines_complete_error());
+			}
+		} finally {
+			completing = false;
+		}
+	}
+
+	async function submitPostpone(untilDate = '') {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/postpone`, {
+			untilDate: untilDate || undefined
+		});
+		if (ok) {
+			postponeDialogOpen = false;
+			await invalidateAll();
+			toastWithUndo(
+				untilDate
+					? m.routines_postponed_date_toast({ name: routineName, date: untilDate })
+					: m.routines_postponed_tomorrow_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
+			);
+		}
+	}
+
+	async function handleSkip() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/skip`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_skipped_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
+			);
+		}
+	}
+
+	async function handlePullToToday() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: routineName }) }
+			);
+		}
 	}
 
 	async function handleUndoLast() {
 		const ok = await postJson(`/api/routines/${routine.id}/undo`);
 		if (ok) {
 			toast(m.routines_undid_last_toast({ name: routine.name }));
-			const { invalidateAll } = await import('$app/navigation');
 			await invalidateAll();
 		} else {
 			toast.error(m.routines_undo_error());
 		}
 	}
+	async function handleArchive() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/archive`, { archived: true });
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_archived_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/archive`, { archived: false }),
+				{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routineName }) }
+			);
+		} else {
+			toast.error(m.common_action_failed());
+		}
+	}
+
+	function buildMenuEntries(includePrimary: boolean): ActionMenuInput[] {
+		return [
+			...(includePrimary
+				? [
+						{
+							label: m.routines_quick_complete(),
+							icon: Check,
+							iconClass: 'text-emerald-600',
+							shortcut: 'routines.complete' as const,
+							onSelect: () => void handleComplete()
+						},
+						{
+							label: m.routines_timer(),
+							icon: Timer,
+							shortcut: 'workspace.timer' as const,
+							onSelect: () => onOpenTimer(routine)
+						},
+						{
+							label: m.common_open_details(),
+							icon: ExternalLink,
+							shortcut: 'list.open' as const,
+							onSelect: () => void goto(`/routines/${routine.id}`)
+						},
+						{ type: 'separator' as const }
+					]
+				: []),
+			routine.isDueOrOverdue && {
+				label: m.routines_postpone_tomorrow(),
+				icon: CalendarArrowUp,
+				shortcut: 'routines.postpone',
+				onSelect: () => submitPostpone('')
+			},
+			routine.isDueOrOverdue && {
+				label: m.todos_postpone_date(),
+				icon: CalendarDays,
+				onSelect: () => {
+					postponeUntilDate = '';
+					postponeDialogOpen = true;
+				}
+			},
+			routine.isDueOrOverdue && {
+				label: m.routines_skip_occurrence(),
+				icon: FastForward,
+				onSelect: () => void handleSkip()
+			},
+			!routine.isDueOrOverdue &&
+				routine.status !== 'COMPLETED_TODAY' && {
+					label: m.routines_pull_today(),
+					icon: CalendarPlus,
+					onSelect: () => void handlePullToToday()
+				},
+			routine.lastCompletedDate && {
+				label: m.routines_undo_last(),
+				icon: Undo2,
+				onSelect: handleUndoLast
+			},
+			{ type: 'separator' },
+			{
+				label: m.common_edit(),
+				icon: Pencil,
+				shortcut: 'workspace.edit',
+				onSelect: () => onEdit(routine)
+			},
+			{
+				label: m.common_archive(),
+				icon: Archive,
+				onSelect: () => void handleArchive()
+			},
+			onDelete && {
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive' as const,
+				onSelect: () => onDelete(routine)
+			}
+		];
+	}
 </script>
-
-<form
-	bind:this={postponeForm}
-	method="POST"
-	action="{actionPrefix}?/postpone"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		const targetDate = postponeUntilDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				postponeDialogOpen = false;
-				toastWithUndo(
-					targetDate
-						? m.routines_postponed_date_toast({ name: routineName, date: targetDate })
-						: m.routines_postponed_tomorrow_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={routine.id} />
-	{#if postponeUntilDate}
-		<input type="hidden" name="untilDate" value={postponeUntilDate} />
-	{/if}
-</form>
-
-<form
-	bind:this={skipForm}
-	method="POST"
-	action="{actionPrefix}?/skip"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_skipped_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={routine.id} />
-</form>
-
-<form
-	bind:this={pullForm}
-	method="POST"
-	action="{actionPrefix}?/pullToToday"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_pulled_today_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_schedule_toast({ name: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	<input type="hidden" name="id" value={routine.id} />
-</form>
 
 <ContextMenu.Root>
 	<ContextMenu.Trigger>
@@ -171,46 +246,17 @@
 				class="group -mx-2 flex flex-wrap items-center justify-between gap-3 px-2 py-3 transition-colors hover:bg-muted/20 {SHORTCUT_ROW_CLASS}"
 			>
 				<div class="flex min-w-0 flex-1 items-start gap-3">
-					<form
-						bind:this={completeForm}
-						method="POST"
-						action="{actionPrefix}?/complete"
-						use:enhance={({ cancel }) => {
-							if (completing) {
-								cancel();
-								return;
-							}
-							completing = true;
-							const routineId = routine.id;
-							const routineName = routine.name;
-							return async ({ result, update }) => {
-								try {
-									if (result.type === 'success') {
-										toastWithUndo(
-											m.routines_completed_toast({ name: routineName }),
-											() => postJson(`/api/routines/${routineId}/undo`),
-											{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
-										);
-									}
-									await update();
-								} finally {
-									completing = false;
-								}
-							};
-						}}
+					<Button
+						type="button"
+						disabled={completing}
+						onclick={() => void handleComplete()}
+						variant="outline"
+						size="icon-sm"
+						class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+						aria-label={m.routines_quick_complete()}
 					>
-						<input type="hidden" name="id" value={routine.id} />
-						<Button
-							type="submit"
-							disabled={completing}
-							variant="outline"
-							size="icon-sm"
-							class="mt-0.5 rounded-full border-emerald-500/40 text-emerald-600 hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
-							aria-label={m.routines_quick_complete()}
-						>
-							<Check class="size-4" />
-						</Button>
-					</form>
+						<Check class="size-4" />
+					</Button>
 
 					<div class="min-w-0 flex-1 space-y-1">
 						<div class="flex flex-wrap items-center gap-2">
@@ -323,53 +369,7 @@
 							{/snippet}
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Content align="end">
-							{#if routine.isDueOrOverdue}
-								<DropdownMenu.Item onclick={() => submitPostpone('')}>
-									<CalendarArrowUp class="size-4" />
-									{m.routines_postpone_tomorrow()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="routines.postpone" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item
-									onclick={() => {
-										postponeUntilDate = '';
-										postponeDialogOpen = true;
-									}}
-								>
-									<CalendarDays class="size-4" />
-									{m.todos_postpone_date()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item onclick={() => skipForm?.requestSubmit()}>
-									<FastForward class="size-4" />
-									{m.routines_skip_occurrence()}
-								</DropdownMenu.Item>
-							{:else if routine.status !== 'COMPLETED_TODAY'}
-								<DropdownMenu.Item onclick={() => pullForm?.requestSubmit()}>
-									<CalendarPlus class="size-4" />
-									{m.routines_pull_today()}
-								</DropdownMenu.Item>
-							{/if}
-							{#if routine.lastCompletedDate}
-								<DropdownMenu.Item onclick={handleUndoLast}>
-									<Undo2 class="size-4" />
-									{m.routines_undo_last()}
-								</DropdownMenu.Item>
-							{/if}
-							<DropdownMenu.Separator />
-							<DropdownMenu.Item onclick={() => onEdit(routine)}>
-								<Pencil class="size-4" />
-								{m.common_edit()}
-								<DropdownMenu.Shortcut>
-									<ShortcutHint id="workspace.edit" variant="menu" />
-								</DropdownMenu.Shortcut>
-							</DropdownMenu.Item>
-							{#if onDelete}
-								<DropdownMenu.Item variant="destructive" onclick={() => onDelete(routine)}>
-									<Trash2 class="size-4" />
-									{m.common_delete()}
-								</DropdownMenu.Item>
-							{/if}
+							<ActionMenuItems variant="dropdown" entries={buildMenuEntries(false)} />
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
 				</div>
@@ -378,82 +378,7 @@
 	</ContextMenu.Trigger>
 
 	<ContextMenu.Content>
-		<ContextMenu.Item onclick={() => completeForm?.requestSubmit()}>
-			<Check class="size-4 text-emerald-600" />
-			{m.routines_quick_complete()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="routines.complete" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => onOpenTimer(routine)}>
-			<Timer class="size-4" />
-			{m.routines_timer()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="routines.openTimer" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => void routineTimer.startDirect(routine, 'countdown')}>
-			<Clock class="size-4 text-amber-500" />
-			{m.timer_start_countdown()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="workspace.countdown" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => goto(`/routines/${routine.id}`)}>
-			<ExternalLink class="size-4" />
-			{m.common_open_details()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="list.open" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Separator />
-		{#if routine.isDueOrOverdue}
-			<ContextMenu.Item onclick={() => submitPostpone('')}>
-				<CalendarArrowUp class="size-4" />
-				{m.routines_postpone_tomorrow()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="routines.postpone" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-			<ContextMenu.Item
-				onclick={() => {
-					postponeUntilDate = '';
-					postponeDialogOpen = true;
-				}}
-			>
-				<CalendarDays class="size-4" />
-				{m.todos_postpone_date()}
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => skipForm?.requestSubmit()}>
-				<FastForward class="size-4" />
-				{m.routines_skip_occurrence()}
-			</ContextMenu.Item>
-		{:else if routine.status !== 'COMPLETED_TODAY'}
-			<ContextMenu.Item onclick={() => pullForm?.requestSubmit()}>
-				<CalendarPlus class="size-4" />
-				{m.routines_pull_today()}
-			</ContextMenu.Item>
-		{/if}
-		{#if routine.lastCompletedDate}
-			<ContextMenu.Item onclick={handleUndoLast}>
-				<Undo2 class="size-4" />
-				{m.routines_undo_last()}
-			</ContextMenu.Item>
-		{/if}
-		<ContextMenu.Separator />
-		<ContextMenu.Item onclick={() => onEdit(routine)}>
-			<Pencil class="size-4" />
-			{m.common_edit()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="workspace.edit" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if onDelete}
-			<ContextMenu.Item variant="destructive" onclick={() => onDelete(routine)}>
-				<Trash2 class="size-4" />
-				{m.common_delete()}
-			</ContextMenu.Item>
-		{/if}
+		<ActionMenuItems variant="context" entries={buildMenuEntries(true)} />
 	</ContextMenu.Content>
 </ContextMenu.Root>
 

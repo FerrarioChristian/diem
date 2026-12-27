@@ -1,72 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server';
-import { eq } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.js';
-import { users } from '#lib/server/db/schema.js';
-import { DEMO_USERNAME } from '#lib/server/services/demo-seeder.service.js';
-import type { ValidatedApiToken } from '#lib/server/services/api-token.service.js';
-import { createTimeTrackMcpServer } from '../../mcp/server.js';
-
-async function rpcCall(
-	clientTransport: InMemoryTransport,
-	id: number,
-	method: string,
-	params?: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-	return new Promise((resolve, reject) => {
-		const prevOnMessage = clientTransport.onmessage;
-		clientTransport.onmessage = (msg: JSONRPCMessage) => {
-			if ('id' in msg && msg.id === id) {
-				clientTransport.onmessage = prevOnMessage;
-				resolve(msg as unknown as Record<string, unknown>);
-			}
-		};
-		clientTransport.onerror = (err) => reject(err);
-		clientTransport
-			.send({
-				jsonrpc: '2.0',
-				id,
-				method,
-				...(params ? { params } : {})
-			} as JSONRPCMessage)
-			.catch(reject);
-	});
-}
-
-async function getDemoUser() {
-	const [demo] = await db
-		.select({
-			id: users.id,
-			username: users.username,
-			timezone: users.timezone,
-			wakeTime: users.wakeTime,
-			bedTime: users.bedTime,
-			sleepTargetMinutes: users.sleepTargetMinutes
-		})
-		.from(users)
-		.where(eq(users.username, DEMO_USERNAME))
-		.limit(1);
-	if (!demo) {
-		throw new Error(`@${DEMO_USERNAME} user is required for MCP tests`);
-	}
-	return demo;
-}
+import { rpcCall, withMcpTestClient } from './helpers.js';
 
 describe('TimeTrack MCP resources and prompts', () => {
-	it('lists and reads static + template resources for @demo', async () => {
-		const demoUser = await getDemoUser();
-		const auth: ValidatedApiToken = {
-			tokenId: 'test-read-token',
-			user: demoUser,
-			scopes: ['read']
-		};
-
-		const server = createTimeTrackMcpServer(() => auth);
-		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-		await server.connect(serverTransport);
-		await clientTransport.start();
-
-		try {
+	it('lists and reads static + template resources for @demo and rejects invalid activity URI', async () => {
+		await withMcpTestClient(['read'], async ({ clientTransport }) => {
 			const listRes = await rpcCall(clientTransport, 1, 'resources/list');
 			const resources = (listRes.result as { resources: Array<{ uri: string; name: string }> })
 				.resources;
@@ -95,26 +32,16 @@ describe('TimeTrack MCP resources and prompts', () => {
 				expect(parsedAct.name).toBe(activityResource.name);
 				expect(Array.isArray(parsedAct.openTodos)).toBe(true);
 			}
-		} finally {
-			await clientTransport.close();
-			await server.close();
-		}
+
+			const invalidActRes = await rpcCall(clientTransport, 4, 'resources/read', {
+				uri: 'timetrack://activity/not-a-valid-uuid'
+			});
+			expect(invalidActRes.error).toBeDefined();
+		});
 	});
 
 	it('lists prompts, renders evening-planning, and autocompletes focus-session activity', async () => {
-		const demoUser = await getDemoUser();
-		const auth: ValidatedApiToken = {
-			tokenId: 'test-read-token',
-			user: demoUser,
-			scopes: ['read']
-		};
-
-		const server = createTimeTrackMcpServer(() => auth);
-		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-		await server.connect(serverTransport);
-		await clientTransport.start();
-
-		try {
+		await withMcpTestClient(['read'], async ({ clientTransport }) => {
 			const listRes = await rpcCall(clientTransport, 1, 'prompts/list');
 			const prompts = (listRes.result as { prompts: Array<{ name: string }> }).prompts;
 			expect(prompts.some((p) => p.name === 'evening-planning')).toBe(true);
@@ -138,9 +65,6 @@ describe('TimeTrack MCP resources and prompts', () => {
 			const completion = (completeRes.result as { completion: { values: string[] } }).completion;
 			expect(Array.isArray(completion.values)).toBe(true);
 			expect(completion.values.length).toBeGreaterThan(0);
-		} finally {
-			await clientTransport.close();
-			await server.close();
-		}
+		});
 	});
 });

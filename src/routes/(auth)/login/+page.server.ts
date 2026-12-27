@@ -4,6 +4,7 @@ import { loginSchema } from '#lib/schemas/auth.js';
 import { authenticateUser } from '#lib/server/services/auth.service.js';
 import { ensureDemoUserSeeded } from '#lib/server/services/demo-seeder.service.js';
 import { createSession, setSessionCookie } from '#lib/server/auth/session.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ url }) => {
 	return {
@@ -21,7 +22,7 @@ export const actions: Actions = {
 
 		if (!parsed.success) {
 			return fail(400, {
-				error: parsed.error.issues[0]?.message ?? 'Invalid credentials',
+				error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input(),
 				username: String(formData.get('username') ?? '')
 			});
 		}

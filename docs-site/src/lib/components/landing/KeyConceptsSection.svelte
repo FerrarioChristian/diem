@@ -127,10 +127,14 @@
 					</div>
 
 					<p class="mt-2.5 text-sm leading-6 text-muted-foreground">
-						Floating intervals (<code class="font-mono text-xs text-foreground">Every N days</code>)
-						or fixed ISO weekday schedules with composable checklists, Routine Groups, Dual-Mode
-						Session Runner (Calibration vs. Flow), atomic 1-click Undo, and a 26-week Consistency
-						Heatmap.
+						Floating intervals (<code class="font-mono text-xs text-foreground">
+							Every N days
+						</code>), fixed ISO weekdays, or monthly dates (<code
+							class="font-mono text-xs text-foreground"
+						>
+							MONTHLY_DATE
+						</code>) with inline micro-checklists, Routine Groups, Dual-Mode Session Runner,
+						non-destructive archiving, atomic Undo, and a 26-week Consistency Heatmap.
 					</p>
 
 					<div
@@ -140,10 +144,10 @@
 							Calibration / Flow
 						</span>
 						<span class="rounded border border-border bg-background/70 px-2 py-0.5">
-							Routine Groups
+							Monthly Dates
 						</span>
 						<span class="rounded border border-border bg-background/70 px-2 py-0.5">
-							Atomic Undo
+							Safe Archive
 						</span>
 					</div>
 				</div>
@@ -226,17 +230,16 @@
 					</div>
 					<h3 class="mt-4 text-base font-semibold text-foreground">Activity Todos</h3>
 					<p class="mt-2 text-sm leading-6 text-muted-foreground">
-						Concrete deliverables inside an Activity with
-						<code class="font-mono text-xs text-foreground">OPEN</code> /
-						<code class="font-mono text-xs text-foreground">IN_PROGRESS</code> /
-						<code class="font-mono text-xs text-foreground">DONE</code> states, duration estimates, focus
-						overrides, and wrap-up completion.
+						First-class deliverables with
+						<code class="font-mono text-xs text-foreground">priority</code>, distinct
+						<code class="font-mono text-xs text-foreground">due_date</code> vs. planned date, interactive
+						micro-checklists, duration calibration, and automatic due-soon surfacing.
 					</p>
 				</div>
 				<div
 					class="mt-5 border-t border-border/60 pt-3.5 font-mono text-[11px] text-muted-foreground"
 				>
-					TimeSlot · Backlog · Wrap-Up
+					Priority · Due Dates · Checklists
 				</div>
 			</div>
 

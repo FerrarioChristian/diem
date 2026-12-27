@@ -14,13 +14,24 @@
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import Keyboard from '@lucide/svelte/icons/keyboard';
 	import Zap from '@lucide/svelte/icons/zap';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { commandRegistry } from '#lib/stores/commands.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
+	import { useAiAssistant } from '#lib/stores/ai-assistant.svelte.js';
+	import { fuzzyCommandFilter } from '#lib/utils/fuzzy.js';
+
+	const aiAssistant = useAiAssistant();
+	const AI_FALLBACK_VALUE = '__ai_fallback__';
+
+	function paletteFilter(value: string, query: string, keywords?: string[]): number {
+		if (value === AI_FALLBACK_VALUE) return 0.01;
+		return fuzzyCommandFilter(value, query, keywords);
+	}
 	import type { ShortcutId } from '#lib/shortcuts/registry.js';
-	import type { FocusLevel } from '#lib/utils/focus.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	export interface QuickJumpActivity {
@@ -77,14 +88,30 @@
 			void action();
 		});
 	}
+
+	const trimmedSearch = $derived(search.trim());
+
+	function handleInputKeydown(event: KeyboardEvent) {
+		if (event.key === 'Enter' && event.shiftKey && trimmedSearch.length > 0) {
+			event.preventDefault();
+			event.stopPropagation();
+			const prompt = trimmedSearch;
+			runAndClose(() => aiAssistant.submitCommandFromPalette(prompt));
+		}
+	}
 </script>
 
 <Command.Dialog
 	bind:open={commandRegistry.paletteOpen}
 	title={m.palette_title()}
 	description={m.palette_description()}
+	filter={paletteFilter}
 >
-	<Command.Input bind:value={search} placeholder={m.palette_placeholder()} />
+	<Command.Input
+		bind:value={search}
+		placeholder={m.palette_placeholder()}
+		onkeydown={handleInputKeydown}
+	/>
 	<Command.List>
 		<Command.Empty>{m.palette_empty()}</Command.Empty>
 
@@ -205,5 +232,23 @@
 				</Command.Shortcut>
 			</Command.Item>
 		</Command.Group>
+
+		{#if trimmedSearch.length > 0}
+			<Command.Separator forceMount />
+			<Command.Group heading={m.ai_assistant_title()} forceMount>
+				<Command.Item
+					value={AI_FALLBACK_VALUE}
+					forceMount
+					onSelect={() => {
+						const prompt = trimmedSearch;
+						runAndClose(() => aiAssistant.submitCommandFromPalette(prompt));
+					}}
+				>
+					<Sparkles class="size-4 text-primary" />
+					<span class="truncate">{m.palette_ask_ai({ prompt: trimmedSearch })}</span>
+					<Command.Shortcut>⇧↵</Command.Shortcut>
+				</Command.Item>
+			</Command.Group>
+		{/if}
 	</Command.List>
 </Command.Dialog>

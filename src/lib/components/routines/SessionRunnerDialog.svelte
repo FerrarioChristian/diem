@@ -18,6 +18,8 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { createModalKeymap, handleRovingRadioKeydown } from '#lib/shortcuts/dialog.js';
+	import { computeElapsedSeconds, computeTimerSnapshot } from '#lib/domain/timer.js';
+	import { liveClock } from '#lib/stores/clock.svelte.js';
 	import { formatDeltaSeconds, formatDuration, formatMinSec } from '#lib/utils/duration.js';
 	import type { RoutineSessionSummary, RoutineView } from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -45,9 +47,11 @@
 	let mode = $state<RunnerMode>('calibration');
 	let queue = $state<RoutineView[]>([]);
 	let currentIndex = $state(0);
-	let elapsedSeconds = $state(0);
+	let accumulatedSeconds = $state(0);
+	let segmentStartedAtMs = $state<number | null>(null);
 	let bonusFlowSeconds = $state(0);
 	let paused = $state(false);
+	let wasOpen = false;
 	let checkedMap = $state<Record<string, boolean>>({});
 	let results = $state<RecordedStep[]>([]);
 	let saving = $state(false);
@@ -61,6 +65,46 @@
 		else if (phase === 'running' && currentTask) advanceTask(false);
 		else if (phase === 'summary') void saveAll();
 	}
+
+	function pauseClock() {
+		if (paused) return;
+		accumulatedSeconds = computeElapsedSeconds(accumulatedSeconds, segmentStartedAtMs, Date.now());
+		segmentStartedAtMs = null;
+		paused = true;
+	}
+
+	function togglePause() {
+		if (paused) {
+			segmentStartedAtMs = Date.now();
+			paused = false;
+		} else {
+			pauseClock();
+		}
+	}
+
+	function resetStepClock(startRunning: boolean) {
+		accumulatedSeconds = 0;
+		segmentStartedAtMs = startRunning ? Date.now() : null;
+		bonusFlowSeconds = 0;
+		paused = !startRunning;
+	}
+
+	let currentTask = $derived(queue[currentIndex] ?? null);
+	let currentTargetSeconds = $derived(
+		currentTask ? currentTask.estimatedMinutes * 60 + bonusFlowSeconds : 0
+	);
+	let timerSnapshot = $derived.by(() => {
+		const running = phase === 'running' && !paused && segmentStartedAtMs !== null;
+		return computeTimerSnapshot({
+			mode: mode === 'flow' ? 'countdown' : 'stopwatch',
+			accumulatedSeconds,
+			segmentStartedAtMs: running ? segmentStartedAtMs : null,
+			targetSeconds: currentTargetSeconds,
+			nowMs: running ? liveClock.nowMs : 0
+		});
+	});
+	let elapsedSeconds = $derived(timerSnapshot.elapsedSeconds);
+	let flowRemainingSeconds = $derived(timerSnapshot.remainingSeconds);
 
 	const handleRunnerKeydown = createModalKeymap(
 		[
@@ -78,7 +122,7 @@
 			{
 				keys: 'Space',
 				when: () => phase === 'running' && Boolean(currentTask),
-				run: () => (paused = !paused)
+				run: togglePause
 			},
 			{
 				keys: ['+', '='],
@@ -90,11 +134,6 @@
 		{ when: () => Boolean(session) }
 	);
 
-	let currentTask = $derived(queue[currentIndex] ?? null);
-	let currentTargetSeconds = $derived(
-		currentTask ? currentTask.estimatedMinutes * 60 + bonusFlowSeconds : 0
-	);
-	let flowRemainingSeconds = $derived(Math.max(0, currentTargetSeconds - elapsedSeconds));
 	let progressPercent = $derived(
 		queue.length > 0 ? Math.round((currentIndex / queue.length) * 100) : 0
 	);
@@ -109,13 +148,14 @@
 	let totalDeltaSeconds = $derived(totalActualSeconds - totalEstimatedSeconds);
 
 	$effect(() => {
-		if (open && session) {
+		const opening = open && !wasOpen;
+		wasOpen = open;
+		if (opening && session) {
 			phase = 'setup';
 			mode = 'calibration';
 			queue = [...session.dueRoutines];
 			currentIndex = 0;
-			elapsedSeconds = 0;
-			bonusFlowSeconds = 0;
+			resetStepClock(false);
 			paused = false;
 			checkedMap = {};
 			results = [];
@@ -124,23 +164,23 @@
 	});
 
 	$effect(() => {
-		if (!open || phase !== 'running' || paused || !currentTask) return;
-		const id = setInterval(() => {
-			elapsedSeconds += 1;
-			if (mode === 'flow' && elapsedSeconds >= currentTargetSeconds) {
-				advanceTask(false);
-			}
-		}, 1000);
-		return () => clearInterval(id);
+		if (
+			open &&
+			phase === 'running' &&
+			!paused &&
+			mode === 'flow' &&
+			currentTask &&
+			elapsedSeconds >= currentTargetSeconds
+		) {
+			advanceTask(false);
+		}
 	});
 
 	function beginSession() {
 		if (queue.length === 0) return;
 		phase = 'running';
 		currentIndex = 0;
-		elapsedSeconds = 0;
-		bonusFlowSeconds = 0;
-		paused = false;
+		resetStepClock(true);
 		checkedMap = {};
 	}
 
@@ -165,13 +205,11 @@
 
 		if (currentIndex + 1 < queue.length) {
 			currentIndex += 1;
-			elapsedSeconds = 0;
-			bonusFlowSeconds = 0;
-			paused = false;
+			resetStepClock(true);
 			checkedMap = {};
 		} else {
 			phase = 'summary';
-			paused = true;
+			pauseClock();
 		}
 	}
 
@@ -227,7 +265,7 @@
 	bind:open
 	onOpenChange={(nextOpen) => {
 		if (!nextOpen && phase === 'running') {
-			paused = true;
+			pauseClock();
 		}
 	}}
 >
@@ -373,7 +411,7 @@
 						</span>
 
 						<div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-							<Button size="sm" variant="outline" onclick={() => (paused = !paused)}>
+							<Button size="sm" variant="outline" onclick={togglePause}>
 								{#if paused}
 									<Play class="size-3.5" />
 									{m.pomodoro_resume()}
@@ -391,10 +429,7 @@
 							<Button
 								size="icon-sm"
 								variant="outline"
-								onclick={() => {
-									elapsedSeconds = 0;
-									bonusFlowSeconds = 0;
-								}}
+								onclick={() => resetStepClock(!paused)}
 								aria-label={m.pomodoro_reset()}
 							>
 								<RotateCcw class="size-3.5" />

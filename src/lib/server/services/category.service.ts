@@ -1,8 +1,7 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { activities, categories } from '#lib/server/db/schema.js';
-import type { CategoryColor } from '#lib/utils/colors.js';
-import type { CategoryIconKey } from '#lib/utils/category-icons.js';
+import type { CategoryColor, CategoryIconKey } from '#lib/domain/category.js';
 
 export interface CategoryWithCount {
 	id: string;

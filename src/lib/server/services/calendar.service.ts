@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.js';
+import { verifyOwnedCategoryId } from '#lib/server/db/ownership.js';
 import {
 	activities,
 	activitySessions,
@@ -8,17 +9,15 @@ import {
 	dailyPlanItems,
 	type DailyPlanType
 } from '#lib/server/db/schema.js';
-import { computeWallClockSecondsInRange, splitSessionByDay } from '#lib/server/domain/duration.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import { computeWallClockSecondsInRange, splitSessionByDay } from '#lib/domain/intervals.js';
 import {
 	computePlannedDayBudget,
 	type PlannerCapacityStatus,
 	type PlannedBudgetItem
-} from '#lib/server/domain/planner.js';
-import {
-	projectRoutinesForRange,
-	type ProjectedRoutineEvent
-} from '#lib/server/domain/projection.js';
-import type { FocusLevel } from '#lib/utils/focus.js';
+} from '#lib/domain/planner.js';
+import { projectRoutinesForRange, type ProjectedRoutineEvent } from '#lib/domain/projection.js';
+import type { FocusLevel } from '#lib/domain/focus.js';
 import { getRoutinesAndCompletionsForCalendar } from './routine.service.js';
 import { listPlannedTodosForRange, type ActivityTodoView } from './todo.service.js';
 import { getSleepLogsForRange } from './sleep.service.js';
@@ -27,6 +26,7 @@ import {
 	addDays,
 	endOfIsoWeek,
 	endOfMonth,
+	formatLocalTimeHm,
 	getMonthYear,
 	startOfIsoWeek,
 	startOfMonth,
@@ -152,15 +152,6 @@ const MONTH_NAMES_SHORT = [
 	'Dec'
 ];
 
-function formatTimeHm(date: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(date);
-}
-
 export async function getCalendarRangeView(params: {
 	userId: string;
 	timeZone: string;
@@ -171,7 +162,7 @@ export async function getCalendarRangeView(params: {
 }): Promise<CalendarRangeView> {
 	const { userId, timeZone, view, wakeTime = '08:00', bedTime = '23:30' } = params;
 	const now = new Date();
-	const todayStr = toLocalDateString(now, timeZone);
+	const todayStr = resolveActiveDay(now, timeZone, wakeTime, bedTime).activeDateStr;
 	const tomorrowStr = addDays(todayStr, 1);
 	const anchorDate =
 		params.anchorDate && /^\d{4}-\d{2}-\d{2}$/.test(params.anchorDate)
@@ -374,7 +365,7 @@ export async function getCalendarRangeView(params: {
 				categoryIcon: s.categoryIcon ?? s.planCategoryIcon ?? 'folder',
 				startTimeLabel:
 					slice.date === toLocalDateString(s.startAt, timeZone)
-						? formatTimeHm(s.startAt, timeZone)
+						? formatLocalTimeHm(s.startAt, timeZone)
 						: '00:00',
 				durationSeconds: slice.seconds,
 				isActive: s.endAt === null
@@ -511,17 +502,13 @@ async function verifyOwnedActivity(
 	return owned ?? null;
 }
 
-async function verifyOwnedCategory(
-	userId: string,
-	categoryId: string | null | undefined
-): Promise<string | null> {
-	if (!categoryId) return null;
-	const [owned] = await db
-		.select({ id: categories.id })
-		.from(categories)
-		.where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-		.limit(1);
-	return owned ? owned.id : null;
+async function getNextPlanItemSortOrder(userId: string, date: string): Promise<number> {
+	const existingOnDay = await db
+		.select({ sortOrder: dailyPlanItems.sortOrder })
+		.from(dailyPlanItems)
+		.where(and(eq(dailyPlanItems.userId, userId), eq(dailyPlanItems.date, date)));
+
+	return existingOnDay.length > 0 ? Math.max(...existingOnDay.map((r) => r.sortOrder)) + 1 : 0;
 }
 
 export async function createPlanItem(
@@ -540,20 +527,14 @@ export async function createPlanItem(
 	const ownedActivity =
 		input.itemType === 'WORK_TARGET' ? await verifyOwnedActivity(userId, input.activityId) : null;
 	const safeCategoryId =
-		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategory(userId, input.categoryId) : null;
+		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategoryId(userId, input.categoryId) : null;
 	const resolvedTitle =
 		input.itemType === 'WORK_TARGET' && ownedActivity
 			? ownedActivity.name
 			: (input.title ?? '').trim() || 'Untitled';
 	const normalizedType: DailyPlanType = input.itemType === 'WORK_TARGET' ? 'WORK_TARGET' : 'EVENT';
 
-	const existingOnDay = await db
-		.select({ sortOrder: dailyPlanItems.sortOrder })
-		.from(dailyPlanItems)
-		.where(and(eq(dailyPlanItems.userId, userId), eq(dailyPlanItems.date, input.date)));
-
-	const nextSort =
-		existingOnDay.length > 0 ? Math.max(...existingOnDay.map((r) => r.sortOrder)) + 1 : 0;
+	const nextSort = await getNextPlanItemSortOrder(userId, input.date);
 
 	const [created] = await db
 		.insert(dailyPlanItems)
@@ -594,7 +575,7 @@ export async function updatePlanItem(
 	const ownedActivity =
 		input.itemType === 'WORK_TARGET' ? await verifyOwnedActivity(userId, input.activityId) : null;
 	const safeCategoryId =
-		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategory(userId, input.categoryId) : null;
+		input.itemType !== 'WORK_TARGET' ? await verifyOwnedCategoryId(userId, input.categoryId) : null;
 	const resolvedTitle =
 		input.itemType === 'WORK_TARGET' && ownedActivity
 			? ownedActivity.name
@@ -632,12 +613,25 @@ export async function reschedulePlanItem(
 		date: string;
 		startTime: string | null;
 		plannedMinutes: number | null;
+		sortOrder: number;
 	}> = {};
 	if (input.date !== undefined) setValues.date = input.date;
 	if (input.startTime !== undefined) setValues.startTime = input.startTime?.trim() || null;
 	if (input.plannedMinutes !== undefined) setValues.plannedMinutes = input.plannedMinutes;
 
 	if (Object.keys(setValues).length === 0) return { ok: true };
+
+	if (input.date !== undefined) {
+		const [existing] = await db
+			.select({ date: dailyPlanItems.date })
+			.from(dailyPlanItems)
+			.where(and(eq(dailyPlanItems.id, itemId), eq(dailyPlanItems.userId, userId)))
+			.limit(1);
+		if (!existing) return { ok: false, error: 'NOT_FOUND' };
+		if (existing.date !== input.date) {
+			setValues.sortOrder = await getNextPlanItemSortOrder(userId, input.date);
+		}
+	}
 
 	const updated = await db
 		.update(dailyPlanItems)

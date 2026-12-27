@@ -147,7 +147,7 @@
 				href={SITE.repoUrl}
 				target="_blank"
 				rel="noreferrer"
-				aria-label="View timetrack repository on GitHub"
+				aria-label="View {SITE.repoName} repository on GitHub"
 				class="hidden rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
 			>
 				<GithubIcon class="size-4" />

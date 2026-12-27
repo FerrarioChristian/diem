@@ -12,9 +12,9 @@
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { formatHotkeyInline } from '#lib/shortcuts/format.js';
 	import { SHORTCUT_DEFS } from '#lib/shortcuts/registry.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
 	import { formatCalendarPeriodLabel } from '#lib/utils/i18n.js';
-	import type { CalendarTypeFilter } from './calendar-dnd.js';
+	import type { CalendarTypeFilter } from './calendar-layout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -152,10 +152,12 @@
 				<span data-slot="select-value">{typeLabel}</span>
 			</Select.Trigger>
 			<Select.Content>
-				<Select.Item value="all" label={m.calendar_filter_all_types()} />
-				<Select.Item value="WORK" label={m.calendar_filter_work()} />
-				<Select.Item value="ROUTINE" label={m.calendar_filter_routines()} />
-				<Select.Item value="EVENT" label={m.calendar_filter_events()} />
+				<Select.Group>
+					<Select.Item value="all" label={m.calendar_filter_all_types()} />
+					<Select.Item value="WORK" label={m.calendar_filter_work()} />
+					<Select.Item value="ROUTINE" label={m.calendar_filter_routines()} />
+					<Select.Item value="EVENT" label={m.calendar_filter_events()} />
+				</Select.Group>
 			</Select.Content>
 		</Select.Root>
 

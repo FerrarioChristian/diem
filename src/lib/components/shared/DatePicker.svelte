@@ -90,55 +90,48 @@
 {/if}
 
 <Popover.Root bind:open>
-	<Popover.Trigger bind:ref={triggerRef}>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				{id}
-				{disabled}
-				variant="outline"
-				aria-label={ariaLabel}
-				onkeydown={(e) => {
-					if (!disabled && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-						e.preventDefault();
-						open = true;
-					}
-				}}
-				class={cn(
-					'justify-between border-transparent bg-input/50 font-normal hover:bg-input/70 dark:bg-input/50 dark:hover:bg-input/70',
-					!value && 'text-muted-foreground',
-					className
-				)}
-			>
-				<span class="flex min-w-0 items-center gap-2 truncate">
-					<CalendarIcon class="size-4 shrink-0 text-muted-foreground" />
-					<span class="truncate">{formattedLabel || placeholder}</span>
-				</span>
-				{#if clearable && value}
-					<span
-						role="button"
-						tabindex={-1}
-						onclick={(e) => {
-							e.stopPropagation();
-							value = '';
-							onValueChange?.('');
-						}}
-						onkeydown={(e) => {
-							if (e.key === 'Enter' || e.key === ' ') {
-								e.stopPropagation();
-								value = '';
-								onValueChange?.('');
-							}
-						}}
-						class="ml-1 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-						aria-label={m.picker_clear_date()}
-					>
-						<X class="size-3.5" />
+	<div class={cn('relative inline-flex items-center', className)}>
+		<Popover.Trigger bind:ref={triggerRef}>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					{id}
+					{disabled}
+					variant="outline"
+					aria-label={ariaLabel}
+					onkeydown={(e) => {
+						if (!disabled && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+							e.preventDefault();
+							open = true;
+						}
+					}}
+					class={cn(
+						'w-full justify-between border-transparent bg-input/50 font-normal hover:bg-input/70 dark:bg-input/50 dark:hover:bg-input/70',
+						clearable && value && 'pr-8',
+						!value && 'text-muted-foreground'
+					)}
+				>
+					<span class="flex min-w-0 items-center gap-2 truncate">
+						<CalendarIcon class="size-4 shrink-0 text-muted-foreground" />
+						<span class="truncate">{formattedLabel || placeholder}</span>
 					</span>
-				{/if}
-			</Button>
-		{/snippet}
-	</Popover.Trigger>
+				</Button>
+			{/snippet}
+		</Popover.Trigger>
+		{#if clearable && value && !disabled}
+			<button
+				type="button"
+				onclick={() => {
+					value = '';
+					onValueChange?.('');
+				}}
+				class="absolute right-2 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+				aria-label={m.picker_clear_date()}
+			>
+				<X class="size-3.5" />
+			</button>
+		{/if}
+	</div>
 
 	<Popover.Content align="start" class="w-auto p-0">
 		<Calendar

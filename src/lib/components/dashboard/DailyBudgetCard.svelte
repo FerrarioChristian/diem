@@ -1,11 +1,13 @@
 <script lang="ts">
 	import Moon from '@lucide/svelte/icons/moon';
+	import Plus from '@lucide/svelte/icons/plus';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { formatDuration } from '#lib/utils/duration.js';
-	import type { DailyBudgetResult, DayPaceStatus } from '#lib/server/domain/budget.js';
+	import type { DailyBudgetResult, DayPaceStatus } from '#lib/domain/budget.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -17,6 +19,7 @@
 		bedTime: string;
 		onOpenSchedule: () => void;
 		onOpenSleep: () => void;
+		onQuickAdd?: () => void;
 	}
 
 	let {
@@ -27,7 +30,8 @@
 		wakeTime,
 		bedTime,
 		onOpenSchedule,
-		onOpenSleep
+		onOpenSleep,
+		onQuickAdd
 	}: Props = $props();
 
 	let totalDayMinutes = $derived(
@@ -110,6 +114,13 @@
 				<SlidersHorizontal class="size-3.5" />
 				{m.budget_schedule_btn()}
 			</Button>
+			{#if onQuickAdd}
+				<Button variant="outline" size="xs" onclick={onQuickAdd}>
+					<Plus class="size-3.5" />
+					{m.today_quick_add_btn()}
+					<ShortcutHint id="page.create" />
+				</Button>
+			{/if}
 		</div>
 	</div>
 

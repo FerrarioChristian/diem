@@ -1,13 +1,9 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { todoSchema } from '#lib/schemas/todo.js';
-import {
-	deleteTodo,
-	getTodoDetails,
-	toggleTodoStatus,
-	updateTodo
-} from '#lib/server/services/todo.service.js';
-import { toLocalDateString } from '#lib/utils/date.js';
+import { deleteTodo, getTodoDetails, updateTodo } from '#lib/server/services/todo.service.js';
+import { resolveActiveDay } from '#lib/domain/day-cycle.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const detail = await getTodoDetails(locals.user!.id, params.todoId);
@@ -15,7 +11,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		throw error(404, 'Todo not found');
 	}
 
-	const todayStr = toLocalDateString(new Date(), locals.user!.timezone);
+	const todayStr = resolveActiveDay(
+		new Date(),
+		locals.user!.timezone,
+		locals.user!.wakeTime,
+		locals.user!.bedTime
+	).activeDateStr;
 	return { detail, todayStr };
 };
 
@@ -26,8 +27,10 @@ export const actions: Actions = {
 		const parsed = todoSchema.safeParse({
 			title: fd.get('title'),
 			notes: fd.get('notes') || null,
+			priority: fd.get('priority') || 'NORMAL',
 			estimatedMinutes: fd.get('estimatedMinutes') || null,
 			plannedDate: fd.get('plannedDate') || null,
+			dueDate: fd.get('dueDate') || null,
 			timeSlot: fd.get('timeSlot') || 'FLEXIBLE',
 			preferredTime: fd.get('preferredTime') || null,
 			focusLevelOverride:
@@ -35,23 +38,17 @@ export const actions: Actions = {
 		});
 
 		if (!parsed.success) {
-			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Invalid todo data' });
+			return fail(400, { error: parsed.error.issues[0]?.message ?? m.form_error_invalid_input() });
 		}
 
 		const res = await updateTodo(locals.user!.id, params.todoId, parsed.data);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_todo_not_found() });
 		return { ok: true };
-	},
-
-	toggle: async ({ locals, params }) => {
-		const res = await toggleTodoStatus(locals.user!.id, params.todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
-		return { ok: true, status: res.status };
 	},
 
 	delete: async ({ locals, params }) => {
 		const res = await deleteTodo(locals.user!.id, params.todoId);
-		if (!res.ok) return fail(404, { error: 'Todo not found' });
+		if (!res.ok) return fail(404, { error: m.form_error_todo_not_found() });
 		throw redirect(303, `/activities/${params.id}`);
 	}
 };

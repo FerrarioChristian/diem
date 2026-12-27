@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import Check from '@lucide/svelte/icons/check';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Clock from '@lucide/svelte/icons/clock';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Flag from '@lucide/svelte/icons/flag';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Layers2 from '@lucide/svelte/icons/layers-2';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -17,24 +19,31 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import Hash from '@lucide/svelte/icons/hash';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { toast } from 'svelte-sonner';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import CategoryIcon from '#lib/components/shared/CategoryIcon.svelte';
-	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import ActionMenuItems, {
+		type ActionMenuInput
+	} from '#lib/components/shared/ActionMenuItems.svelte';
+	import { postJson } from '#lib/client/toast.js';
 	import { SHORTCUT_ROW_CLASS } from '#lib/stores/list-navigation.svelte.js';
 	import { addMinutesToHm } from '#lib/utils/date.js';
-	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatClock, formatDuration } from '#lib/utils/duration.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import type { TodayAgendaItem } from '#lib/server/services/today.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		item: TodayAgendaItem;
+		todayStr?: string;
 		isNext?: boolean;
 		showTimeColumn?: boolean;
 		selected?: boolean;
@@ -50,17 +59,18 @@
 		onToggleAllowOverlap?: (item: TodayAgendaItem) => void;
 		onCompleteItem: (item: TodayAgendaItem) => void;
 		onLogDuration: (item: TodayAgendaItem) => void;
-		onOpenRoutineTimer: (item: TodayAgendaItem) => void;
-		onStartCountdown?: (item: TodayAgendaItem) => void;
+		onOpenTimer: (item: TodayAgendaItem) => void;
 		onRunGroup: (groupId: string) => void;
 		onChangeTime: (item: TodayAgendaItem) => void;
 		onPostponeTomorrow: (item: TodayAgendaItem) => void;
 		onPostponeDate: (item: TodayAgendaItem) => void;
 		onSkipRoutine: (item: TodayAgendaItem) => void;
+		onDeletePlanItem?: (item: TodayAgendaItem) => void;
 	}
 
 	let {
 		item,
+		todayStr = '',
 		isNext = false,
 		showTimeColumn = false,
 		selected = false,
@@ -76,17 +86,19 @@
 		onToggleAllowOverlap,
 		onCompleteItem,
 		onLogDuration,
-		onOpenRoutineTimer,
-		onStartCountdown,
+		onOpenTimer,
 		onRunGroup,
 		onChangeTime,
 		onPostponeTomorrow,
 		onPostponeDate,
-		onSkipRoutine
+		onSkipRoutine,
+		onDeletePlanItem
 	}: Props = $props();
 
 	let checklistOpen = $state(false);
 	let checkedSteps = $state<Record<string, boolean>>({});
+	let todoStepOverrides = $state<Record<string, boolean>>({});
+	let togglingTodoSteps = $state<Record<string, boolean>>({});
 
 	let focus = $derived(getFocusMeta(item.focusLevel));
 	let activeRoutineTimer = $derived(
@@ -102,9 +114,56 @@
 				? timerFlow.activeSessions.some((s) => s.activityId === item.activityId)
 				: false
 	);
-	let completedStepCount = $derived(
-		item.checklistItems.filter((s) => Boolean(checkedSteps[s.id])).length
-	);
+	function isStepChecked(step: { id: string; completed?: boolean }): boolean {
+		if (item.kind === 'TODO') {
+			if (step.id in todoStepOverrides) return todoStepOverrides[step.id];
+			return Boolean(step.completed);
+		}
+		if (activeRoutineTimer) {
+			return activeRoutineTimer.checkedItemIds.includes(step.id);
+		}
+		return Boolean(checkedSteps[step.id]);
+	}
+
+	async function handleToggleStep(step: { id: string; completed?: boolean }, next: boolean) {
+		if (item.kind === 'TODO' && item.todoId) {
+			if (togglingTodoSteps[step.id]) return;
+			todoStepOverrides = { ...todoStepOverrides, [step.id]: next };
+			togglingTodoSteps = { ...togglingTodoSteps, [step.id]: true };
+			try {
+				const ok = await postJson(`/api/todos/${item.todoId}/checklist`, {
+					action: 'toggle',
+					itemId: step.id,
+					completed: next
+				});
+				if (ok) {
+					await invalidateAll();
+					const rest = { ...todoStepOverrides };
+					delete rest[step.id];
+					todoStepOverrides = rest;
+				} else {
+					const rest = { ...todoStepOverrides };
+					delete rest[step.id];
+					todoStepOverrides = rest;
+					toast.error(m.common_action_failed());
+				}
+			} finally {
+				const rest = { ...togglingTodoSteps };
+				delete rest[step.id];
+				togglingTodoSteps = rest;
+			}
+			return;
+		}
+		if (activeRoutineTimer) {
+			void routineTimer.toggleStepForRoutine(activeRoutineTimer.routineId, step.id, next);
+		} else {
+			checkedSteps = { ...checkedSteps, [step.id]: next };
+		}
+	}
+
+	let completedStepCount = $derived(item.checklistItems.filter((s) => isStepChecked(s)).length);
+	let isDueOverdue = $derived(Boolean(item.dueDate && todayStr && item.dueDate < todayStr));
+	let isDueToday = $derived(Boolean(item.dueDate && todayStr && item.dueDate === todayStr));
 
 	let detailHref = $derived.by(() => {
 		if (item.kind === 'ROUTINE' && item.routineId) return `/routines/${item.routineId}`;
@@ -115,24 +174,140 @@
 		return null;
 	});
 
-	function startActivityTimer() {
+	function openActivityTimer() {
 		if (item.kind === 'PLAN' && item.planItemId) {
-			timerFlow.requestStartPlanItem({
+			timerDialog.openForPlanItem({
 				planItemId: item.planItemId,
 				activityId: item.activityId,
 				title: item.title,
-				focusLevel: item.focusLevel
+				focusLevel: item.focusLevel,
+				defaultMinutes: item.estimatedMinutes ?? 25
 			});
 			return;
 		}
 		if (!item.activityId) return;
-		timerFlow.requestStart({
+		timerDialog.openForActivity({
 			activityId: item.activityId,
-			activityName: item.activityName ?? item.title,
+			title: item.activityName ?? item.title,
 			focusLevel: item.focusLevel,
-			preselectedTodoId: item.todoId
+			preselectedTodoId: item.todoId,
+			defaultMinutes: item.estimatedMinutes ?? 25
 		});
 	}
+	const menuEntries = $derived.by<ActionMenuInput[]>(() => [
+		...(item.kind === 'ROUTINE'
+			? [
+					{
+						label: m.routines_quick_complete(),
+						icon: Check,
+						iconClass: 'text-emerald-600',
+						shortcut: 'today.complete' as const,
+						onSelect: () => onCompleteItem(item)
+					},
+					{
+						label: m.today_agenda_complete_duration(),
+						icon: Clock,
+						onSelect: () => onLogDuration(item)
+					},
+					{
+						label: m.routines_timer(),
+						icon: Timer,
+						shortcut: 'today.timer' as const,
+						onSelect: () => onOpenTimer(item)
+					},
+					...item.groups.map((grp) => ({
+						label: m.today_agenda_run_group({ name: grp.name }),
+						icon: Layers,
+						iconClass: 'text-indigo-500',
+						onSelect: () => onRunGroup(grp.id)
+					}))
+				]
+			: [
+					item.activityId || item.planItemId
+						? isActivityRunning
+							? {
+									label: m.timer_stop_timer(),
+									icon: Square,
+									variant: 'destructive' as const,
+									shortcut: 'today.timer' as const,
+									onSelect: () =>
+										item.kind === 'PLAN' && item.planItemId
+											? timerFlow.requestStopByPlanItemId(item.planItemId, item.title)
+											: timerFlow.requestStopByActivityId(
+													item.activityId!,
+													item.activityName ?? item.title
+												)
+								}
+							: {
+									label: m.routines_timer(),
+									icon: Timer,
+									shortcut: 'today.timer' as const,
+									onSelect: openActivityTimer
+								}
+						: null,
+					{
+						label: m.todos_mark_done(),
+						icon: Check,
+						iconClass: 'text-emerald-600',
+						shortcut: 'today.complete' as const,
+						onSelect: () => onCompleteItem(item)
+					}
+				]),
+		{ type: 'separator' },
+		{
+			label: item.time ? m.today_agenda_change_time_menu() : m.today_agenda_set_time_menu(),
+			icon: Clock,
+			shortcut: 'today.changeTime',
+			onSelect: () => onChangeTime(item)
+		},
+		onStartSwap && {
+			label: m.schedule_swap_with(),
+			icon: ArrowLeftRight,
+			shortcut: 'today.swap',
+			onSelect: () => onStartSwap(item)
+		},
+		onToggleAllowOverlap && {
+			label: item.allowOverlap
+				? m.schedule_allow_overlap_disable()
+				: m.schedule_allow_overlap_enable(),
+			icon: Layers2,
+			onSelect: () => onToggleAllowOverlap(item)
+		},
+		{
+			label: m.routines_postpone_tomorrow(),
+			icon: CalendarArrowUp,
+			shortcut: 'today.postponeTomorrow',
+			onSelect: () => onPostponeTomorrow(item)
+		},
+		{
+			label: m.todos_postpone_date(),
+			icon: CalendarDays,
+			shortcut: 'today.postponeDate',
+			onSelect: () => onPostponeDate(item)
+		},
+		item.kind === 'ROUTINE' && {
+			label: m.routines_skip_occurrence(),
+			icon: FastForward,
+			shortcut: 'today.skipRoutine',
+			onSelect: () => onSkipRoutine(item)
+		},
+		detailHref && { type: 'separator' as const },
+		detailHref && {
+			label: m.common_open_details(),
+			icon: ExternalLink,
+			shortcut: 'list.open',
+			onSelect: () => void goto(detailHref)
+		},
+		item.kind === 'PLAN' && item.planItemId && onDeletePlanItem && { type: 'separator' as const },
+		item.kind === 'PLAN' &&
+			item.planItemId &&
+			onDeletePlanItem && {
+				label: m.common_delete(),
+				icon: Trash2,
+				variant: 'destructive' as const,
+				onSelect: () => onDeletePlanItem(item)
+			}
+	]);
 </script>
 
 <ContextMenu.Root>
@@ -173,7 +348,7 @@
 							>
 								<span class="block text-sm font-medium">{item.time}</span>
 								{#if endTime}
-									<span class="block text-[11px] font-normal text-muted-foreground/70">
+									<span class="block text-xs font-normal text-muted-foreground/70">
 										{endTime}
 									</span>
 								{/if}
@@ -185,7 +360,7 @@
 								type="button"
 								variant="default"
 								size="icon"
-								onclick={() => onOpenRoutineTimer(item)}
+								onclick={() => onOpenTimer(item)}
 								class="mt-0.5 shrink-0 {activeRoutineTimer
 									? 'bg-emerald-600 text-white hover:bg-emerald-700'
 									: ''}"
@@ -224,7 +399,7 @@
 									variant="default"
 									size="icon"
 									disabled={timerFlow.busy}
-									onclick={startActivityTimer}
+									onclick={openActivityTimer}
 									class="mt-0.5 shrink-0"
 									title={m.timer_start_timer()}
 									aria-label={m.timer_start_timer()}
@@ -246,6 +421,13 @@
 								<span class="size-2 shrink-0 rounded-full {focus.dotClass}" title={focus.label}
 								></span>
 
+								{#if item.kind === 'TODO' && item.priority === 'HIGH'}
+									<Flag
+										class="size-3.5 shrink-0 text-amber-500"
+										aria-label={m.todos_priority_high()}
+									/>
+								{/if}
+
 								{#if detailHref}
 									<a href={detailHref} class="text-sm font-medium hover:underline">
 										{item.title}
@@ -257,7 +439,7 @@
 								{#if activeRoutineTimer}
 									<button
 										type="button"
-										onclick={() => onOpenRoutineTimer(item)}
+										onclick={() => onOpenTimer(item)}
 										class="inline-flex h-5 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs font-medium text-emerald-700 tabular-nums transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
 									>
 										{#if activeRoutineStatus === 'running'}
@@ -286,76 +468,88 @@
 											: m.today_agenda_overdue()}
 									</Badge>
 								{/if}
+							</div>
 
-								{#if item.kind === 'ROUTINE'}
+							<div
+								class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground"
+							>
+								{#if item.kind === 'TODO' && item.activityName}
+									<a
+										href="/activities/{item.activityId}"
+										class="font-medium text-foreground/75 hover:text-foreground hover:underline"
+									>
+										{item.activityName}
+									</a>
+								{:else if item.kind === 'ROUTINE'}
 									{#if item.groups.length > 0}
 										{#each item.groups as grp (grp.id)}
 											<button
 												type="button"
 												onclick={() => onRunGroup(grp.id)}
 												title={m.today_agenda_run_group_tooltip({ name: grp.name })}
-												class="inline-flex h-5 items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-500/20 dark:text-indigo-300"
+												class="inline-flex items-center gap-1 font-medium text-foreground/75 transition-colors hover:text-foreground hover:underline"
 											>
-												<Layers class="size-2.5" />
+												<Layers class="size-3 opacity-75" />
 												{grp.name}
 											</button>
 										{/each}
 									{:else}
-										<Badge
-											variant="outline"
-											class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-										>
-											{m.active_sessions_routine_badge()}
-										</Badge>
+										<span>{m.active_sessions_routine_badge()}</span>
 									{/if}
-								{:else if item.kind === 'TODO'}
-									<a
-										href="/activities/{item.activityId}"
-										class="inline-flex h-5 items-center rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-300"
-									>
-										{item.activityName}
-									</a>
 								{:else}
-									<Badge
-										variant="outline"
-										class="h-5 px-1.5 text-xs font-normal text-muted-foreground"
-									>
-										{item.subtitle === 'Event'
+									<span>
+										{item.planItemType === 'EVENT'
 											? m.calendar_type_event()
-											: item.subtitle === 'Activity Block'
+											: item.planItemType === 'WORK_TARGET'
 												? m.calendar_type_work_target()
 												: (item.subtitle ?? m.today_agenda_plan_badge())}
-									</Badge>
+									</span>
 								{/if}
-							</div>
 
-							<div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
 								{#if item.categoryName}
 									<span class="inline-flex items-center gap-1">
-										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-80" />
+										<CategoryIcon icon={item.categoryIcon} class="size-3 opacity-75" />
 										{item.categoryName}
 									</span>
 								{/if}
+
 								{#if item.estimatedMinutes}
 									<span class="tabular-nums">~{item.estimatedMinutes}m</span>
 								{/if}
-								{#if item.allowOverlap}
-									<span
-										class="inline-flex items-center gap-0.5 text-muted-foreground"
-										title={m.schedule_parallel_tooltip()}
-									>
-										<Layers2 class="size-3 opacity-80" />
-										{m.schedule_parallel_badge()}
-									</span>
-								{/if}
+
 								{#if item.trackedSeconds > 0}
-									<span class="text-foreground tabular-nums">
+									<span class="font-medium text-foreground/85 tabular-nums">
 										{m.todos_tracked_duration({ duration: formatDuration(item.trackedSeconds) })}
 									</span>
 								{/if}
+
+								{#if item.dueDate}
+									<span
+										class="inline-flex items-center gap-1 tabular-nums {isDueOverdue
+											? 'font-medium text-destructive'
+											: isDueToday
+												? 'font-medium text-amber-600 dark:text-amber-400'
+												: ''}"
+									>
+										<Calendar class="size-3 opacity-80" />
+										{m.todos_due_short({ date: item.dueDate })}
+									</span>
+								{/if}
+
 								{#if !showTimeColumn && item.timeSlot !== 'FLEXIBLE'}
 									<span>{getTimeSlotMeta(item.timeSlot).label}</span>
 								{/if}
+
+								{#if item.allowOverlap}
+									<span
+										class="inline-flex items-center gap-0.5"
+										title={m.schedule_parallel_tooltip()}
+									>
+										<Layers2 class="size-3 opacity-75" />
+										{m.schedule_parallel_badge()}
+									</span>
+								{/if}
+
 								{#if item.checklistItems.length > 0}
 									<button
 										type="button"
@@ -369,8 +563,9 @@
 										})}
 									</button>
 								{/if}
+
 								{#each item.tags as tag (tag.id)}
-									<span class="inline-flex items-center gap-0.5">
+									<span class="inline-flex items-center gap-0.5 opacity-80">
 										<Hash class="size-2.5 opacity-70" />{tag.name}
 									</span>
 								{/each}
@@ -423,127 +618,7 @@
 								{/snippet}
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Content align="end">
-								{#if item.kind === 'ROUTINE'}
-									<DropdownMenu.Item onclick={() => onCompleteItem(item)}>
-										<Check class="size-4 text-emerald-600" />
-										{m.routines_quick_complete()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="today.complete" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-									<DropdownMenu.Item onclick={() => onLogDuration(item)}>
-										<Clock class="size-4" />
-										{m.today_agenda_complete_duration()}
-									</DropdownMenu.Item>
-									<DropdownMenu.Item onclick={() => onOpenRoutineTimer(item)}>
-										<Timer class="size-4" />
-										{m.routines_timer()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="today.openTimer" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-									{#if onStartCountdown}
-										<DropdownMenu.Item onclick={() => onStartCountdown(item)}>
-											<Clock class="size-4 text-amber-500" />
-											{m.timer_start_countdown()}
-											<DropdownMenu.Shortcut>
-												<ShortcutHint id="today.countdown" variant="menu" />
-											</DropdownMenu.Shortcut>
-										</DropdownMenu.Item>
-									{/if}
-									{#each item.groups as grp (grp.id)}
-										<DropdownMenu.Item onclick={() => onRunGroup(grp.id)}>
-											<Layers class="size-4 text-indigo-500" />
-											{m.today_agenda_run_group({ name: grp.name })}
-										</DropdownMenu.Item>
-									{/each}
-								{:else}
-									{#if item.activityId || item.planItemId}
-										<DropdownMenu.Item onclick={startActivityTimer}>
-											<Play class="size-4" />
-											{m.todos_start_timer()}
-											<DropdownMenu.Shortcut>
-												<ShortcutHint id="today.timer" variant="menu" />
-											</DropdownMenu.Shortcut>
-										</DropdownMenu.Item>
-										{#if onStartCountdown}
-											<DropdownMenu.Item onclick={() => onStartCountdown(item)}>
-												<Timer class="size-4 text-amber-500" />
-												{m.activities_pomodoro()}
-												<DropdownMenu.Shortcut>
-													<ShortcutHint id="today.countdown" variant="menu" />
-												</DropdownMenu.Shortcut>
-											</DropdownMenu.Item>
-										{/if}
-									{/if}
-									<DropdownMenu.Item onclick={() => onCompleteItem(item)}>
-										<Check class="size-4 text-emerald-600" />
-										{m.todos_mark_done()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="today.complete" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-
-								<DropdownMenu.Separator />
-								<DropdownMenu.Item onclick={() => onChangeTime(item)}>
-									<Clock class="size-4" />
-									{item.time ? m.today_agenda_change_time_menu() : m.today_agenda_set_time_menu()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="today.changeTime" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								{#if onStartSwap}
-									<DropdownMenu.Item onclick={() => onStartSwap(item)}>
-										<ArrowLeftRight class="size-4" />
-										{m.schedule_swap_with()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="today.swap" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-								{#if onToggleAllowOverlap}
-									<DropdownMenu.Item onclick={() => onToggleAllowOverlap(item)}>
-										<Layers2 class="size-4" />
-										{item.allowOverlap
-											? m.schedule_allow_overlap_disable()
-											: m.schedule_allow_overlap_enable()}
-									</DropdownMenu.Item>
-								{/if}
-								<DropdownMenu.Item onclick={() => onPostponeTomorrow(item)}>
-									<CalendarArrowUp class="size-4" />
-									{m.routines_postpone_tomorrow()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item onclick={() => onPostponeDate(item)}>
-									<CalendarDays class="size-4" />
-									{m.todos_postpone_date()}
-									<DropdownMenu.Shortcut>
-										<ShortcutHint id="today.postponeDate" variant="menu" />
-									</DropdownMenu.Shortcut>
-								</DropdownMenu.Item>
-								{#if item.kind === 'ROUTINE'}
-									<DropdownMenu.Item onclick={() => onSkipRoutine(item)}>
-										<FastForward class="size-4" />
-										{m.routines_skip_occurrence()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="today.skipRoutine" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
-
-								{#if detailHref}
-									<DropdownMenu.Separator />
-									<DropdownMenu.Item onclick={() => goto(detailHref!)}>
-										<ExternalLink class="size-4" />
-										{m.common_open_details()}
-										<DropdownMenu.Shortcut>
-											<ShortcutHint id="list.open" variant="menu" />
-										</DropdownMenu.Shortcut>
-									</DropdownMenu.Item>
-								{/if}
+								<ActionMenuItems variant="dropdown" entries={menuEntries} />
 							</DropdownMenu.Content>
 						</DropdownMenu.Root>
 					</div>
@@ -552,14 +627,14 @@
 				{#if checklistOpen && item.checklistItems.length > 0}
 					<div class="mt-2.5 ml-8 space-y-1.5 border-l-2 border-muted pl-3">
 						{#each item.checklistItems as step (step.id)}
+							{@const checked = isStepChecked(step)}
 							<label class="flex items-center gap-2 text-xs">
 								<Checkbox
-									checked={Boolean(checkedSteps[step.id])}
-									onCheckedChange={(v) => {
-										checkedSteps = { ...checkedSteps, [step.id]: Boolean(v) };
-									}}
+									{checked}
+									disabled={Boolean(togglingTodoSteps[step.id])}
+									onCheckedChange={(v) => void handleToggleStep(step, Boolean(v))}
 								/>
-								<span class={checkedSteps[step.id] ? 'text-muted-foreground line-through' : ''}>
+								<span class={checked ? 'text-muted-foreground line-through' : ''}>
 									{step.label}
 								</span>
 							</label>
@@ -571,124 +646,6 @@
 	</ContextMenu.Trigger>
 
 	<ContextMenu.Content>
-		{#if item.kind === 'ROUTINE'}
-			<ContextMenu.Item onclick={() => onCompleteItem(item)}>
-				<Check class="size-4 text-emerald-600" />
-				{m.routines_quick_complete()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="today.complete" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onLogDuration(item)}>
-				<Clock class="size-4" />
-				{m.today_agenda_complete_duration()}
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onOpenRoutineTimer(item)}>
-				<Timer class="size-4" />
-				{m.routines_timer()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="today.openTimer" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-			{#if onStartCountdown}
-				<ContextMenu.Item onclick={() => onStartCountdown(item)}>
-					<Clock class="size-4 text-amber-500" />
-					{m.timer_start_countdown()}
-					<ContextMenu.Shortcut>
-						<ShortcutHint id="today.countdown" variant="menu" />
-					</ContextMenu.Shortcut>
-				</ContextMenu.Item>
-			{/if}
-			{#each item.groups as grp (grp.id)}
-				<ContextMenu.Item onclick={() => onRunGroup(grp.id)}>
-					<Layers class="size-4 text-indigo-500" />
-					{m.today_agenda_run_group({ name: grp.name })}
-				</ContextMenu.Item>
-			{/each}
-		{:else}
-			{#if item.activityId || item.planItemId}
-				<ContextMenu.Item onclick={startActivityTimer}>
-					<Play class="size-4" />
-					{m.todos_start_timer()}
-					<ContextMenu.Shortcut>
-						<ShortcutHint id="today.timer" variant="menu" />
-					</ContextMenu.Shortcut>
-				</ContextMenu.Item>
-				{#if onStartCountdown}
-					<ContextMenu.Item onclick={() => onStartCountdown(item)}>
-						<Timer class="size-4 text-amber-500" />
-						{m.activities_pomodoro()}
-						<ContextMenu.Shortcut>
-							<ShortcutHint id="today.countdown" variant="menu" />
-						</ContextMenu.Shortcut>
-					</ContextMenu.Item>
-				{/if}
-			{/if}
-			<ContextMenu.Item onclick={() => onCompleteItem(item)}>
-				<Check class="size-4 text-emerald-600" />
-				{m.todos_mark_done()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="today.complete" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-
-		<ContextMenu.Separator />
-		<ContextMenu.Item onclick={() => onChangeTime(item)}>
-			<Clock class="size-4" />
-			{item.time ? m.today_agenda_change_time_menu() : m.today_agenda_set_time_menu()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="today.changeTime" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if onStartSwap}
-			<ContextMenu.Item onclick={() => onStartSwap(item)}>
-				<ArrowLeftRight class="size-4" />
-				{m.schedule_swap_with()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="today.swap" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-		{#if onToggleAllowOverlap}
-			<ContextMenu.Item onclick={() => onToggleAllowOverlap(item)}>
-				<Layers2 class="size-4" />
-				{item.allowOverlap ? m.schedule_allow_overlap_disable() : m.schedule_allow_overlap_enable()}
-			</ContextMenu.Item>
-		{/if}
-		<ContextMenu.Item onclick={() => onPostponeTomorrow(item)}>
-			<CalendarArrowUp class="size-4" />
-			{m.routines_postpone_tomorrow()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="today.postponeTomorrow" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		<ContextMenu.Item onclick={() => onPostponeDate(item)}>
-			<CalendarDays class="size-4" />
-			{m.todos_postpone_date()}
-			<ContextMenu.Shortcut>
-				<ShortcutHint id="today.postponeDate" variant="menu" />
-			</ContextMenu.Shortcut>
-		</ContextMenu.Item>
-		{#if item.kind === 'ROUTINE'}
-			<ContextMenu.Item onclick={() => onSkipRoutine(item)}>
-				<FastForward class="size-4" />
-				{m.routines_skip_occurrence()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="today.skipRoutine" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
-
-		{#if detailHref}
-			<ContextMenu.Separator />
-			<ContextMenu.Item onclick={() => goto(detailHref!)}>
-				<ExternalLink class="size-4" />
-				{m.common_open_details()}
-				<ContextMenu.Shortcut>
-					<ShortcutHint id="list.open" variant="menu" />
-				</ContextMenu.Shortcut>
-			</ContextMenu.Item>
-		{/if}
+		<ActionMenuItems variant="context" entries={menuEntries} />
 	</ContextMenu.Content>
 </ContextMenu.Root>

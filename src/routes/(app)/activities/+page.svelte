@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import Search from '@lucide/svelte/icons/search';
+	import Archive from '@lucide/svelte/icons/archive';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -15,12 +17,14 @@
 	import ActivityFormDialog from '#lib/components/activities/ActivityFormDialog.svelte';
 	import FilterBar from '#lib/components/shared/FilterBar.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
+	import { toggleActivityFavorite as toggleFavoriteApi } from '#lib/client/schedule-actions.js';
+	import { fuzzyFilter, type FuzzyKey } from '#lib/utils/fuzzy.js';
 	import { liveClock } from '#lib/stores/clock.svelte.js';
-	import { pomodoro } from '#lib/stores/pomodoro.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
 	import { timerFlow } from '#lib/stores/timer-flow.svelte.js';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
 	import { createListNavigation } from '#lib/stores/list-navigation.svelte.js';
-	import type { FocusLevel } from '#lib/utils/focus.js';
+	import type { FocusLevel } from '#lib/domain/focus.js';
 	import type { ActivitySummaryItem } from '#lib/server/services/activity.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -53,9 +57,16 @@
 		selectedTagId = 'all';
 	}
 
+	const ACTIVITY_FUZZY_KEYS: FuzzyKey<ActivitySummaryItem>[] = [
+		{ name: 'name', weight: 3, get: (a) => a.name },
+		{ name: 'category', weight: 1.5, get: (a) => a.categoryName },
+		{ name: 'tags', weight: 1.5, get: (a) => a.tags.map((t) => t.name) },
+		{ name: 'todos', weight: 1.2, get: (a) => a.openTodos.map((t) => t.title) },
+		{ name: 'description', weight: 1, get: (a) => a.description }
+	];
+
 	let filteredActivities = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		return data.activities.filter((a) => {
+		const base = data.activities.filter((a) => {
 			if (!showArchived && a.archivedAt !== null) return false;
 			if (selectedCategory !== 'all') {
 				if (selectedCategory === 'uncategorized' && a.categoryId !== null) return false;
@@ -65,13 +76,9 @@
 				return false;
 			}
 			if (selectedTagId !== 'all' && !a.tags.some((t) => t.id === selectedTagId)) return false;
-			if (q) {
-				const haystack =
-					`${a.name} ${a.description ?? ''} ${a.categoryName ?? ''} ${a.tags.map((t) => t.name).join(' ')} ${a.openTodos.map((t) => t.title).join(' ')}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
 			return true;
 		});
+		return fuzzyFilter(base, search, { keys: ACTIVITY_FUZZY_KEYS });
 	});
 
 	let groupedActivities = $derived.by<ActivityCategoryGroup[]>(() => {
@@ -102,34 +109,21 @@
 	let selectableActivities = $derived(groupedActivities.flatMap((g) => g.items));
 
 	async function toggleActivityFavorite(activity: ActivitySummaryItem) {
-		const res = await fetch(`/api/activities/${activity.id}/favorite`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{}'
-		});
-		if (res.ok) {
-			const json = await res.json().catch(() => ({}));
-			toast(
-				json.isFavorite
-					? m.activities_pinned_toast({ name: activity.name })
-					: m.activities_unpinned_toast({ name: activity.name })
-			);
-			await invalidateAll();
-		} else {
-			toast.error(m.activities_favorite_error());
-		}
+		await toggleFavoriteApi(activity.id, activity.name);
 	}
 
-	function toggleActivityTimer(activity: ActivitySummaryItem) {
+	function openActivityTimer(activity: ActivitySummaryItem) {
 		if (activity.archivedAt) return;
-		if (activity.activeSessionStartAt !== null) {
-			void timerFlow.requestStopByActivityId(activity.id, activity.name);
+		const running = timerFlow.activeSessions.find((s) => s.activityId === activity.id);
+		if (running) {
+			timerDialog.openForActiveSession(running);
 		} else {
-			void timerFlow.requestStart({
+			timerDialog.openForActivity({
 				activityId: activity.id,
-				activityName: activity.name,
+				title: activity.name,
 				focusLevel: activity.focusLevel,
-				openTodos: activity.openTodos
+				openTodos: activity.openTodos,
+				defaultMinutes: activity.defaultEstimatedMinutes ?? 25
 			});
 		}
 	}
@@ -156,22 +150,7 @@
 		{
 			'workspace.timer': {
 				run: () => {
-					if (actNav.selectedItem) toggleActivityTimer(actNav.selectedItem);
-				},
-				when: () => Boolean(actNav.selectedItem && !actNav.selectedItem.archivedAt)
-			},
-			'workspace.countdown': {
-				run: () => {
-					const act = actNav.selectedItem;
-					if (act) {
-						void pomodoro.startDirect({
-							activityId: act.id,
-							activityName: act.name,
-							focusLevel: act.focusLevel,
-							openTodos: act.openTodos,
-							defaultMinutes: act.defaultEstimatedMinutes ?? 25
-						});
-					}
+					if (actNav.selectedItem) openActivityTimer(actNav.selectedItem);
 				},
 				when: () => Boolean(actNav.selectedItem && !actNav.selectedItem.archivedAt)
 			},
@@ -240,24 +219,48 @@
 	{#if groupedActivities.length === 0}
 		<Card.Root class="border-dashed">
 			<Card.Content class="flex flex-col items-center justify-center gap-3 py-14 text-center">
-				<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
-					<ListChecks class="size-5 text-muted-foreground" />
-				</div>
-				<div class="space-y-1">
-					<p class="text-sm font-medium">{m.activities_empty_title()}</p>
-					<p class="text-sm text-muted-foreground">{m.activities_empty_desc()}</p>
-				</div>
-				<Button
-					size="sm"
-					variant="outline"
-					onclick={() => {
-						editing = null;
-						dialogOpen = true;
-					}}
-				>
-					<Plus class="size-4" />
-					{m.activities_new()}
-				</Button>
+				{#if hasActiveFilters}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<Search class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.tomorrow_empty_filtered_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.tomorrow_empty_filtered_desc()}</p>
+					</div>
+					<Button size="sm" variant="outline" onclick={clearFilters}>
+						{m.tomorrow_clear_filters()}
+					</Button>
+				{:else if data.activities.length > 0 && !showArchived}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<Archive class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.activities_empty_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.common_all_archived_desc()}</p>
+					</div>
+					<Button size="sm" variant="outline" onclick={() => (showArchived = true)}>
+						{m.common_show_archived()}
+					</Button>
+				{:else}
+					<div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+						<ListChecks class="size-5 text-muted-foreground" />
+					</div>
+					<div class="space-y-1">
+						<p class="text-sm font-medium">{m.activities_empty_title()}</p>
+						<p class="text-sm text-muted-foreground">{m.activities_empty_desc()}</p>
+					</div>
+					<Button
+						size="sm"
+						variant="outline"
+						onclick={() => {
+							editing = null;
+							dialogOpen = true;
+						}}
+					>
+						<Plus class="size-4" />
+						{m.activities_new()}
+					</Button>
+				{/if}
 			</Card.Content>
 		</Card.Root>
 	{:else}

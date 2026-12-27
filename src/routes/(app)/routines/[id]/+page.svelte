@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import Archive from '@lucide/svelte/icons/archive';
+	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Check from '@lucide/svelte/icons/check';
 	import Timer from '@lucide/svelte/icons/timer';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -11,7 +13,6 @@
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
 	import Link2 from '@lucide/svelte/icons/link-2';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Hash from '@lucide/svelte/icons/hash';
 	import { toast } from 'svelte-sonner';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -20,15 +21,21 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import DatePromptDialog from '#lib/components/shared/DatePromptDialog.svelte';
+	import DurationCalibrationHint from '#lib/components/shared/DurationCalibrationHint.svelte';
 	import RoutineFormDialog from '#lib/components/routines/RoutineFormDialog.svelte';
 	import ShortcutHint from '#lib/components/shared/ShortcutHint.svelte';
 	import { useShortcuts } from '#lib/stores/commands.svelte.js';
-	import { getCategoryColor } from '#lib/utils/colors.js';
-	import { getFocusMeta, getTimeSlotMeta } from '#lib/utils/focus.js';
+	import { getCategoryColor } from '#lib/ui/colors.js';
+	import { getFocusMeta, getTimeSlotMeta } from '#lib/ui/focus.js';
 	import { formatDeltaSeconds, formatDuration } from '#lib/utils/duration.js';
-	import { postJson, toastWithUndo } from '#lib/utils/toast.js';
+	import { patchJson, postJson, toastWithUndo } from '#lib/client/toast.js';
 	import { formatLocalizedDateTime, formatRecurrenceLabel } from '#lib/utils/i18n.js';
 	import { routineTimer } from '#lib/stores/routine-timer.svelte.js';
+	import { timerDialog } from '#lib/stores/timer-dialog.svelte.js';
+	import type {
+		RoutineCompletionDetailRow,
+		RoutineCompletionsPage
+	} from '#lib/server/services/routine.service.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -38,25 +45,94 @@
 	let deleteOpen = $state(false);
 	let postponeDialogOpen = $state(false);
 	let postponeUntilDate = $state('');
+	let completing = $state(false);
 
-	let postponeForm: HTMLFormElement | undefined = $state();
-	let skipForm: HTMLFormElement | undefined = $state();
-	let pullForm: HTMLFormElement | undefined = $state();
-	let undoForm: HTMLFormElement | undefined = $state();
-	let completeForm: HTMLFormElement | undefined = $state();
+	let routine = $derived(data.detail.routine);
+	let stats = $derived(data.detail.stats);
+	let isArchived = $derived(routine.archivedAt !== null);
+
+	let loadingMoreCompletions = $state(false);
+	let extraCompletionsState = $state<{
+		baseKey: string;
+		items: RoutineCompletionDetailRow[];
+		totalCount: number;
+		hasMore: boolean;
+	}>({ baseKey: '', items: [], totalCount: 0, hasMore: false });
+
+	let completionsBaseKey = $derived(
+		`${routine.id}:${stats.totalCompletions}:${data.detail.completions.length}:${data.detail.completions[0]?.id ?? ''}`
+	);
+
+	let displayedCompletions = $derived.by(() => {
+		if (
+			extraCompletionsState.baseKey !== completionsBaseKey ||
+			extraCompletionsState.items.length === 0
+		) {
+			return data.detail.completions;
+		}
+		const seen = new Set(data.detail.completions.map((c) => c.id));
+		return [
+			...data.detail.completions,
+			...extraCompletionsState.items.filter((c) => !seen.has(c.id))
+		];
+	});
+
+	let totalCompletionCount = $derived(
+		extraCompletionsState.baseKey === completionsBaseKey
+			? extraCompletionsState.totalCount
+			: stats.totalCompletions
+	);
+
+	let hasMoreCompletions = $derived(
+		extraCompletionsState.baseKey === completionsBaseKey
+			? extraCompletionsState.hasMore
+			: data.detail.hasMoreCompletions
+	);
+
+	let remainingCompletionsCount = $derived(
+		Math.max(0, totalCompletionCount - displayedCompletions.length)
+	);
+
+	async function loadMoreCompletions() {
+		if (loadingMoreCompletions || !hasMoreCompletions) return;
+		loadingMoreCompletions = true;
+		const keyAtStart = completionsBaseKey;
+		const offset = displayedCompletions.length;
+		try {
+			const res = await fetch(`/api/routines/${routine.id}/completions?limit=30&offset=${offset}`);
+			if (!res.ok) {
+				toast.error(m.common_action_failed());
+				return;
+			}
+			const page = (await res.json()) as RoutineCompletionsPage;
+			if (completionsBaseKey !== keyAtStart) return;
+			const prevItems =
+				extraCompletionsState.baseKey === keyAtStart ? extraCompletionsState.items : [];
+			extraCompletionsState = {
+				baseKey: keyAtStart,
+				items: [...prevItems, ...page.completions],
+				totalCount: page.totalCount,
+				hasMore: page.hasMore
+			};
+		} catch {
+			toast.error(m.common_action_failed());
+		} finally {
+			loadingMoreCompletions = false;
+		}
+	}
 
 	useShortcuts({
-		'workspace.timer': () => {
-			void routineTimer.startDirect(routine, 'stopwatch');
+		'workspace.timer': {
+			run: () => {
+				timerDialog.openForRoutine(routine);
+			},
+			when: () => !isArchived
 		},
-		'routines.openTimer': () => {
-			routineTimer.openForRoutine(routine);
-		},
-		'workspace.countdown': () => {
-			void routineTimer.startDirect(routine, 'countdown');
-		},
-		'routines.complete': () => {
-			completeForm?.requestSubmit();
+		'routines.complete': {
+			run: () => {
+				void handleComplete();
+			},
+			when: () => !isArchived
 		},
 		'workspace.edit': {
 			run: () => {
@@ -65,27 +141,127 @@
 			label: () => m.routines_edit()
 		},
 		'routines.postpone': {
-			run: () => submitPostpone(''),
-			when: () => routine.isDueOrOverdue
+			run: () => void submitPostpone(''),
+			when: () => !isArchived && routine.isDueOrOverdue
 		}
 	});
 
-	function submitPostpone(untilDate = '') {
-		postponeUntilDate = untilDate;
-		queueMicrotask(() => postponeForm?.requestSubmit());
+	async function handleToggleArchive(archived: boolean) {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/archive`, { archived });
+		if (ok) {
+			await invalidateAll();
+			if (archived) {
+				toastWithUndo(
+					m.routines_archived_toast({ name: routineName }),
+					() => postJson(`/api/routines/${routineId}/archive`, { archived: false }),
+					{ undoSuccessMessage: m.routines_restored_archive_toast({ name: routineName }) }
+				);
+			} else {
+				toast.success(m.routines_restored_archive_toast({ name: routineName }));
+			}
+		} else {
+			toast.error(m.common_action_failed());
+		}
 	}
 
-	let routine = $derived(data.detail.routine);
-	let stats = $derived(data.detail.stats);
+	async function handleComplete() {
+		if (completing) return;
+		completing = true;
+		const routineId = routine.id;
+		const routineName = routine.name;
+		try {
+			const ok = await postJson(`/api/routines/${routineId}/complete`);
+			if (ok) {
+				await invalidateAll();
+				toastWithUndo(
+					m.routines_completed_toast({ name: routineName }),
+					() => postJson(`/api/routines/${routineId}/undo`),
+					{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
+				);
+			}
+		} finally {
+			completing = false;
+		}
+	}
+
+	async function submitPostpone(untilDate = '') {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/postpone`, {
+			untilDate: untilDate || undefined
+		});
+		if (ok) {
+			postponeDialogOpen = false;
+			await invalidateAll();
+			toastWithUndo(
+				untilDate
+					? m.routines_postponed_date_toast({ name: routineName, date: untilDate })
+					: m.routines_postponed_tomorrow_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
+			);
+		}
+	}
+
+	async function handleSkip() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/skip`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_skipped_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
+			);
+		}
+	}
+
+	async function handlePullToToday() {
+		const routineId = routine.id;
+		const routineName = routine.name;
+		const ok = await postJson(`/api/routines/${routineId}/pull`);
+		if (ok) {
+			await invalidateAll();
+			toastWithUndo(
+				m.routines_pulled_today_toast({ name: routineName }),
+				() => postJson(`/api/routines/${routineId}/clear-schedule`),
+				{
+					undoSuccessMessage: m.routines_restored_original_schedule_toast({
+						name: routineName
+					})
+				}
+			);
+		}
+	}
+
+	async function handleUndoLast(fromTable = false) {
+		const ok = await postJson(`/api/routines/${routine.id}/undo`);
+		if (ok) {
+			await invalidateAll();
+			toast(
+				fromTable
+					? m.routines_removed_latest_toast()
+					: m.routines_undid_last_toast({ name: routine.name })
+			);
+		}
+	}
+
+	async function handleCalibrate(minutes: number) {
+		const ok = await patchJson(`/api/routines/${routine.id}/estimate`, {
+			estimatedMinutes: minutes
+		});
+		if (ok) {
+			await invalidateAll();
+			toast(m.routines_calibrated_toast({ minutes: String(minutes) }));
+		}
+	}
+
 	let color = $derived(getCategoryColor(routine.categoryColor));
 	let focus = $derived(getFocusMeta(routine.focusLevel));
 	let slotMeta = $derived(getTimeSlotMeta(routine.timeSlot));
-
-	let suggestedCalibrationMin = $derived(
-		stats.averageDurationMinutes !== null
-			? Math.max(1, Math.round(stats.averageDurationMinutes))
-			: null
-	);
 
 	function formatDateTime(iso: string): string {
 		return formatLocalizedDateTime(iso, true);
@@ -103,101 +279,14 @@
 	<title>{routine.name} · {m.routines_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<form
-	bind:this={postponeForm}
-	method="POST"
-	action="?/postpone"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		const targetDate = postponeUntilDate;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				postponeDialogOpen = false;
-				toastWithUndo(
-					targetDate
-						? m.routines_postponed_date_toast({ name: routineName, date: targetDate })
-						: m.routines_postponed_tomorrow_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.routines_restored_today_toast({ name: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
->
-	{#if postponeUntilDate}
-		<input type="hidden" name="untilDate" value={postponeUntilDate} />
-	{/if}
-</form>
-
-<form
-	bind:this={skipForm}
-	method="POST"
-	action="?/skip"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_skipped_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{ undoSuccessMessage: m.common_restored_toast({ title: routineName }) }
-				);
-			}
-			await update();
-		};
-	}}
-></form>
-
-<form
-	bind:this={pullForm}
-	method="POST"
-	action="?/pullToToday"
-	class="hidden"
-	use:enhance={() => {
-		const routineId = routine.id;
-		const routineName = routine.name;
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toastWithUndo(
-					m.routines_pulled_today_toast({ name: routineName }),
-					() => postJson(`/api/routines/${routineId}/clear-schedule`),
-					{
-						undoSuccessMessage: m.routines_restored_original_schedule_toast({
-							name: routineName
-						})
-					}
-				);
-			}
-			await update();
-		};
-	}}
-></form>
-
-<form
-	bind:this={undoForm}
-	method="POST"
-	action="?/undo"
-	class="hidden"
-	use:enhance={() => {
-		return async ({ result, update }) => {
-			if (result.type === 'success') {
-				toast(m.routines_undid_last_toast({ name: routine.name }));
-			}
-			await update();
-		};
-	}}
-></form>
-
 <div class="space-y-8">
 	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div class="space-y-2">
 			<div class="flex flex-wrap items-center gap-2">
 				<h1 class="text-2xl font-semibold tracking-tight">{routine.name}</h1>
+				{#if isArchived}
+					<Badge variant="secondary">{m.routines_archived_badge()}</Badge>
+				{/if}
 				{#if routine.groups.length > 0}
 					{#each routine.groups as grp (grp.id)}
 						<Badge variant="secondary">{grp.name}</Badge>
@@ -259,42 +348,35 @@
 		</div>
 
 		<div class="flex shrink-0 items-center gap-2">
-			<form
-				bind:this={completeForm}
-				method="POST"
-				action="?/complete"
-				use:enhance={() => {
-					const routineId = routine.id;
-					const routineName = routine.name;
-					return async ({ result, update }) => {
-						if (result.type === 'success') {
-							toastWithUndo(
-								m.routines_completed_toast({ name: routineName }),
-								() => postJson(`/api/routines/${routineId}/undo`),
-								{ undoSuccessMessage: m.routines_undid_toast({ name: routineName }) }
-							);
-						}
-						await update();
-					};
-				}}
-			>
-				<Button type="submit" size="sm" class="bg-emerald-600 text-white hover:bg-emerald-700">
+			{#if isArchived}
+				<Button type="button" size="sm" onclick={() => void handleToggleArchive(false)}>
+					<ArchiveRestore class="size-4" />
+					{m.common_restore()}
+				</Button>
+			{:else}
+				<Button
+					type="button"
+					size="sm"
+					disabled={completing}
+					onclick={() => void handleComplete()}
+					class="bg-emerald-600 text-white hover:bg-emerald-700"
+				>
 					<Check class="size-4" />
 					{m.routines_quick_complete()}
 				</Button>
-			</form>
 
-			<Button
-				variant={routineTimer.isTracking(routine.id) ? 'default' : 'outline'}
-				size="sm"
-				class={routineTimer.isTracking(routine.id)
-					? 'bg-emerald-600 text-white hover:bg-emerald-700'
-					: ''}
-				onclick={() => routineTimer.openForRoutine(routine)}
-			>
-				<Timer class="size-4" />
-				{routineTimer.isTracking(routine.id) ? m.timer_pill_active() : m.routines_timer()}
-			</Button>
+				<Button
+					variant={routineTimer.isActive(routine.id) ? 'default' : 'outline'}
+					size="sm"
+					class={routineTimer.isActive(routine.id)
+						? 'bg-emerald-600 text-white hover:bg-emerald-700'
+						: ''}
+					onclick={() => timerDialog.openForRoutine(routine)}
+				>
+					<Timer class="size-4" />
+					{routineTimer.isActive(routine.id) ? m.timer_pill_active() : m.routines_timer()}
+				</Button>
+			{/if}
 
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
@@ -305,40 +387,42 @@
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					{#if routine.isDueOrOverdue}
-						<DropdownMenu.Item onclick={() => submitPostpone('')}>
-							<CalendarArrowUp class="size-4" />
-							{m.routines_postpone_tomorrow()}
-							<DropdownMenu.Shortcut>
-								<ShortcutHint id="routines.postpone" variant="menu" />
-							</DropdownMenu.Shortcut>
-						</DropdownMenu.Item>
-						<DropdownMenu.Item
-							onclick={() => {
-								postponeUntilDate = '';
-								postponeDialogOpen = true;
-							}}
-						>
-							<CalendarDays class="size-4" />
-							{m.todos_postpone_date()}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={() => skipForm?.requestSubmit()}>
-							<FastForward class="size-4" />
-							{m.routines_skip_occurrence()}
-						</DropdownMenu.Item>
-					{:else if routine.status !== 'COMPLETED_TODAY'}
-						<DropdownMenu.Item onclick={() => pullForm?.requestSubmit()}>
-							<CalendarPlus class="size-4" />
-							{m.routines_pull_today()}
-						</DropdownMenu.Item>
+					{#if !isArchived}
+						{#if routine.isDueOrOverdue}
+							<DropdownMenu.Item onclick={() => submitPostpone('')}>
+								<CalendarArrowUp class="size-4" />
+								{m.routines_postpone_tomorrow()}
+								<DropdownMenu.Shortcut>
+									<ShortcutHint id="routines.postpone" variant="menu" />
+								</DropdownMenu.Shortcut>
+							</DropdownMenu.Item>
+							<DropdownMenu.Item
+								onclick={() => {
+									postponeUntilDate = '';
+									postponeDialogOpen = true;
+								}}
+							>
+								<CalendarDays class="size-4" />
+								{m.todos_postpone_date()}
+							</DropdownMenu.Item>
+							<DropdownMenu.Item onclick={() => void handleSkip()}>
+								<FastForward class="size-4" />
+								{m.routines_skip_occurrence()}
+							</DropdownMenu.Item>
+						{:else if routine.status !== 'COMPLETED_TODAY'}
+							<DropdownMenu.Item onclick={() => void handlePullToToday()}>
+								<CalendarPlus class="size-4" />
+								{m.routines_pull_today()}
+							</DropdownMenu.Item>
+						{/if}
+						{#if routine.lastCompletedDate}
+							<DropdownMenu.Item onclick={() => void handleUndoLast(false)}>
+								<Undo2 class="size-4" />
+								{m.routines_undo_last()}
+							</DropdownMenu.Item>
+						{/if}
+						<DropdownMenu.Separator />
 					{/if}
-					{#if routine.lastCompletedDate}
-						<DropdownMenu.Item onclick={() => undoForm?.requestSubmit()}>
-							<Undo2 class="size-4" />
-							{m.routines_undo_last()}
-						</DropdownMenu.Item>
-					{/if}
-					<DropdownMenu.Separator />
 					<DropdownMenu.Item onclick={() => (editOpen = true)}>
 						<Pencil class="size-4" />
 						{m.common_edit()}
@@ -346,6 +430,17 @@
 							<ShortcutHint id="workspace.edit" variant="menu" />
 						</DropdownMenu.Shortcut>
 					</DropdownMenu.Item>
+					{#if isArchived}
+						<DropdownMenu.Item onclick={() => void handleToggleArchive(false)}>
+							<ArchiveRestore class="size-4" />
+							{m.common_restore()}
+						</DropdownMenu.Item>
+					{:else}
+						<DropdownMenu.Item onclick={() => void handleToggleArchive(true)}>
+							<Archive class="size-4" />
+							{m.common_archive()}
+						</DropdownMenu.Item>
+					{/if}
 					<DropdownMenu.Item variant="destructive" onclick={() => (deleteOpen = true)}>
 						<Trash2 class="size-4" />
 						{m.common_delete()}
@@ -402,26 +497,14 @@
 			<p class="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums">
 				{stats.averageDurationMinutes !== null ? `${stats.averageDurationMinutes}m` : '—'}
 			</p>
-			{#if suggestedCalibrationMin !== null && suggestedCalibrationMin !== routine.estimatedMinutes}
-				<form
-					method="POST"
-					action="?/calibrate"
-					class="mt-1.5"
-					use:enhance={() => {
-						return async ({ result, update }) => {
-							if (result.type === 'success') {
-								toast(m.routines_calibrated_toast({ minutes: String(suggestedCalibrationMin) }));
-							}
-							await update();
-						};
-					}}
-				>
-					<input type="hidden" name="estimatedMinutes" value={suggestedCalibrationMin} />
-					<Button type="submit" variant="outline" size="xs">
-						<SlidersHorizontal class="size-3" />
-						{m.routines_detail_set_minutes({ minutes: String(suggestedCalibrationMin) })}
-					</Button>
-				</form>
+			{#if stats.calibration?.shouldSuggest}
+				<div class="mt-1.5">
+					<DurationCalibrationHint
+						calibration={stats.calibration}
+						variant="button"
+						onApply={(mins) => void handleCalibrate(mins)}
+					/>
+				</div>
 			{:else}
 				<p class="mt-0.5 text-xs text-muted-foreground">
 					{m.routines_detail_vs_est({ minutes: String(routine.estimatedMinutes) })}
@@ -481,21 +564,15 @@
 				</div>
 
 				{#if data.detail.completions.length > 0}
-					<form
-						method="POST"
-						action="?/undo"
-						use:enhance={() => {
-							return async ({ result, update }) => {
-								if (result.type === 'success') toast(m.routines_removed_latest_toast());
-								await update();
-							};
-						}}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onclick={() => void handleUndoLast(true)}
 					>
-						<Button type="submit" variant="outline" size="sm">
-							<Undo2 class="size-3.5" />
-							{m.routines_undo_last()}
-						</Button>
-					</form>
+						<Undo2 class="size-3.5" />
+						{m.routines_undo_last()}
+					</Button>
 				{/if}
 			</div>
 
@@ -518,7 +595,7 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each data.detail.completions as comp (comp.id)}
+							{#each displayedCompletions as comp (comp.id)}
 								{@const delta =
 									comp.actualDurationSeconds !== null
 										? comp.actualDurationSeconds - routine.estimatedMinutes * 60
@@ -566,6 +643,22 @@
 							{/each}
 						</Table.Body>
 					</Table.Root>
+
+					{#if hasMoreCompletions}
+						<div class="flex justify-center border-t border-border/60 py-3">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={loadingMoreCompletions}
+								onclick={() => void loadMoreCompletions()}
+							>
+								{loadingMoreCompletions
+									? m.common_loading()
+									: m.activity_details_load_more({ count: String(remainingCompletionsCount) })}
+							</Button>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</section>
